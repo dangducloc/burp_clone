@@ -1,0 +1,4 @@
+GET /n HTTP/1.1
+WeirdHeader
+Host: lab.local
+
