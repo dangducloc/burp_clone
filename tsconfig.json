@@ -1,0 +1,16 @@
+﻿{
+	"compilerOptions": {
+		"target": "ES2024",
+		"module": "nodenext",
+		"moduleResolution": "nodenext",
+		"lib": ["ES2024"],
+		"allowJs": true,
+		"checkJs": true,
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"types": ["node"]
+	},
+	"include": ["engine/**/*.js", "agent/**/*.js", "tests/**/*.js"],
+	"exclude": ["ui"]
+}
