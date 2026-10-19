@@ -54,6 +54,7 @@ const MIGRATIONS_DIR = join(__dirname, "migrations");
  * @property {Buffer} reqHead - request/status line + headers + final blank line
  * @property {import("./blobs.js").StoredBody | null} [reqBody] - stored request body form
  * @property {string | null} [httpVersion]
+ * @property {string | null} [tlsInfo] - JSON string: protocol, cipher, alpn, sni
  * @property {number} [tsMs] - epoch ms, defaults to now
  * @property {boolean} [inScope]
  * @property {"raw" | "reconstructed"} [fidelity]
@@ -175,11 +176,11 @@ export function createFlow(db, flow) {
 	const info = db
 		.prepare(
 			`INSERT INTO flow (
-				 ts_ms, source, scheme, host, port, method, target, http_version,
+				 ts_ms, source, scheme, host, port, method, target, http_version, tls_info,
 				 req_head, req_body, req_body_ref, req_body_len, req_body_seen, req_body_truncated,
 				 in_scope, fidelity, parent_flow_id
 			 ) VALUES (
-				 @tsMs, @source, @scheme, @host, @port, @method, @target, @httpVersion,
+				 @tsMs, @source, @scheme, @host, @port, @method, @target, @httpVersion, @tlsInfo,
 				 @reqHead, @reqBody, @reqBodyRef, @reqBodyLen, @reqBodySeen, @reqBodyTruncated,
 				 @inScope, @fidelity, @parentFlowId
 			 )`,
@@ -193,6 +194,7 @@ export function createFlow(db, flow) {
 			method: flow.method,
 			target: flow.target,
 			httpVersion: flow.httpVersion ?? null,
+			tlsInfo: flow.tlsInfo ?? null,
 			reqHead: flow.reqHead,
 			reqBody: body.inline,
 			reqBodyRef: body.ref,
@@ -209,7 +211,9 @@ export function createFlow(db, flow) {
 /**
  * Terminal transition for a pending flow. Returns false if the flow was
  * already finished — after a terminal state a flow is immutable (enforced
- * by the `flow_wire_record_frozen` trigger as well).
+ * by the `flow_wire_record_frozen` trigger as well). `status` and `res_head`
+ * only overwrite when provided, so a 101 head recorded mid-tunnel survives
+ * the final transition.
  * @param {import("better-sqlite3").Database} db
  * @param {number} id
  * @param {FlowFinish} [patch]
@@ -220,8 +224,8 @@ export function finishFlow(db, id, patch = {}) {
 	const info = db
 		.prepare(
 			`UPDATE flow
-			 SET state = @state, error = @error, status = @status, duration_ms = @durationMs,
-			     res_head = @resHead, res_body = @resBody, res_body_ref = @resBodyRef,
+			 SET state = @state, error = @error, status = COALESCE(@status, status), duration_ms = @durationMs,
+			     res_head = COALESCE(@resHead, res_head), res_body = @resBody, res_body_ref = @resBodyRef,
 			     res_body_len = @resBodyLen, res_body_seen = @resBodySeen,
 			     res_body_truncated = @resBodyTruncated
 			 WHERE id = @id AND state = 'pending'`,
@@ -251,6 +255,28 @@ export function getFlow(db, id) {
 	return /** @type {FlowRow | undefined} */ (
 		db.prepare("SELECT * FROM flow WHERE id = ?").get(id)
 	);
+}
+
+/**
+ * Stores the response head and status on a still-pending flow — a 101
+ * WebSocket upgrade writes its head here, then the tunnel ends via
+ * {@link finishFlow}.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {{ status?: number | null, resHead?: Buffer | null }} patch
+ * @returns {boolean} true when applied
+ */
+export function recordResponseHead(db, id, patch = {}) {
+	const info = db
+		.prepare(
+			"UPDATE flow SET status = @status, res_head = @resHead, res_body_len = 0 WHERE id = @id AND state = 'pending'",
+		)
+		.run({
+			id,
+			status: patch.status ?? null,
+			resHead: patch.resHead ?? null,
+		});
+	return info.changes === 1;
 }
 
 /**

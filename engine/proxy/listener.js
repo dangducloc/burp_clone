@@ -1,4 +1,5 @@
 import net from "node:net";
+import tls from "node:tls";
 import { connectionWants } from "../http/model.js";
 import {
 	findChunkedEnd,
@@ -12,7 +13,16 @@ import {
 import { serializeForwardedRequest } from "../http/serializer.js";
 import { BatchWriter } from "../store/batch_writer.js";
 import { decodeText, storeBody } from "../store/blobs.js";
-import { createFlow, finishFlow, recordFlowText } from "../store/repo.js";
+import {
+	addConnEvent,
+	createFlow,
+	finishFlow,
+	recordFlowText,
+	recordResponseHead,
+} from "../store/repo.js";
+import { hostNeedsPassthrough, parseConnectTarget } from "./connect.js";
+import { LeafCertCache } from "./tls/certs.js";
+import { isWebSocketUpgrade } from "./ws_passthrough.js";
 
 /**
  * @typedef {Object} ProxyOptions
@@ -22,6 +32,9 @@ import { createFlow, finishFlow, recordFlowText } from "../store/repo.js";
  * @property {BatchWriter} [batchWriter] - defaults to a writer on `db`
  * @property {import("../store/blobs.js").BlobStore} [blobStore] - stores bodies over 256 KiB in
  *   content-addressed files; without one, oversized bodies are truncated inline
+ * @property {import("./tls/ca.js").CaPair} [ca] - root CA enabling HTTPS MITM;
+ *   without one, CONNECT requests are tunneled untouched
+ * @property {string[]} [noMitmHosts] - hosts always tunneled (cert-pinning), empty default
  * @property {number} [maxHeadBytes] - default 64 KiB
  * @property {number} [maxBodyBytes] - default 16 MiB; keep in sync with the blob store cap
  * @property {number} [timeoutMs] - idle socket timeout, default 30000
@@ -35,11 +48,13 @@ import { createFlow, finishFlow, recordFlowText } from "../store/repo.js";
  */
 
 /**
- * Starts the plaintext HTTP/1.1 forwarding proxy (M1 scope): parses each
- * client request leniently, forwards it to the origin (absolute-form targets
- * rewritten to origin-form), streams the response back, records both raw
- * sides in `flow` (head/body split, searchable text on finish), and supports
- * keep-alive.
+ * Starts the HTTP/1.1 forwarding proxy (M1 plaintext + M2 TLS MITM):
+ * parses each client request leniently, forwards it to the origin
+ * (absolute-form targets rewritten to origin-form), streams the response
+ * back, records both raw sides in `flow` (head/body split, searchable text
+ * on finish), supports keep-alive, MITMs CONNECT tunnels per SNI leaf
+ * certificates, tunnels no-MITM/upgrade connections byte-for-byte, and logs
+ * connection-level events to `conn_event`.
  *
  * Safety defaults per ADR-9: empty scope records traffic with `in_scope = 0`.
  * @param {ProxyOptions} opts
@@ -52,8 +67,13 @@ export async function startProxyListener(opts) {
 	const maxBodyBytes = opts.maxBodyBytes ?? 16 * 1024 * 1024;
 	const timeoutMs = opts.timeoutMs ?? 30000;
 	const blobStore = opts.blobStore ?? null;
+	const ca = opts.ca ?? null;
+	const noMitmHosts = opts.noMitmHosts ?? [];
+	const leafCache = ca !== null ? new LeafCertCache(ca) : null;
 	/** @type {Set<net.Socket>} */
 	const sockets = new Set();
+	/** @type {Set<net.Socket>} */
+	const upstreams = new Set();
 
 	const server = net.createServer((client) => {
 		sockets.add(client);
@@ -71,29 +91,73 @@ export async function startProxyListener(opts) {
 	const port =
 		typeof address === "object" && address !== null ? address.port : opts.port;
 
+	/**
+	 * @param {string} kind
+	 * @param {string | null} [detail]
+	 * @param {string | null} [host]
+	 * @param {number | null} [connPort]
+	 * @param {number | null} [flowId]
+	 */
+	function connEvent(kind, detail, host, connPort, flowId = null) {
+		writer.enqueue(() => {
+			addConnEvent(db, {
+				host: host ?? "unknown",
+				port: connPort ?? null,
+				kind,
+				detail: detail ?? null,
+				flowId,
+			});
+		});
+	}
+
 	/** @param {net.Socket} client */
 	function handleClient(client) {
 		client.setNoDelay(true);
 		client.setTimeout(timeoutMs);
-		/** @type {Buffer[]} */
-		let chunks = [];
-		let closed = false;
-		/** @type {Exchange | null} */
-		let exchange = null;
-
-		client.on("data", (chunk) => {
-			chunks.push(/** @type {Buffer} */ (chunk));
-			pump();
-		});
 		client.on("timeout", () => {
 			client.destroy();
 		});
 		client.on("error", () => {});
 		client.on("close", () => {
-			closed = true;
 			sockets.delete(client);
+		});
+		setupStream(client, { scheme: "http" });
+	}
+
+	/**
+	 * One request pipeline over a stream (plaintext socket or MITM'd TLS
+	 * socket). Buffers until a complete head arrives, then hands the message
+	 * to an Exchange; CONNECT requests are intercepted before that.
+	 * @param {net.Socket} stream
+	 * @param {{ scheme: "http" | "https", tlsInfo?: import("./listener.js").TlsInfo | null, connectTarget?: { host: string, port: number } | null }} meta
+	 */
+	function setupStream(stream, meta) {
+		/** @type {Buffer[]} */
+		let chunks = [];
+		let closed = false;
+		/** @type {Exchange | { tunnelStarted: true, finished: false, tunnelFromClient(chunk: Buffer): void, onClientGone(): void } | null} */
+		let exchange = null;
+
+		/**
+		 * @param {Buffer} chunk
+		 */
+		const onData = (chunk) => {
+			if (exchange?.tunnelStarted) {
+				exchange.tunnelFromClient(chunk);
+				return;
+			}
+			chunks.push(chunk);
+			pump();
+		};
+		stream.on("data", onData);
+		stream.on("timeout", () => {
+			stream.destroy();
+		});
+		stream.on("error", () => {});
+		stream.on("close", () => {
+			closed = true;
 			if (exchange !== null && !exchange.finished) {
-				exchange.fail("client-disconnect");
+				exchange.onClientGone();
 			}
 		});
 
@@ -108,30 +172,197 @@ export async function startProxyListener(opts) {
 			if (data.length === 0) return;
 			const headEnd = findHeadEnd(data);
 			if (headEnd === -1) {
-				if (data.length > maxHeadBytes) client.destroy();
+				if (data.length > maxHeadBytes) stream.destroy();
 				return;
 			}
 			const req = parseRequest(data, { defaultBody: "none" });
+			if ((req.method ?? "").toUpperCase() === "CONNECT") {
+				exchange = handleConnectRequest(req, data, headEnd, stream, onData);
+				return;
+			}
 			if (!requestComplete(req, data.length)) {
-				if (req.end - req.headEnd > maxBodyBytes) client.destroy();
+				if (req.end - req.headEnd > maxBodyBytes) stream.destroy();
 				return;
 			}
 			const message = data.subarray(0, req.end);
 			const leftover = data.subarray(req.end);
 			chunks = leftover.length > 0 ? [Buffer.from(leftover)] : [];
-			exchange = new Exchange(client, req, message, {
+			exchange = new Exchange(stream, req, message, {
 				db,
 				writer,
 				blobStore,
+				scheme: meta.scheme,
+				tlsInfo: meta.tlsInfo ?? null,
+				connectTarget: meta.connectTarget ?? null,
 				onSettled: (keepAlive) => {
 					exchange = null;
 					if (keepAlive && !closed) pump();
 				},
 				maxHeadBytes,
 				maxBodyBytes,
+				registerUpstream: (up) => {
+					upstreams.add(up);
+					up.on("close", () => upstreams.delete(up));
+				},
+				connEvent,
 			});
 			exchange.start();
 		}
+	}
+
+	/**
+	 * CONNECT handling. Returns the tunnel object that the stream's data/
+	 * close handlers delegate to, or null when the request was rejected.
+	 * The CONNECT exchange itself is not recorded as a flow — the inner
+	 * flows carry the history; connection facts go to `conn_event`.
+	 * @param {import("../http/model.js").HttpHead} req
+	 * @param {Buffer} data - buffered client bytes (head + whatever followed)
+	 * @param {number} headEnd
+	 * @param {net.Socket} stream
+	 * @param {(chunk: Buffer) => void} onData - the stream's data handler
+	 * @returns {{ tunnelStarted: true, finished: false, tunnelFromClient(chunk: Buffer): void, onClientGone(): void } | null}
+	 */
+	function handleConnectRequest(req, data, headEnd, stream, onData) {
+		const target = parseConnectTarget(req.target ?? "");
+		if (target === null) {
+			stream.end(
+				Buffer.from(
+					"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+				),
+			);
+			return null;
+		}
+		const mitm =
+			ca !== null &&
+			leafCache !== null &&
+			!hostNeedsPassthrough(target.host, noMitmHosts);
+		if (!mitm) {
+			const reason = ca === null ? "no-ca-configured" : "no-mitm-host-list";
+			connEvent("passthrough", reason, target.host, target.port);
+			return createRawTunnel(stream, target, data.subarray(headEnd));
+		}
+		const cache = /** @type {LeafCertCache} */ (leafCache);
+		// MITM: answer the CONNECT, then become the TLS server for this socket.
+		// The wrapper must own the socket before the ClientHello arrives — the
+		// stream's data listener is removed in the same tick (no event can
+		// interleave in between).
+		stream.removeListener("data", onData);
+		stream.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+		/** @type {tls.TLSSocket} */
+		const tlsSock = new tls.TLSSocket(stream, {
+			isServer: true,
+			ALPNProtocols: ["http/1.1"],
+			SNICallback: (servername, cb) => {
+				cache
+					.forHost(servername)
+					.then((pems) => {
+						cb(null, tls.createSecureContext(pems));
+					})
+					.catch((e) => {
+						connEvent(
+							"tls_handshake_fail",
+							`cert-gen: ${e instanceof Error ? e.message : String(e)}`,
+							servername,
+							target.port,
+						);
+						cb(/** @type {Error} */ (e));
+					});
+			},
+		});
+		sockets.add(tlsSock);
+		let secured = false;
+		tlsSock.on("secure", () => {
+			secured = true;
+			const alpn = tlsSock.alpnProtocol || "";
+			if (alpn !== "" && alpn !== "http/1.1") {
+				connEvent(
+					"tls_handshake_fail",
+					`alpn ${alpn} unsupported (HTTP/1.1 only per ADR-5)`,
+					target.host,
+					target.port,
+				);
+				tlsSock.destroy();
+				return;
+			}
+			const sni =
+				typeof tlsSock.servername === "string" ? tlsSock.servername : null;
+			/** @type {import("./listener.js").TlsInfo} */
+			const tlsInfo = {
+				protocol: tlsSock.getProtocol() ?? null,
+				cipher: tlsSock.getCipher()?.name ?? null,
+				alpn: alpn === "" ? null : alpn,
+				sni,
+			};
+			setupStream(tlsSock, { scheme: "https", tlsInfo, connectTarget: target });
+		});
+		tlsSock.on("error", (e) => {
+			if (!secured) {
+				connEvent(
+					"tls_handshake_fail",
+					e.message,
+					typeof tlsSock.servername === "string"
+						? tlsSock.servername
+						: target.host,
+					target.port,
+				);
+			}
+		});
+		tlsSock.on("close", () => {
+			sockets.delete(tlsSock);
+		});
+		return null;
+	}
+
+	/**
+	 * Byte-for-byte CONNECT tunnel (no-MITM list, or no CA configured): the
+	 * origin's real TLS is untouched, nothing is recorded beyond conn_event.
+	 * @param {net.Socket} client
+	 * @param {{ host: string, port: number }} target
+	 * @param {Buffer} earlyBytes - client bytes that already followed the CONNECT head
+	 */
+	function createRawTunnel(client, target, earlyBytes) {
+		const upstream = net.connect(target.port, target.host);
+		upstream.setNoDelay(true);
+		upstreams.add(upstream);
+		upstream.on("close", () => upstreams.delete(upstream));
+		let connected = false;
+		let upstreamClosed = false;
+		/** @type {Buffer[]} */
+		const pending = earlyBytes.length > 0 ? [Buffer.from(earlyBytes)] : [];
+		upstream.on("connect", () => {
+			connected = true;
+			client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+			for (const b of pending) upstream.write(b);
+			pending.length = 0;
+		});
+		upstream.on("data", (chunk) => {
+			if (!client.destroyed) client.write(/** @type {Buffer} */ (chunk));
+		});
+		upstream.on("close", () => {
+			upstreamClosed = true;
+			client.destroy();
+		});
+		upstream.on("error", () => {
+			if (!upstreamClosed) {
+				connEvent("passthrough", "upstream-error", target.host, target.port);
+			}
+			client.destroy();
+		});
+		// tunnels are long-lived (WebSocket, pinned TLS) — no idle timeout
+		client.setTimeout(0);
+		upstream.setTimeout(0);
+		return {
+			tunnelStarted: /** @type {const} */ (true),
+			finished: /** @type {const} */ (false),
+			/** @param {Buffer} chunk */
+			tunnelFromClient(chunk) {
+				if (connected && !upstream.destroyed) upstream.write(chunk);
+				else pending.push(chunk);
+			},
+			onClientGone() {
+				upstream.destroy();
+			},
+		};
 	}
 
 	return {
@@ -140,6 +371,7 @@ export async function startProxyListener(opts) {
 		close: () =>
 			new Promise((resolve) => {
 				for (const s of sockets) s.destroy();
+				for (const u of upstreams) u.destroy();
 				writer.stop();
 				server.close(() => resolve(undefined));
 			}),
@@ -147,14 +379,22 @@ export async function startProxyListener(opts) {
 }
 
 /**
- * One request/response exchange over a client connection.
+ * @typedef {Object} TlsInfo
+ * @property {string | null} protocol
+ * @property {string | null} cipher
+ * @property {string | null} alpn
+ * @property {string | null} sni
+ */
+
+/**
+ * One request/response exchange over a client stream.
  */
 class Exchange {
 	/**
 	 * @param {net.Socket} client
 	 * @param {import("../http/model.js").HttpHead} req
 	 * @param {Buffer} rawRequest - exact client bytes for this message
-	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number }} ctx
+	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null) => void }} ctx
 	 */
 	constructor(client, req, rawRequest, ctx) {
 		this.client = client;
@@ -162,6 +402,11 @@ class Exchange {
 		this.db = ctx.db;
 		this.writer = ctx.writer;
 		this.blobStore = ctx.blobStore;
+		this.scheme = ctx.scheme;
+		this.tlsInfo = ctx.tlsInfo;
+		this.connectTarget = ctx.connectTarget;
+		this.registerUpstream = ctx.registerUpstream ?? null;
+		this.connEvent = ctx.connEvent ?? null;
 		this.onSettled = ctx.onSettled;
 		this.maxHeadBytes = ctx.maxHeadBytes;
 		this.maxBodyBytes = ctx.maxBodyBytes;
@@ -173,6 +418,12 @@ class Exchange {
 		this.storedReqLen = 0;
 		this.targetHost = "unknown";
 		this.targetPath = req.target ?? "";
+		/** @type {number | null} */
+		this.targetPort = null;
+		/** @type {Buffer | null} */
+		this.tunnelResHead = null;
+		this.tunnelMode = false;
+		this.tunnelStarted = false;
 		/** @type {Buffer[]} */
 		this.resChunks = [];
 		this.resBytes = 0;
@@ -185,7 +436,19 @@ class Exchange {
 	}
 
 	start() {
-		const target = resolveTarget(this.req);
+		// Inside a MITM'd tunnel the CONNECT authority is the destination of
+		// record (browsers may send Host without a port); otherwise the
+		// absolute-form target or Host header decides.
+		const resolved = resolveTarget(this.req);
+		/** @type {{ host: string, port: number, path: string } | null} */
+		let target = resolved;
+		if (this.connectTarget !== null) {
+			target = {
+				host: this.connectTarget.host,
+				port: this.connectTarget.port,
+				path: resolved === null ? (this.req.target ?? "/") : resolved.path,
+			};
+		}
 		if (target === null) {
 			this.respond400AndClose("missing-target");
 			return;
@@ -200,6 +463,8 @@ class Exchange {
 
 		this.targetHost = target.host;
 		this.targetPath = target.path;
+		this.targetPort = target.port;
+		this.tunnelMode = isWebSocketUpgrade(this.req);
 		const storedReq = storeBody(this.blobStore, this.reqBodyRaw);
 		this.storedReqLen = storedReq.len;
 		const holder = /** @type {{ id: number }} */ ({ id: -1 });
@@ -207,7 +472,7 @@ class Exchange {
 		this.writer.enqueue(() => {
 			holder.id = createFlow(this.db, {
 				source: "proxy",
-				scheme: "http",
+				scheme: this.scheme,
 				host: target.host,
 				port: target.port,
 				method: this.req.method ?? "GET",
@@ -215,18 +480,40 @@ class Exchange {
 				httpVersion: this.req.version ?? null,
 				reqHead: this.reqHead,
 				reqBody: storedReq,
+				tlsInfo: this.tlsInfo === null ? null : JSON.stringify(this.tlsInfo),
 				inScope: false,
 			});
 		});
 
-		const upstream = net.connect(target.port, target.host);
+		// For https flows the proxy itself is the TLS client to the origin
+		// (SNI = real host when it is a name; IP destinations omit SNI per
+		// RFC 6066). Origin certificate verification is optional in M2 and
+		// not yet implemented — rejectUnauthorized is off by design.
+		const upstream =
+			this.scheme === "https"
+				? tls.connect({
+						host: target.host,
+						port: target.port,
+						servername: net.isIP(target.host) ? undefined : target.host,
+						ALPNProtocols: ["http/1.1"],
+						rejectUnauthorized: false,
+					})
+				: net.connect(target.port, target.host);
 		this.upstream = upstream;
+		if (this.registerUpstream !== null) this.registerUpstream(upstream);
 		upstream.setNoDelay(true);
 		upstream.setTimeout(30000);
 		upstream.on("connect", () => {
 			upstream.write(serializeForwardedRequest(this.req));
 		});
 		upstream.on("data", (chunk) => {
+			if (this.tunnelStarted) {
+				// WebSocket passthrough: byte-for-byte, no history
+				if (!this.client.destroyed) {
+					this.client.write(/** @type {Buffer} */ (chunk));
+				}
+				return;
+			}
 			this.resChunks.push(/** @type {Buffer} */ (chunk));
 			this.resBytes += chunk.length;
 			if (!this.client.destroyed) this.client.write(chunk);
@@ -234,13 +521,37 @@ class Exchange {
 		});
 		upstream.on("end", () => {
 			this.upstreamClosed = true;
+			if (this.tunnelStarted) return;
 			this.tryFinish(true);
 		});
-		upstream.on("error", () => {
+		upstream.on("close", () => {
+			if (this.tunnelStarted && !this.finished) this.endTunnel(null);
+		});
+		upstream.on("error", (e) => {
+			if (this.tunnelStarted) {
+				this.endTunnel("upstream-error");
+				return;
+			}
+			if (
+				this.scheme === "https" &&
+				this.connEvent !== null &&
+				!this.finished
+			) {
+				this.connEvent(
+					"tls_handshake_fail",
+					`origin: ${e.message}`,
+					this.targetHost,
+					this.targetPort,
+				);
+			}
 			this.fail("upstream-error");
 		});
 		upstream.on("timeout", () => {
 			upstream.destroy();
+			if (this.tunnelStarted) {
+				this.endTunnel("upstream-timeout");
+				return;
+			}
 			this.fail("upstream-timeout");
 		});
 	}
@@ -278,8 +589,6 @@ class Exchange {
 			// Interim 1xx responses (100 Continue, 102, 103) carry no body —
 			// the real head follows on the wire. Drop the interim bytes and
 			// keep waiting; they are forwarded to the client but not stored.
-			// 101 (protocol switch) is treated as the final head; M2 adds
-			// WebSocket passthrough for what follows it.
 			if (
 				res.statusCode !== undefined &&
 				res.statusCode >= 100 &&
@@ -294,6 +603,12 @@ class Exchange {
 				continue;
 			}
 			break;
+		}
+		// 101 Switching Protocols: the exchange becomes a raw tunnel; the
+		// head is recorded now, the flow finishes when the tunnel ends.
+		if (this.tunnelMode && res.statusCode === 101) {
+			this.startWssTunnel(res, buf);
+			return;
 		}
 		const total = this.resBytes;
 		if (!responseComplete(res, total, closed)) {
@@ -345,6 +660,53 @@ class Exchange {
 	}
 
 	/**
+	 * Switches the exchange into WebSocket passthrough after the 101 head.
+	 * @param {import("../http/model.js").HttpHead} res
+	 * @param {Buffer} buf
+	 */
+	startWssTunnel(res, buf) {
+		this.tunnelStarted = true;
+		this.tunnelResHead = buf.subarray(0, res.headEnd);
+		this.client.setTimeout(0);
+		this.upstream?.setTimeout(0);
+		this.writer.enqueue(() => {
+			const id = this.holder.id;
+			if (id <= 0) return;
+			recordResponseHead(this.db, id, {
+				status: res.statusCode ?? null,
+				resHead: this.tunnelResHead,
+			});
+			addConnEvent(this.db, {
+				host: this.targetHost,
+				port: this.targetPort,
+				kind: "ws_upgrade",
+				flowId: id,
+			});
+		});
+	}
+
+	/**
+	 * Ends a WebSocket passthrough tunnel. A clean end from either side is a
+	 * complete exchange; only an upstream error is an error.
+	 * @param {string | null} error
+	 */
+	endTunnel(error) {
+		if (this.finished) return;
+		this.finished = true;
+		this.writer.enqueue(() => {
+			finishFlow(this.db, this.holder.id, {
+				state: error === null ? "complete" : "error",
+				error,
+				durationMs: Date.now() - this.startedAt,
+			});
+			this.recordText(this.tunnelResHead, null);
+		});
+		this.client.destroy();
+		this.upstream?.destroy();
+		this.onSettled(false);
+	}
+
+	/**
 	 * Writes the searchable text of this exchange to flow_text. Skipped when
 	 * the flow row was never created (its id is still the -1 placeholder).
 	 * @param {Buffer | null} resHead
@@ -362,9 +724,36 @@ class Exchange {
 		});
 	}
 
+	/**
+	 * Client bytes during a WebSocket tunnel: pure forwarding, no buffering.
+	 * @param {Buffer} chunk
+	 */
+	tunnelFromClient(chunk) {
+		if (this.upstream !== null && !this.upstream.destroyed) {
+			this.upstream.write(chunk);
+		}
+	}
+
+	/**
+	 * The client stream closed. During a WebSocket tunnel that is a normal
+	 * end; otherwise it aborts the exchange.
+	 */
+	onClientGone() {
+		if (this.tunnelStarted) {
+			this.endTunnel(null);
+			return;
+		}
+		this.fail("client-disconnect");
+	}
+
 	/** @param {string} reason */
 	fail(reason) {
 		if (this.finished) return;
+		if (this.tunnelStarted) {
+			// a client ending a WebSocket tunnel is a normal termination
+			this.endTunnel(null);
+			return;
+		}
 		this.finished = true;
 		const state = reason === "client-disconnect" ? "aborted" : "error";
 		this.writer.enqueue(() => {
@@ -390,7 +779,7 @@ class Exchange {
 		this.writer.enqueue(() => {
 			holder.id = createFlow(this.db, {
 				source: "proxy",
-				scheme: "http",
+				scheme: this.scheme,
 				host: "unknown",
 				port: 0,
 				method: this.req.method ?? "",

@@ -67,7 +67,7 @@ export function headerValues(headers, name) {
  * Whether any Connection header's comma-separated token list contains the
  * given token (case-insensitive), per RFC 7230 §6.1.
  * @param {HeaderLine[]} headers
- * @param {"close" | "keep-alive"} token
+ * @param {"close" | "keep-alive" | "upgrade"} token
  * @returns {boolean}
  */
 export function connectionWants(headers, token) {
@@ -80,13 +80,14 @@ export function connectionWants(headers, token) {
 }
 
 /**
- * Parses a request target. Absolute-form targets (proxy style) yield host,
- * port and the origin-form path; origin-form targets are returned untouched.
+ * Parses a request target. Absolute-form targets (proxy style, http/https/ws)
+ * yield host, port and the origin-form path; origin-form targets are returned
+ * untouched.
  * @param {string} target
  * @returns {{ absolute: boolean, host: string | null, port: number | null, path: string }}
  */
 export function parseRequestTarget(target) {
-	const m = /^(https?):\/\/([^/\s]+)(\/.*)?$/.exec(target);
+	const m = /^(https?|wss?):\/\/([^/\s]+)(\/.*)?$/.exec(target);
 	if (m === null) {
 		return { absolute: false, host: null, port: null, path: target };
 	}
@@ -94,7 +95,7 @@ export function parseRequestTarget(target) {
 	const authority = m[2];
 	const colon = authority.lastIndexOf(":");
 	let host = authority;
-	let port = scheme === "https" ? 443 : 80;
+	let port = scheme === "https" || scheme === "wss" ? 443 : 80;
 	if (colon !== -1 && /^\d+$/.test(authority.slice(colon + 1))) {
 		host = authority.slice(0, colon);
 		port = Number(authority.slice(colon + 1));

@@ -5,6 +5,8 @@
 	"type": "module",
 	"exports": "./index.js",
 	"dependencies": {
-		"better-sqlite3": "^13.0.3"
+		"@peculiar/x509": "^2.2.0",
+		"better-sqlite3": "^13.0.3",
+		"reflect-metadata": "^0.2.2"
 	}
 }
