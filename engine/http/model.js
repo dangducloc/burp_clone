@@ -64,6 +64,22 @@ export function headerValues(headers, name) {
 }
 
 /**
+ * Whether any Connection header's comma-separated token list contains the
+ * given token (case-insensitive), per RFC 7230 §6.1.
+ * @param {HeaderLine[]} headers
+ * @param {"close" | "keep-alive"} token
+ * @returns {boolean}
+ */
+export function connectionWants(headers, token) {
+	return headerValues(headers, "connection").some((v) =>
+		v
+			.toLowerCase()
+			.split(",")
+			.some((t) => t.trim() === token),
+	);
+}
+
+/**
  * Parses a request target. Absolute-form targets (proxy style) yield host,
  * port and the origin-form path; origin-form targets are returned untouched.
  * @param {string} target

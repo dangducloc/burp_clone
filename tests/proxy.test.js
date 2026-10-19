@@ -244,6 +244,136 @@ describe("proxy listener", () => {
 		expect(flow.req_body_len).toBe(body.length);
 	});
 
+	it("skips 1xx interim responses and records the final head", async () => {
+		const origin = await listenServer((sock) => {
+			sock.on("data", () => {
+				sock.write(Buffer.from("HTTP/1.1 100 Continue\r\n\r\n", "latin1"));
+				setTimeout(() => {
+					sock.write(
+						Buffer.from(
+							"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi",
+							"latin1",
+						),
+					);
+				}, 10);
+			});
+		});
+		const db = openDb(":memory:");
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+
+		const client = net.connect(proxy.port, "127.0.0.1");
+		cleanups.push(
+			() =>
+				new Promise((resolve) => {
+					client.destroy();
+					resolve(undefined);
+				}),
+		);
+		/** @type {Buffer[]} */
+		const parts = [];
+		client.on("data", (d) => parts.push(/** @type {Buffer} */ (d)));
+
+		client.write(
+			Buffer.from(
+				`POST http://127.0.0.1:${origin.port}/x HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\nhi`,
+				"latin1",
+			),
+		);
+		await waitFor(() => listFlows(db)[0]?.state === "complete");
+
+		const flow = listFlows(db)[0];
+		expect(flow.status).toBe(200);
+		expect(flow.res_head?.toString("latin1")).toBe(
+			"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n",
+		);
+		expect(flow.res_body?.toString("latin1")).toBe("hi");
+		// the interim bytes still went through to the client untouched
+		expect(Buffer.concat(parts).toString("latin1")).toContain("100 Continue");
+	});
+
+	it("closes the client connection on Connection: close", async () => {
+		const origin = await listenServer((sock) => {
+			sock.on("data", () => {
+				sock.write(
+					Buffer.from(
+						"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi",
+						"latin1",
+					),
+				);
+			});
+		});
+		const db = openDb(":memory:");
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+
+		const client = net.connect(proxy.port, "127.0.0.1");
+		cleanups.push(
+			() =>
+				new Promise((resolve) => {
+					client.destroy();
+					resolve(undefined);
+				}),
+		);
+		let clientClosed = false;
+		client.on("close", () => {
+			clientClosed = true;
+		});
+		// read the socket so it notices the FIN when the proxy ends it
+		client.on("data", () => {});
+
+		client.write(
+			Buffer.from(
+				`GET http://127.0.0.1:${origin.port}/x HTTP/1.1\r\nHost: h\r\n\r\n`,
+				"latin1",
+			),
+		);
+		await waitFor(() => clientClosed);
+		await waitFor(() => listFlows(db)[0]?.state === "complete");
+		expect(listFlows(db)[0]?.status).toBe(200);
+	});
+
+	it("closes the client connection for HTTP/1.0 responses without keep-alive", async () => {
+		const origin = await listenServer((sock) => {
+			sock.on("data", () => {
+				sock.write(
+					Buffer.from(
+						"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nhi",
+						"latin1",
+					),
+				);
+			});
+		});
+		const db = openDb(":memory:");
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+
+		const client = net.connect(proxy.port, "127.0.0.1");
+		cleanups.push(
+			() =>
+				new Promise((resolve) => {
+					client.destroy();
+					resolve(undefined);
+				}),
+		);
+		let clientClosed = false;
+		client.on("close", () => {
+			clientClosed = true;
+		});
+		// read the socket so it notices the FIN when the proxy ends it
+		client.on("data", () => {});
+
+		client.write(
+			Buffer.from(
+				`GET http://127.0.0.1:${origin.port}/x HTTP/1.1\r\nHost: h\r\n\r\n`,
+				"latin1",
+			),
+		);
+		await waitFor(() => clientClosed);
+		await waitFor(() => listFlows(db)[0]?.state === "complete");
+		expect(listFlows(db)[0]?.status).toBe(200);
+	});
+
 	it("rejects requests without any target info with 400 and an error flow", async () => {
 		const db = openDb(":memory:");
 		const proxy = await startProxyListener({ port: 0, db });

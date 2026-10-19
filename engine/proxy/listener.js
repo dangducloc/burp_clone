@@ -1,4 +1,5 @@
 import net from "node:net";
+import { connectionWants } from "../http/model.js";
 import {
 	findChunkedEnd,
 	findHeadEnd,
@@ -254,25 +255,46 @@ class Exchange {
 	/** @param {boolean} closed */
 	tryFinish(closed) {
 		if (this.finished) return;
-		const buf = this.resBuffer();
-		if (this.resHead === null || this.resHeadIncomplete) {
-			if (findHeadEnd(buf) === -1) {
-				this.resHeadIncomplete = true;
-				if (closed) {
-					this.fail("response-head-incomplete");
+		let buf = this.resBuffer();
+		/** @type {import("../http/model.js").HttpHead} */
+		let res;
+		for (;;) {
+			if (this.resHead === null || this.resHeadIncomplete) {
+				if (findHeadEnd(buf) === -1) {
+					this.resHeadIncomplete = true;
+					if (closed) {
+						this.fail("response-head-incomplete");
+						return;
+					}
+					if (buf.length > this.maxHeadBytes) {
+						this.fail("response-head-too-large");
+					}
 					return;
 				}
-				if (buf.length > this.maxHeadBytes) {
-					this.fail("response-head-too-large");
-				}
-				return;
+				this.resHeadIncomplete = false;
+				this.resHead = parseResponse(buf);
 			}
-			this.resHeadIncomplete = false;
-			this.resHead = parseResponse(buf);
+			res = /** @type {import("../http/model.js").HttpHead} */ (this.resHead);
+			// Interim 1xx responses (100 Continue, 102, 103) carry no body —
+			// the real head follows on the wire. Drop the interim bytes and
+			// keep waiting; they are forwarded to the client but not stored.
+			// 101 (protocol switch) is treated as the final head; M2 adds
+			// WebSocket passthrough for what follows it.
+			if (
+				res.statusCode !== undefined &&
+				res.statusCode >= 100 &&
+				res.statusCode < 200 &&
+				res.statusCode !== 101
+			) {
+				const rest = buf.subarray(res.headEnd);
+				this.resChunks = rest.length > 0 ? [Buffer.from(rest)] : [];
+				this.resBytes = rest.length;
+				this.resHead = null;
+				buf = this.resBuffer();
+				continue;
+			}
+			break;
 		}
-		const res = /** @type {import("../http/model.js").HttpHead} */ (
-			this.resHead
-		);
 		const total = this.resBytes;
 		if (!responseComplete(res, total, closed)) {
 			if (closed) {
@@ -299,10 +321,19 @@ class Exchange {
 			});
 			this.recordText(resHead, resBodyRaw.subarray(0, storedRes.len));
 		});
+		const closeRequested =
+			connectionWants(this.req.headers, "close") ||
+			connectionWants(res.headers, "close");
+		const keepAliveRequested =
+			connectionWants(this.req.headers, "keep-alive") ||
+			connectionWants(res.headers, "keep-alive");
+		const http10 =
+			this.req.version === "HTTP/1.0" || res.version === "HTTP/1.0";
 		const keepAlive =
-			this.req.version !== "HTTP/1.0" &&
 			res.bodyKind !== "until-close" &&
-			!this.client.destroyed;
+			!this.client.destroyed &&
+			!closeRequested &&
+			!(http10 && !keepAliveRequested);
 		if (keepAlive) {
 			this.upstream?.destroy();
 			this.onSettled(true);

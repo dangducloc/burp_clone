@@ -131,7 +131,11 @@ function parseStartLine(raw, kind, warnings) {
 		warnings.push("malformed-status-line");
 		return { statusCode: Number.NaN, reason: text };
 	}
-	return { statusCode: Number(m[2]), reason: m[3] ?? "" };
+	return {
+		statusCode: Number(m[2]),
+		reason: m[3] ?? "",
+		version: `HTTP/${m[1]}`,
+	};
 }
 
 /**
