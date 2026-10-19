@@ -11,7 +11,7 @@ Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reach
 | ADR-1 | Node.js ESM + single-process event loop | ✅ Written at M0 — [adr-001](./adr-001-node-esm-event-loop.md) |
 | ADR-8 | JS + JSDoc for engine, TypeScript for UI only | ✅ Written at M0 — [adr-008](./adr-008-js-jsdoc-engine-ts-ui.md) |
 | ADR-2 | Hand-written lenient parser on raw sockets | M1 done |
-| ADR-3 | better-sqlite3 + blob files for large bodies | M1 done |
+| ADR-3 | better-sqlite3 + blob files for large bodies | ✅ Written at M1 storage rework — [adr-003](./adr-003-better-sqlite3-blob-files.md) |
 | ADR-5 | Force HTTP/1.1 in MVP (ALPN pin) | M2 done |
 | ADR-6 | Stock Chromium + flags + CDP (no fork) | M3 done |
 | ADR-9 | Two-tier scope (manual forwarded + flagged; tool/agent hard-blocked) | M3/M5 done |

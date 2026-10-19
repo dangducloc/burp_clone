@@ -1,16 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { BatchWriter } from "../engine/store/batch_writer.js";
+import {
+	BlobStore,
+	decodeText,
+	INLINE_MAX,
+	storeBody,
+} from "../engine/store/blobs.js";
 import {
 	addAuditEntry,
 	addConnEvent,
 	addScopeRule,
+	applyMigrations,
 	createFlow,
+	deleteFlows,
 	finishFlow,
 	getFlow,
+	getFlowBody,
 	listAuditEntries,
 	listFlows,
 	listScopeRules,
 	openDb,
+	recordFlowText,
+	searchFlows,
 } from "../engine/store/repo.js";
 
 /** @returns {import("better-sqlite3").Database} */
@@ -26,13 +40,30 @@ function flowInput() {
 		host: "localhost",
 		port: 3000,
 		method: "GET",
-		path: "/",
+		target: "/",
+		reqHead: Buffer.from("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "latin1"),
 	};
 }
 
-describe("schema", () => {
-	it("creates all v1 tables", () => {
+/** @type {string[]} */
+const tempDirs = [];
+
+afterEach(() => {
+	for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+	tempDirs.length = 0;
+});
+
+/** @returns {string} */
+function tempBlobDir() {
+	const d = mkdtempSync(join(tmpdir(), "bc-blobs-"));
+	tempDirs.push(d);
+	return d;
+}
+
+describe("migrations", () => {
+	it("applies 001_init and records user_version", () => {
 		const db = memoryDb();
+		expect(db.pragma("user_version", { simple: true })).toBe(1);
 		const tables = /** @type {{ name: string }[]} */ (
 			db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
 		).map((r) => r.name);
@@ -40,14 +71,27 @@ describe("schema", () => {
 			"project",
 			"scope_rule",
 			"flow",
+			"flow_text",
+			"flow_fts",
 			"conn_event",
-			"browser_event",
-			"ws_message",
-			"rule",
 			"audit_log",
 		]) {
 			expect(tables).toContain(t);
 		}
+	});
+
+	it("re-opening an already-migrated database is a no-op", () => {
+		const db = memoryDb();
+		expect(() => applyMigrations(db)).not.toThrow();
+		expect(db.pragma("user_version", { simple: true })).toBe(1);
+	});
+
+	it("fails loudly when migrations re-run against an unknown database", () => {
+		const db = memoryDb();
+		// simulate a database the runner has never seen but that already has
+		// conflicting tables: user_version reset to 0
+		db.pragma("user_version = 0");
+		expect(() => applyMigrations(db)).toThrow();
 	});
 });
 
@@ -59,22 +103,44 @@ describe("flow lifecycle", () => {
 		expect(pending?.state).toBe("pending");
 		expect(pending?.in_scope).toBe(0);
 		expect(pending?.fidelity).toBe("raw");
+		expect(pending?.req_body_len).toBe(0);
 
 		const ok = finishFlow(db, id, {
 			status: 200,
-			length: 123,
 			durationMs: 5,
-			resRaw: Buffer.from("hi"),
+			resHead: Buffer.from("HTTP/1.1 200 OK\r\n\r\n", "latin1"),
+			resBody: {
+				inline: Buffer.from("hi"),
+				ref: null,
+				len: 2,
+				seen: null,
+				truncated: 0,
+			},
 		});
 		expect(ok).toBe(true);
 		const done = getFlow(db, id);
 		expect(done?.state).toBe("complete");
 		expect(done?.status).toBe(200);
-		expect(done?.res_raw?.toString()).toBe("hi");
+		expect(done?.res_body?.toString()).toBe("hi");
+		expect(done?.res_body_len).toBe(2);
 
 		const second = finishFlow(db, id, { status: 500 });
 		expect(second).toBe(false);
 		expect(getFlow(db, id)?.status).toBe(200);
+	});
+
+	it("freezes the wire record after finish, annotations stay editable", () => {
+		const db = memoryDb();
+		const id = createFlow(db, flowInput());
+		finishFlow(db, id, { status: 200 });
+		expect(() =>
+			db.prepare("UPDATE flow SET req_head = X'' WHERE id = ?").run(id),
+		).toThrow(/immutable/);
+		expect(() =>
+			db
+				.prepare("UPDATE flow SET in_scope = 1, notes = 'checked' WHERE id = ?")
+				.run(id),
+		).not.toThrow();
 	});
 
 	it("supports aborted and error terminal states", () => {
@@ -86,26 +152,119 @@ describe("flow lifecycle", () => {
 		expect(getFlow(db, e)?.error).toBe("boom");
 	});
 
-	it("links edited requests to parents and lists with filters", () => {
+	it("accepts port 0 for unresolvable targets and links parent flows", () => {
 		const db = memoryDb();
+		const bad = createFlow(db, { ...flowInput(), host: "unknown", port: 0 });
+		expect(getFlow(db, bad)?.port).toBe(0);
+
 		const original = createFlow(db, flowInput());
 		const edited = createFlow(db, {
 			...flowInput(),
 			method: "POST",
-			path: "/edit",
+			target: "/edit",
 			parentFlowId: original,
 		});
 		expect(getFlow(db, edited)?.parent_flow_id).toBe(original);
+	});
 
+	it("lists with filters, newest first", () => {
+		const db = memoryDb();
+		createFlow(db, flowInput());
 		createFlow(db, { ...flowInput(), host: "other.local" });
 		const all = listFlows(db, { limit: 10 });
-		expect(all).toHaveLength(3);
-		const onlyOther = listFlows(db, { host: "other.local" });
-		expect(onlyOther).toHaveLength(1);
-		const onlyProxy = listFlows(db, { source: "proxy" });
-		expect(onlyProxy).toHaveLength(3);
-		const newestFirst = listFlows(db, { limit: 2 });
-		expect(newestFirst[0]?.id).toBeGreaterThanOrEqual(newestFirst[1]?.id ?? 0);
+		expect(all).toHaveLength(2);
+		expect(listFlows(db, { host: "other.local" })).toHaveLength(1);
+		expect(listFlows(db, { source: "proxy" })).toHaveLength(2);
+		expect(listFlows(db, { limit: 1 })[0]?.host).toBe("other.local");
+	});
+});
+
+describe("body storage", () => {
+	it("stores small bodies inline and empty bodies as null", () => {
+		const small = storeBody(null, Buffer.from("hello"));
+		expect(small).toEqual({
+			inline: Buffer.from("hello"),
+			ref: null,
+			len: 5,
+			seen: null,
+			truncated: 0,
+		});
+		const empty = storeBody(null, Buffer.alloc(0));
+		expect(empty.len).toBe(0);
+		expect(empty.inline).toBeNull();
+	});
+
+	it("stores large bodies as blob files and reads them back", () => {
+		const db = memoryDb();
+		const blobStore = new BlobStore(tempBlobDir());
+		const body = Buffer.alloc(INLINE_MAX + 1, 0x61);
+		const stored = storeBody(blobStore, body);
+		expect(stored.inline).toBeNull();
+		expect(stored.ref).toMatch(/^[0-9a-f]{64}$/);
+		expect(stored.len).toBe(body.length);
+		expect(stored.truncated).toBe(0);
+
+		const id = createFlow(db, { ...flowInput(), reqBody: stored });
+		expect(getFlowBody(db, blobStore, id, "req")?.equals(body)).toBe(true);
+		expect(getFlowBody(db, null, id, "req")).toBeNull();
+		expect(getFlowBody(db, blobStore, id, "res")).toBeNull();
+	});
+
+	it("truncates bodies over the blob store cap and records seen", () => {
+		const blobStore = new BlobStore(tempBlobDir(), { maxBytes: 300_000 });
+		const stored = storeBody(blobStore, Buffer.alloc(500_000, 0x62));
+		expect(stored.truncated).toBe(1);
+		expect(stored.seen).toBe(500_000);
+		expect(stored.len).toBe(300_000);
+	});
+
+	it("degrades to a truncated inline capture without a blob store", () => {
+		const stored = storeBody(null, Buffer.alloc(INLINE_MAX + 10, 0x63));
+		expect(stored.truncated).toBe(1);
+		expect(stored.seen).toBe(INLINE_MAX + 10);
+		expect(stored.inline?.length).toBe(INLINE_MAX);
+	});
+});
+
+describe("flow text and search", () => {
+	it("indexes flow text and finds it via FTS", () => {
+		const db = memoryDb();
+		const id = createFlow(db, flowInput());
+		recordFlowText(db, id, {
+			host: "localhost",
+			target: "/",
+			reqHeaders: decodeText(Buffer.from("User-Agent: specialtoken\r\n")),
+			resBody: "uniquebodytext",
+		});
+		expect(searchFlows(db, "specialtoken").map((f) => f.id)).toContain(id);
+		expect(searchFlows(db, "uniquebodytext")).toHaveLength(1);
+		expect(searchFlows(db, "nomatchanything")).toHaveLength(0);
+	});
+
+	it("falls back to a quoted phrase for invalid FTS syntax", () => {
+		const db = memoryDb();
+		const id = createFlow(db, flowInput());
+		recordFlowText(db, id, {
+			host: "localhost",
+			target: "/",
+			reqHeaders: 'User-Agent: "quoted-agent"',
+		});
+		expect(() => searchFlows(db, 'unclosed "')).not.toThrow();
+		expect(searchFlows(db, "quoted-agent").map((f) => f.id)).toContain(id);
+	});
+
+	it("deleteFlows removes the flow and its indexed text", () => {
+		const db = memoryDb();
+		const id = createFlow(db, flowInput());
+		recordFlowText(db, id, {
+			host: "localhost",
+			target: "/",
+			reqHeaders: "deletemarker",
+		});
+		expect(searchFlows(db, "deletemarker")).toHaveLength(1);
+		expect(deleteFlows(db, [id])).toBe(1);
+		expect(getFlow(db, id)).toBeUndefined();
+		expect(searchFlows(db, "deletemarker")).toHaveLength(0);
 	});
 });
 
@@ -118,17 +277,37 @@ describe("audit log and conn events", () => {
 			action: "send_request",
 			params: '{"method":"POST"}',
 			approvedBy: "user",
-			confirmedHash: "abc123",
+			confirmedHash: "a".repeat(64),
 			flowId: id,
 		});
 		const entries = listAuditEntries(db);
 		expect(entries).toHaveLength(1);
 		expect(entries[0]?.actor).toBe("agent");
-		expect(entries[0]?.confirmed_hash).toBe("abc123");
+		expect(entries[0]?.confirmed_hash).toBe("a".repeat(64));
 		expect(entries[0]?.flow_id).toBe(id);
 	});
 
-	it("records connection events incl. tls failures", () => {
+	it("allows the system actor and rejects malformed confirmed hashes", () => {
+		const db = memoryDb();
+		addAuditEntry(db, { actor: "system", action: "startup" });
+		expect(listAuditEntries(db)[0]?.actor).toBe("system");
+		expect(() =>
+			addAuditEntry(db, { actor: "user", action: "x", confirmedHash: "abc" }),
+		).toThrow();
+	});
+
+	it("is append-only: updates and deletes are blocked", () => {
+		const db = memoryDb();
+		addAuditEntry(db, { actor: "user", action: "x" });
+		expect(() => db.prepare("UPDATE audit_log SET action = 'y'").run()).toThrow(
+			/append-only/,
+		);
+		expect(() => db.prepare("DELETE FROM audit_log").run()).toThrow(
+			/append-only/,
+		);
+	});
+
+	it("records connection events, port nullable", () => {
 		const db = memoryDb();
 		addConnEvent(db, {
 			host: "pin.local",
@@ -136,11 +315,14 @@ describe("audit log and conn events", () => {
 			kind: "tls_handshake_fail",
 			detail: "alert bad certificate",
 		});
-		const row = /** @type {import("../engine/store/repo.js").ConnEventRow} */ (
-			db.prepare("SELECT * FROM conn_event").get()
-		);
-		expect(row.kind).toBe("tls_handshake_fail");
-		expect(row.flow_id).toBeNull();
+		addConnEvent(db, { host: "opaque.local", kind: "timeout" });
+		const rows =
+			/** @type {import("../engine/store/repo.js").ConnEventRow[]} */ (
+				db.prepare("SELECT * FROM conn_event ORDER BY id").all()
+			);
+		expect(rows[0]?.port).toBe(443);
+		expect(rows[0]?.flow_id).toBeNull();
+		expect(rows[1]?.port).toBeNull();
 	});
 });
 
@@ -151,10 +333,15 @@ describe("scope rules", () => {
 		addScopeRule(db, {
 			kind: "exclude",
 			hostRegex: "ads\\..*",
+			pathRegex: "/tracker.*",
+			note: "analytics",
 			enabled: false,
 		});
 		const rules = listScopeRules(db);
 		expect(rules).toHaveLength(2);
+		expect(rules[0]?.path_regex).toBeNull();
+		expect(rules[1]?.path_regex).toBe("/tracker.*");
+		expect(rules[1]?.note).toBe("analytics");
 		expect(rules[1]?.enabled).toBe(0);
 		const badKind = /** @type {"include" | "exclude"} */ ("bogus");
 		expect(() => addScopeRule(db, { kind: badKind, hostRegex: "x" })).toThrow();

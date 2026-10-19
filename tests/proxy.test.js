@@ -1,7 +1,7 @@
 ﻿import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { startProxyListener } from "../engine/proxy/listener.js";
-import { listFlows, openDb } from "../engine/store/repo.js";
+import { listFlows, openDb, searchFlows } from "../engine/store/repo.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -17,18 +17,24 @@ afterEach(async () => {
  */
 async function listenServer(onConnection) {
 	const server = net.createServer(onConnection);
+	/** @type {Set<net.Socket>} */
+	const sockets = new Set();
+	server.on("connection", (sock) => {
+		sockets.add(sock);
+		sock.on("close", () => sockets.delete(sock));
+	});
 	await new Promise((resolve) =>
 		server.listen(0, "127.0.0.1", () => resolve(undefined)),
 	);
 	const address = server.address();
 	const port =
 		typeof address === "object" && address !== null ? address.port : 0;
-	cleanups.push(
-		() =>
-			new Promise((resolve) => {
-				server.close(() => resolve(undefined));
-			}),
-	);
+	cleanups.push(async () => {
+		for (const s of sockets) s.destroy();
+		await new Promise((resolve) => {
+			server.close(() => resolve(undefined));
+		});
+	});
 	return { server, port };
 }
 
@@ -99,15 +105,48 @@ describe("proxy listener", () => {
 		expect(flow.host).toBe("127.0.0.1");
 		expect(flow.port).toBe(origin.port);
 		expect(flow.method).toBe("GET");
-		expect(flow.path).toBe("/x?q=1");
+		expect(flow.target).toBe("/x?q=1");
 		expect(flow.in_scope).toBe(0);
-		expect(
-			Buffer.from(/** @type {Buffer} */ (flow.req_raw)).equals(request),
-		).toBe(true);
-		expect(
-			Buffer.from(/** @type {Buffer} */ (flow.res_raw)).equals(ORIGIN_RESPONSE),
-		).toBe(true);
+		expect(flow.req_head.equals(request)).toBe(true);
+		expect(flow.req_body_len).toBe(0);
+		expect(flow.res_head?.toString("latin1")).toBe(
+			"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-Test: y\r\n\r\n",
+		);
+		expect(flow.res_body?.toString("latin1")).toBe("hello");
+		expect(flow.res_body_len).toBe(5);
 		expect(flow.duration_ms).toBeGreaterThanOrEqual(0);
+
+		await waitFor(() => searchFlows(db, "bc-test").length === 1);
+	});
+
+	it("records an aborted flow when the client disconnects mid-exchange", async () => {
+		// data listener so the origin socket actually reads and notices the
+		// reset when the proxy aborts the upstream connection
+		const origin = await listenServer((sock) => {
+			sock.on("data", () => {});
+		});
+		const db = openDb(":memory:");
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+
+		const client = net.connect(proxy.port, "127.0.0.1");
+		cleanups.push(
+			() =>
+				new Promise((resolve) => {
+					client.destroy();
+					resolve(undefined);
+				}),
+		);
+		client.write(
+			Buffer.from(
+				`GET http://127.0.0.1:${origin.port}/slow HTTP/1.1\r\nHost: h\r\n\r\n`,
+				"latin1",
+			),
+		);
+		await waitFor(() => listFlows(db).length === 1);
+		client.destroy();
+		await waitFor(() => listFlows(db)[0]?.state === "aborted");
+		expect(listFlows(db)[0]?.error).toBe("client-disconnect");
 	});
 
 	it("supports keep-alive: two requests on one connection, two flows", async () => {
@@ -157,8 +196,8 @@ describe("proxy listener", () => {
 			),
 		).toBe(true);
 		const flows = listFlows(db);
-		expect(flows[0]?.path).toBe("/two");
-		expect(flows[1]?.path).toBe("/one");
+		expect(flows[0]?.target).toBe("/two");
+		expect(flows[1]?.target).toBe("/one");
 	});
 
 	it("forwards POST bodies intact per Content-Length", async () => {
@@ -200,9 +239,9 @@ describe("proxy listener", () => {
 		expect(seen).toContain(`Content-Length: 11\r\n`);
 		expect(seen.endsWith(body)).toBe(true);
 		const flow = listFlows(db)[0];
-		expect(
-			Buffer.from(/** @type {Buffer} */ (flow.req_raw)).toString("latin1"),
-		).toContain(body);
+		expect(flow.req_head.toString("latin1")).not.toContain(body);
+		expect(flow.req_body?.toString("latin1")).toBe(body);
+		expect(flow.req_body_len).toBe(body.length);
 	});
 
 	it("rejects requests without any target info with 400 and an error flow", async () => {

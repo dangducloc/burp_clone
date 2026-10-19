@@ -42,12 +42,12 @@ console.log(
 await new Promise((r) => setTimeout(r, 100));
 for (const f of listFlows(db)) {
 	console.log("---");
-	console.log(`flow #${f.id}  ${f.method} ${f.host}:${f.port}${f.path}`);
+	console.log(`flow #${f.id}  ${f.method} ${f.host}:${f.port}${f.target}`);
 	console.log(
 		`  source=${f.source} state=${f.state} status=${f.status} in_scope=${f.in_scope}`,
 	);
 	console.log(
-		`  req_raw=${f.req_raw.length}B  res_raw=${f.res_raw.length}B  duration=${f.duration_ms}ms`,
+		`  req_head=${f.req_head.length}B req_body=${f.req_body_len}B  res_head=${f.res_head?.length ?? 0}B res_body=${f.res_body_len}B  duration=${f.duration_ms}ms`,
 	);
 }
 

@@ -1,32 +1,42 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const SCHEMA_PATH = join(__dirname, "schema.sql");
+const MIGRATIONS_DIR = join(__dirname, "migrations");
 
 /**
  * @typedef {Object} FlowRow
  * @property {number} id
- * @property {number} ts
+ * @property {number} ts_ms
+ * @property {number | null} duration_ms
  * @property {string} source
+ * @property {"pending" | "complete" | "aborted" | "error"} state
+ * @property {string | null} error
+ * @property {"raw" | "reconstructed"} fidelity
+ * @property {0 | 1} in_scope
  * @property {string} scheme
  * @property {string} host
  * @property {number} port
  * @property {string} method
- * @property {string} path
- * @property {"pending" | "complete" | "aborted" | "error"} state
- * @property {string | null} error
+ * @property {string} target
+ * @property {string | null} http_version
  * @property {number | null} status
- * @property {number | null} length
- * @property {number | null} duration_ms
- * @property {Buffer | null} req_raw
- * @property {Buffer | null} res_raw
+ * @property {string | null} req_content_type
+ * @property {string | null} res_content_type
+ * @property {Buffer} req_head
+ * @property {Buffer | null} req_body
  * @property {string | null} req_body_ref
+ * @property {number} req_body_len
+ * @property {number | null} req_body_seen
+ * @property {0 | 1} req_body_truncated
+ * @property {Buffer | null} res_head
+ * @property {Buffer | null} res_body
  * @property {string | null} res_body_ref
- * @property {0 | 1} in_scope
- * @property {"raw" | "reconstructed"} fidelity
+ * @property {number} res_body_len
+ * @property {number | null} res_body_seen
+ * @property {0 | 1} res_body_truncated
  * @property {string | null} tls_info
  * @property {string} tags
  * @property {string} notes
@@ -34,10 +44,47 @@ const SCHEMA_PATH = join(__dirname, "schema.sql");
  */
 
 /**
+ * @typedef {Object} FlowInput
+ * @property {string} source
+ * @property {string} scheme
+ * @property {string} host
+ * @property {number} port
+ * @property {string} method
+ * @property {string} target - path + query as sent
+ * @property {Buffer} reqHead - request/status line + headers + final blank line
+ * @property {import("./blobs.js").StoredBody | null} [reqBody] - stored request body form
+ * @property {string | null} [httpVersion]
+ * @property {number} [tsMs] - epoch ms, defaults to now
+ * @property {boolean} [inScope]
+ * @property {"raw" | "reconstructed"} [fidelity]
+ * @property {number | null} [parentFlowId]
+ */
+
+/**
+ * @typedef {Object} FlowFinish
+ * @property {"complete" | "aborted" | "error"} [state] - defaults to "complete"
+ * @property {string | null} [error]
+ * @property {number | null} [status]
+ * @property {number | null} [durationMs]
+ * @property {Buffer | null} [resHead] - response head bytes, stored once at finish
+ * @property {import("./blobs.js").StoredBody | null} [resBody] - stored response body form
+ */
+
+/**
+ * @typedef {Object} FlowText
+ * @property {string} host
+ * @property {string} target
+ * @property {string | null} [reqHeaders]
+ * @property {string | null} [resHeaders]
+ * @property {string | null} [reqBody]
+ * @property {string | null} [resBody]
+ */
+
+/**
  * @typedef {Object} AuditRow
  * @property {number} id
- * @property {number} ts
- * @property {"user" | "agent"} actor
+ * @property {number} ts_ms
+ * @property {"user" | "agent" | "system"} actor
  * @property {string} action
  * @property {string} params
  * @property {string} result_summary
@@ -49,10 +96,10 @@ const SCHEMA_PATH = join(__dirname, "schema.sql");
 /**
  * @typedef {Object} ConnEventRow
  * @property {number} id
- * @property {number} ts
+ * @property {number} ts_ms
  * @property {string} host
- * @property {number} port
- * @property {"tls_handshake_fail" | "client_reject" | "ws_upgrade" | "passthrough" | "timeout"} kind
+ * @property {number | null} port
+ * @property {string} kind
  * @property {string | null} detail
  * @property {number | null} flow_id
  */
@@ -62,12 +109,43 @@ const SCHEMA_PATH = join(__dirname, "schema.sql");
  * @property {number} id
  * @property {"include" | "exclude"} kind
  * @property {string} host_regex
- * @property {string} path_regex
+ * @property {string | null} path_regex
  * @property {0 | 1} enabled
+ * @property {string} note
  */
 
 /**
- * Opens (and creates) the project database, applying pragmas and the v1 schema.
+ * Applies pending migrations from `dir` (files named `NNN_name.sql`), each in
+ * one transaction, bumping `user_version` along the way. A database created
+ * by an older schema format fails loudly here by design.
+ * @param {import("better-sqlite3").Database} db
+ * @param {string} [dir]
+ */
+export function applyMigrations(db, dir = MIGRATIONS_DIR) {
+	const applied = db.pragma("user_version", { simple: true });
+	const appliedVersion = typeof applied === "number" ? applied : 0;
+	const files = readdirSync(dir)
+		.filter((f) => /^\d{3}_.+\.sql$/.test(f))
+		.sort();
+	let previousFile = 0;
+	for (const file of files) {
+		const version = Number(file.slice(0, 3));
+		if (version <= previousFile) {
+			throw new Error(`migration versions must increase: ${file}`);
+		}
+		previousFile = version;
+		if (version <= appliedVersion) continue;
+		const sql = readFileSync(join(dir, file), "utf8");
+		db.transaction(() => {
+			db.exec(sql);
+			db.pragma(`user_version = ${version}`);
+		})();
+	}
+}
+
+/**
+ * Opens (and creates) the project database, sets the per-connection pragmas
+ * and applies pending migrations. One database file = one project.
  * @param {string} dbPath - file path or ":memory:"
  * @returns {import("better-sqlite3").Database}
  */
@@ -75,24 +153,15 @@ export function openDb(dbPath) {
 	const db = new Database(dbPath);
 	db.pragma("journal_mode = WAL");
 	db.pragma("foreign_keys = ON");
-	db.exec(readFileSync(SCHEMA_PATH, "utf8"));
+	db.pragma("busy_timeout = 5000");
+	applyMigrations(db);
 	return db;
 }
 
-/**
- * @typedef {Object} FlowInput
- * @property {string} source
- * @property {string} scheme
- * @property {string} host
- * @property {number} port
- * @property {string} method
- * @property {string} path
- * @property {Buffer | null} [reqRaw]
- * @property {number} [ts] - epoch ms, defaults to now
- * @property {boolean} [inScope]
- * @property {"raw" | "reconstructed"} [fidelity]
- * @property {number | null} [parentFlowId]
- */
+/** @returns {import("./blobs.js").StoredBody} */
+function emptyBody() {
+	return { inline: null, ref: null, len: 0, seen: null, truncated: 0 };
+}
 
 /**
  * Inserts a flow in its initial `pending` state. Flows are append-only:
@@ -102,20 +171,34 @@ export function openDb(dbPath) {
  * @returns {number} the new flow id
  */
 export function createFlow(db, flow) {
+	const body = flow.reqBody ?? emptyBody();
 	const info = db
 		.prepare(
-			`INSERT INTO flow (ts, source, scheme, host, port, method, path, state, req_raw, in_scope, fidelity, parent_flow_id)
-			 VALUES (@ts, @source, @scheme, @host, @port, @method, @path, 'pending', @reqRaw, @inScope, @fidelity, @parentFlowId)`,
+			`INSERT INTO flow (
+				 ts_ms, source, scheme, host, port, method, target, http_version,
+				 req_head, req_body, req_body_ref, req_body_len, req_body_seen, req_body_truncated,
+				 in_scope, fidelity, parent_flow_id
+			 ) VALUES (
+				 @tsMs, @source, @scheme, @host, @port, @method, @target, @httpVersion,
+				 @reqHead, @reqBody, @reqBodyRef, @reqBodyLen, @reqBodySeen, @reqBodyTruncated,
+				 @inScope, @fidelity, @parentFlowId
+			 )`,
 		)
 		.run({
-			ts: flow.ts ?? Date.now(),
+			tsMs: flow.tsMs ?? Date.now(),
 			source: flow.source,
 			scheme: flow.scheme,
 			host: flow.host,
 			port: flow.port,
 			method: flow.method,
-			path: flow.path,
-			reqRaw: flow.reqRaw ?? null,
+			target: flow.target,
+			httpVersion: flow.httpVersion ?? null,
+			reqHead: flow.reqHead,
+			reqBody: body.inline,
+			reqBodyRef: body.ref,
+			reqBodyLen: body.len,
+			reqBodySeen: body.seen,
+			reqBodyTruncated: body.truncated,
 			inScope: flow.inScope ? 1 : 0,
 			fidelity: flow.fidelity ?? "raw",
 			parentFlowId: flow.parentFlowId ?? null,
@@ -124,30 +207,23 @@ export function createFlow(db, flow) {
 }
 
 /**
- * @typedef {Object} FlowFinish
- * @property {"complete" | "aborted" | "error"} [state] - defaults to "complete"
- * @property {string | null} [error]
- * @property {number | null} [status]
- * @property {number | null} [length]
- * @property {number | null} [durationMs]
- * @property {Buffer | null} [resRaw]
- * @property {string | null} [resBodyRef] - sha256 key of a blob file for large bodies
- */
-
-/**
  * Terminal transition for a pending flow. Returns false if the flow was
- * already finished — after a terminal state a flow is immutable.
+ * already finished — after a terminal state a flow is immutable (enforced
+ * by the `flow_wire_record_frozen` trigger as well).
  * @param {import("better-sqlite3").Database} db
  * @param {number} id
  * @param {FlowFinish} [patch]
  * @returns {boolean} true when the transition was applied
  */
 export function finishFlow(db, id, patch = {}) {
+	const body = patch.resBody ?? emptyBody();
 	const info = db
 		.prepare(
 			`UPDATE flow
-			 SET state = @state, error = @error, status = @status, length = @length,
-			     duration_ms = @durationMs, res_raw = @resRaw, res_body_ref = @resBodyRef
+			 SET state = @state, error = @error, status = @status, duration_ms = @durationMs,
+			     res_head = @resHead, res_body = @resBody, res_body_ref = @resBodyRef,
+			     res_body_len = @resBodyLen, res_body_seen = @resBodySeen,
+			     res_body_truncated = @resBodyTruncated
 			 WHERE id = @id AND state = 'pending'`,
 		)
 		.run({
@@ -155,10 +231,13 @@ export function finishFlow(db, id, patch = {}) {
 			state: patch.state ?? "complete",
 			error: patch.error ?? null,
 			status: patch.status ?? null,
-			length: patch.length ?? null,
 			durationMs: patch.durationMs ?? null,
-			resRaw: patch.resRaw ?? null,
-			resBodyRef: patch.resBodyRef ?? null,
+			resHead: patch.resHead ?? null,
+			resBody: body.inline,
+			resBodyRef: body.ref,
+			resBodyLen: body.len,
+			resBodySeen: body.seen,
+			resBodyTruncated: body.truncated,
 		});
 	return info.changes === 1;
 }
@@ -172,6 +251,25 @@ export function getFlow(db, id) {
 	return /** @type {FlowRow | undefined} */ (
 		db.prepare("SELECT * FROM flow WHERE id = ?").get(id)
 	);
+}
+
+/**
+ * Resolves a flow's body bytes: inline when small, from the blob store when
+ * the body was large.
+ * @param {import("better-sqlite3").Database} db
+ * @param {import("./blobs.js").BlobStore | null} blobStore
+ * @param {number} id
+ * @param {"req" | "res"} side
+ * @returns {Buffer | null}
+ */
+export function getFlowBody(db, blobStore, id, side) {
+	const row = getFlow(db, id);
+	if (row === undefined) return null;
+	const inline = side === "req" ? row.req_body : row.res_body;
+	if (inline !== null) return inline;
+	const ref = side === "req" ? row.req_body_ref : row.res_body_ref;
+	if (ref === null) return null;
+	return blobStore === null ? null : blobStore.read(ref);
 }
 
 /**
@@ -207,20 +305,93 @@ export function listFlows(db, opts = {}) {
 		where.push("in_scope = @inScope");
 		params.inScope = opts.inScope ? 1 : 0;
 	}
-	const sql = `SELECT * FROM flow${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY ts DESC, id DESC LIMIT @limit OFFSET @offset`;
+	const sql = `SELECT * FROM flow${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY ts_ms DESC, id DESC LIMIT @limit OFFSET @offset`;
 	return /** @type {FlowRow[]} */ (db.prepare(sql).all(params));
 }
 
 /**
+ * Writes the decoded, searchable text of a finished flow (truncation is
+ * handled by {@link decodeText}). Call once, right after {@link finishFlow}.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} flowId
+ * @param {FlowText} text
+ */
+export function recordFlowText(db, flowId, text) {
+	db.prepare(
+		`INSERT INTO flow_text (flow_id, host, target, req_headers, res_headers, req_body, res_body)
+		 VALUES (@flowId, @host, @target, @reqHeaders, @resHeaders, @reqBody, @resBody)`,
+	).run({
+		flowId,
+		host: text.host,
+		target: text.target,
+		reqHeaders: text.reqHeaders ?? null,
+		resHeaders: text.resHeaders ?? null,
+		reqBody: text.reqBody ?? null,
+		resBody: text.resBody ?? null,
+	});
+}
+
+/**
+ * Full-text search over finished flows. `query` uses FTS5 syntax; when the
+ * raw query is not valid FTS5, it is retried as a quoted phrase so plain
+ * user input still works.
+ * @param {import("better-sqlite3").Database} db
+ * @param {string} query
+ * @param {{ limit?: number, offset?: number }} [opts]
+ * @returns {FlowRow[]}
+ */
+export function searchFlows(db, query, opts = {}) {
+	const limit = opts.limit ?? 100;
+	const offset = opts.offset ?? 0;
+	const sql = `SELECT f.* FROM flow AS f
+		 JOIN (SELECT rowid, rank FROM flow_fts WHERE flow_fts MATCH @match) AS m
+		   ON m.rowid = f.id
+		 ORDER BY m.rank LIMIT @limit OFFSET @offset`;
+	const run = /** @param {string} match @returns {FlowRow[]} */ (match) =>
+		/** @type {FlowRow[]} */ (db.prepare(sql).all({ match, limit, offset }));
+	try {
+		return run(query);
+	} catch (firstError) {
+		// strip quotes, then wrap as one phrase — always valid FTS5
+		try {
+			return run(`"${query.replaceAll('"', " ")}"`);
+		} catch {
+			throw firstError;
+		}
+	}
+}
+
+/**
+ * Deletes flows and their indexed text. Must run inside the caller's
+ * transaction (the BatchWriter provides one) so the FTS index is always
+ * consistent. Blob files are content-addressed orphans after deletion;
+ * collecting them is a later GC concern.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number[]} ids
+ * @returns {number} number of flows deleted
+ */
+export function deleteFlows(db, ids) {
+	if (ids.length === 0) return 0;
+	const placeholders = ids.map(() => "?").join(",");
+	db.prepare(`DELETE FROM flow_text WHERE flow_id IN (${placeholders})`).run(
+		...ids,
+	);
+	const info = db
+		.prepare(`DELETE FROM flow WHERE id IN (${placeholders})`)
+		.run(...ids);
+	return Number(info.changes);
+}
+
+/**
  * @typedef {Object} AuditEntry
- * @property {"user" | "agent"} actor
+ * @property {"user" | "agent" | "system"} actor
  * @property {string} action
  * @property {string} [params] - JSON string, defaults "{}"
  * @property {string} [resultSummary]
  * @property {string} [approvedBy]
  * @property {string} [confirmedHash]
  * @property {number | null} [flowId]
- * @property {number} [ts]
+ * @property {number} [tsMs]
  */
 
 /**
@@ -231,11 +402,11 @@ export function listFlows(db, opts = {}) {
 export function addAuditEntry(db, entry) {
 	const info = db
 		.prepare(
-			`INSERT INTO audit_log (ts, actor, action, params, result_summary, approved_by, confirmed_hash, flow_id)
-			 VALUES (@ts, @actor, @action, @params, @resultSummary, @approvedBy, @confirmedHash, @flowId)`,
+			`INSERT INTO audit_log (ts_ms, actor, action, params, result_summary, approved_by, confirmed_hash, flow_id)
+			 VALUES (@tsMs, @actor, @action, @params, @resultSummary, @approvedBy, @confirmedHash, @flowId)`,
 		)
 		.run({
-			ts: entry.ts ?? Date.now(),
+			tsMs: entry.tsMs ?? Date.now(),
 			actor: entry.actor,
 			action: entry.action,
 			params: entry.params ?? "{}",
@@ -255,7 +426,7 @@ export function addAuditEntry(db, entry) {
 export function listAuditEntries(db, limit = 100) {
 	return /** @type {AuditRow[]} */ (
 		db
-			.prepare("SELECT * FROM audit_log ORDER BY ts DESC, id DESC LIMIT ?")
+			.prepare("SELECT * FROM audit_log ORDER BY ts_ms DESC, id DESC LIMIT ?")
 			.all(limit)
 	);
 }
@@ -263,11 +434,11 @@ export function listAuditEntries(db, limit = 100) {
 /**
  * @typedef {Object} ConnEvent
  * @property {string} host
- * @property {number} port
- * @property {"tls_handshake_fail" | "client_reject" | "ws_upgrade" | "passthrough" | "timeout"} kind
+ * @property {number | null} [port]
+ * @property {string} kind - tls_handshake_fail / client_reject / ws_upgrade / passthrough / timeout
  * @property {string | null} [detail]
  * @property {number | null} [flowId]
- * @property {number} [ts]
+ * @property {number} [tsMs]
  */
 
 /**
@@ -278,12 +449,12 @@ export function listAuditEntries(db, limit = 100) {
 export function addConnEvent(db, event) {
 	const info = db
 		.prepare(
-			"INSERT INTO conn_event (ts, host, port, kind, detail, flow_id) VALUES (@ts, @host, @port, @kind, @detail, @flowId)",
+			"INSERT INTO conn_event (ts_ms, host, port, kind, detail, flow_id) VALUES (@tsMs, @host, @port, @kind, @detail, @flowId)",
 		)
 		.run({
-			ts: event.ts ?? Date.now(),
+			tsMs: event.tsMs ?? Date.now(),
 			host: event.host,
-			port: event.port,
+			port: event.port ?? null,
 			kind: event.kind,
 			detail: event.detail ?? null,
 			flowId: event.flowId ?? null,
@@ -295,8 +466,9 @@ export function addConnEvent(db, event) {
  * @typedef {Object} ScopeRuleInput
  * @property {"include" | "exclude"} kind
  * @property {string} hostRegex
- * @property {string} [pathRegex]
+ * @property {string | null} [pathRegex] - null = any path
  * @property {boolean} [enabled]
+ * @property {string} [note]
  */
 
 /**
@@ -307,13 +479,14 @@ export function addConnEvent(db, event) {
 export function addScopeRule(db, rule) {
 	const info = db
 		.prepare(
-			"INSERT INTO scope_rule (kind, host_regex, path_regex, enabled) VALUES (@kind, @hostRegex, @pathRegex, @enabled)",
+			"INSERT INTO scope_rule (kind, host_regex, path_regex, enabled, note) VALUES (@kind, @hostRegex, @pathRegex, @enabled, @note)",
 		)
 		.run({
 			kind: rule.kind,
 			hostRegex: rule.hostRegex,
-			pathRegex: rule.pathRegex ?? "",
+			pathRegex: rule.pathRegex ?? null,
 			enabled: rule.enabled === false ? 0 : 1,
+			note: rule.note ?? "",
 		});
 	return Number(info.lastInsertRowid);
 }

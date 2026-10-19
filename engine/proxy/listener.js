@@ -10,7 +10,8 @@ import {
 } from "../http/parser.js";
 import { serializeForwardedRequest } from "../http/serializer.js";
 import { BatchWriter } from "../store/batch_writer.js";
-import { createFlow, finishFlow } from "../store/repo.js";
+import { decodeText, storeBody } from "../store/blobs.js";
+import { createFlow, finishFlow, recordFlowText } from "../store/repo.js";
 
 /**
  * @typedef {Object} ProxyOptions
@@ -18,8 +19,10 @@ import { createFlow, finishFlow } from "../store/repo.js";
  * @property {string} [host] - bind address, defaults to 127.0.0.1
  * @property {import("better-sqlite3").Database} db - better-sqlite3 Database
  * @property {BatchWriter} [batchWriter] - defaults to a writer on `db`
+ * @property {import("../store/blobs.js").BlobStore} [blobStore] - stores bodies over 256 KiB in
+ *   content-addressed files; without one, oversized bodies are truncated inline
  * @property {number} [maxHeadBytes] - default 64 KiB
- * @property {number} [maxBodyBytes] - default 16 MiB
+ * @property {number} [maxBodyBytes] - default 16 MiB; keep in sync with the blob store cap
  * @property {number} [timeoutMs] - idle socket timeout, default 30000
  */
 
@@ -34,7 +37,8 @@ import { createFlow, finishFlow } from "../store/repo.js";
  * Starts the plaintext HTTP/1.1 forwarding proxy (M1 scope): parses each
  * client request leniently, forwards it to the origin (absolute-form targets
  * rewritten to origin-form), streams the response back, records both raw
- * sides in `flow`, and supports keep-alive.
+ * sides in `flow` (head/body split, searchable text on finish), and supports
+ * keep-alive.
  *
  * Safety defaults per ADR-9: empty scope records traffic with `in_scope = 0`.
  * @param {ProxyOptions} opts
@@ -46,6 +50,7 @@ export async function startProxyListener(opts) {
 	const maxHeadBytes = opts.maxHeadBytes ?? 65536;
 	const maxBodyBytes = opts.maxBodyBytes ?? 16 * 1024 * 1024;
 	const timeoutMs = opts.timeoutMs ?? 30000;
+	const blobStore = opts.blobStore ?? null;
 	/** @type {Set<net.Socket>} */
 	const sockets = new Set();
 
@@ -116,10 +121,12 @@ export async function startProxyListener(opts) {
 			exchange = new Exchange(client, req, message, {
 				db,
 				writer,
+				blobStore,
 				onSettled: (keepAlive) => {
 					exchange = null;
 					if (keepAlive && !closed) pump();
 				},
+				maxHeadBytes,
 				maxBodyBytes,
 			});
 			exchange.start();
@@ -146,26 +153,32 @@ class Exchange {
 	 * @param {net.Socket} client
 	 * @param {import("../http/model.js").HttpHead} req
 	 * @param {Buffer} rawRequest - exact client bytes for this message
-	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, onSettled: (keepAlive: boolean) => void, maxBodyBytes: number }} ctx
+	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number }} ctx
 	 */
 	constructor(client, req, rawRequest, ctx) {
 		this.client = client;
 		this.req = req;
-		this.rawRequest = rawRequest;
 		this.db = ctx.db;
 		this.writer = ctx.writer;
+		this.blobStore = ctx.blobStore;
 		this.onSettled = ctx.onSettled;
+		this.maxHeadBytes = ctx.maxHeadBytes;
 		this.maxBodyBytes = ctx.maxBodyBytes;
 		this.startedAt = Date.now();
 		this.finished = false;
 		this.holder = /** @type {{ id: number }} */ ({ id: -1 });
+		this.reqHead = rawRequest.subarray(0, req.headEnd);
+		this.reqBodyRaw = rawRequest.subarray(req.headEnd);
+		this.storedReqLen = 0;
+		this.targetHost = "unknown";
+		this.targetPath = req.target ?? "";
 		/** @type {Buffer[]} */
 		this.resChunks = [];
 		this.resBytes = 0;
 		/** @type {import("../http/model.js").HttpHead | null} */
 		this.resHead = null;
+		this.resHeadIncomplete = false;
 		this.upstreamClosed = false;
-		this.flowId = -1;
 		/** @type {net.Socket | null} */
 		this.upstream = null;
 	}
@@ -184,6 +197,10 @@ class Exchange {
 			return;
 		}
 
+		this.targetHost = target.host;
+		this.targetPath = target.path;
+		const storedReq = storeBody(this.blobStore, this.reqBodyRaw);
+		this.storedReqLen = storedReq.len;
 		const holder = /** @type {{ id: number }} */ ({ id: -1 });
 		this.holder = holder;
 		this.writer.enqueue(() => {
@@ -193,12 +210,13 @@ class Exchange {
 				host: target.host,
 				port: target.port,
 				method: this.req.method ?? "GET",
-				path: target.path,
-				reqRaw: this.rawRequest,
+				target: target.path,
+				httpVersion: this.req.version ?? null,
+				reqHead: this.reqHead,
+				reqBody: storedReq,
 				inScope: false,
 			});
 		});
-		this.flowId = holder.id;
 
 		const upstream = net.connect(target.port, target.host);
 		this.upstream = upstream;
@@ -236,31 +254,54 @@ class Exchange {
 	/** @param {boolean} closed */
 	tryFinish(closed) {
 		if (this.finished) return;
-		if (this.resHead === null) {
-			this.resHead = parseResponse(this.resBuffer());
+		const buf = this.resBuffer();
+		if (this.resHead === null || this.resHeadIncomplete) {
+			if (findHeadEnd(buf) === -1) {
+				this.resHeadIncomplete = true;
+				if (closed) {
+					this.fail("response-head-incomplete");
+					return;
+				}
+				if (buf.length > this.maxHeadBytes) {
+					this.fail("response-head-too-large");
+				}
+				return;
+			}
+			this.resHeadIncomplete = false;
+			this.resHead = parseResponse(buf);
 		}
+		const res = /** @type {import("../http/model.js").HttpHead} */ (
+			this.resHead
+		);
 		const total = this.resBytes;
-		if (!responseComplete(this.resHead, total, closed)) {
-			if (total - this.resHead.headEnd > this.maxBodyBytes) {
+		if (!responseComplete(res, total, closed)) {
+			if (closed) {
+				this.fail("upstream-closed-early");
+				return;
+			}
+			if (total - res.headEnd > this.maxBodyBytes) {
 				this.fail("response-too-large");
 			}
 			return;
 		}
 		this.finished = true;
-		const resRaw = Buffer.from(this.resBuffer());
-		const status = this.resHead?.statusCode;
+		const resHead = buf.subarray(0, res.headEnd);
+		const resBodyRaw = buf.subarray(res.headEnd);
+		const storedRes = storeBody(this.blobStore, resBodyRaw);
+		const status = res.statusCode;
 		this.writer.enqueue(() => {
 			finishFlow(this.db, this.holder.id, {
 				state: "complete",
 				status: Number.isFinite(status) ? status : null,
-				length: resRaw.length,
 				durationMs: Date.now() - this.startedAt,
-				resRaw,
+				resHead,
+				resBody: storedRes,
 			});
+			this.recordText(resHead, resBodyRaw.subarray(0, storedRes.len));
 		});
 		const keepAlive =
 			this.req.version !== "HTTP/1.0" &&
-			(this.resHead?.bodyKind ?? "until-close") !== "until-close" &&
+			res.bodyKind !== "until-close" &&
 			!this.client.destroyed;
 		if (keepAlive) {
 			this.upstream?.destroy();
@@ -272,16 +313,36 @@ class Exchange {
 		}
 	}
 
+	/**
+	 * Writes the searchable text of this exchange to flow_text. Skipped when
+	 * the flow row was never created (its id is still the -1 placeholder).
+	 * @param {Buffer | null} resHead
+	 * @param {Buffer | null} resBody
+	 */
+	recordText(resHead, resBody) {
+		if (this.holder.id <= 0) return;
+		recordFlowText(this.db, this.holder.id, {
+			host: this.targetHost,
+			target: this.targetPath,
+			reqHeaders: decodeText(this.reqHead),
+			resHeaders: decodeText(resHead),
+			reqBody: decodeText(this.reqBodyRaw.subarray(0, this.storedReqLen)),
+			resBody: decodeText(resBody),
+		});
+	}
+
 	/** @param {string} reason */
 	fail(reason) {
 		if (this.finished) return;
 		this.finished = true;
+		const state = reason === "client-disconnect" ? "aborted" : "error";
 		this.writer.enqueue(() => {
 			finishFlow(this.db, this.holder.id, {
-				state: "error",
+				state,
 				error: reason,
 				durationMs: Date.now() - this.startedAt,
 			});
+			this.recordText(null, null);
 		});
 		this.client.destroy();
 		this.upstream?.destroy();
@@ -291,6 +352,8 @@ class Exchange {
 	/** @param {string} reason */
 	respond400AndClose(reason) {
 		this.finished = true;
+		const storedReq = storeBody(this.blobStore, this.reqBodyRaw);
+		this.storedReqLen = storedReq.len;
 		const holder = /** @type {{ id: number }} */ ({ id: -1 });
 		this.holder = holder;
 		this.writer.enqueue(() => {
@@ -300,11 +363,13 @@ class Exchange {
 				host: "unknown",
 				port: 0,
 				method: this.req.method ?? "",
-				path: this.req.target ?? "",
-				reqRaw: this.rawRequest,
+				target: this.req.target ?? "",
+				reqHead: this.reqHead,
+				reqBody: storedReq,
 				inScope: false,
 			});
 			finishFlow(this.db, holder.id, { state: "error", error: reason });
+			this.recordText(null, null);
 		});
 		this.client.end(
 			Buffer.from(
