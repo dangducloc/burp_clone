@@ -256,7 +256,16 @@ export async function startProxyListener(opts) {
 				cache
 					.forHost(servername)
 					.then((pems) => {
-						cb(null, tls.createSecureContext(pems));
+						// serve the full chain (leaf + root CA) so clients can
+						// validate up to the CA — required for SPKI pinning to
+						// see the CA in the chain
+						cb(
+							null,
+							tls.createSecureContext({
+								key: pems.key,
+								cert: `${pems.cert}\n${ca.certPem}`,
+							}),
+						);
 					})
 					.catch((e) => {
 						connEvent(
