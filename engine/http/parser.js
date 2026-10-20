@@ -171,14 +171,22 @@ function parseHead(buf, kind, opts = {}) {
 	const headers = [];
 	/** @type {Buffer} */
 	let finalEol = Buffer.alloc(0);
+	/** @type {Array<{ raw: Buffer, eol: Buffer }>} */
+	let headerLines;
 	if (lines.length > 1 && lines[lines.length - 1].raw.length === 0) {
-		const blank = lines[lines.length - 1];
-		finalEol = blank.eol;
-		for (const line of lines.slice(1, -1)) {
-			headers.push({ ...parseHeaderLine(line.raw, warnings), eol: line.eol });
-		}
-	} else if (headEnd !== -1) {
+		finalEol = lines[lines.length - 1].eol;
+		headerLines = lines.slice(1, -1);
+	} else if (headEnd === -1) {
+		// no terminator: everything after the start line is still head content,
+		// otherwise serialize() would drop those bytes
+		headerLines = lines.slice(1);
+	} else {
+		// defensive: headEnd found but no trailing blank line — keep all bytes
 		warnings.push("missing-final-eol");
+		headerLines = lines.slice(1);
+	}
+	for (const line of headerLines) {
+		headers.push({ ...parseHeaderLine(line.raw, warnings), eol: line.eol });
 	}
 	const eols = new Set(headers.map((h) => h.eol.toString("latin1")));
 	if (eols.size > 1) warnings.push("mixed-line-endings");

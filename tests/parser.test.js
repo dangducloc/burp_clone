@@ -87,6 +87,19 @@ describe("malformed corpus round-trips byte-exactly", () => {
 		expect(parsed.bodyKind).toBe("chunked");
 		expect(findChunkedEnd(parsed.bodyRaw)).toBe(-2);
 	});
+
+	it("missing-head-terminator keeps every byte after the start line", () => {
+		const buf = corpus("missing-head-terminator.http");
+		const parsed = parseRequest(buf, { defaultBody: "until-close" });
+		expect(parsed.warnings).toContain("missing-head-terminator");
+		expect(parsed.headers.some((h) => h.name === "Host")).toBe(true);
+		expect(
+			parsed.headers.some((h) =>
+				h.raw.toString().includes("no-terminator-garbage"),
+			),
+		).toBe(true);
+		expect(serialize(parsed).equals(buf)).toBe(true);
+	});
 });
 
 describe("structural rebuild", () => {

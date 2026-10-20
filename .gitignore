@@ -20,3 +20,6 @@ profiles/
 .env.*
 *.log
 .DS_Store
+
+graphify-out/
+tests/fuzz/corpus/

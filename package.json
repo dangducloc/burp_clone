@@ -13,10 +13,12 @@
 		"test:watch": "vitest",
 		"lint": "biome check .",
 		"format": "biome format --write .",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"fuzz": "jazzer tests/fuzz/http-parser.fuzz.js tests/fuzz/corpus --sync -- -max_total_time=60"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.5.15",
+		"@jazzer.js/core": "^4.0.0",
 		"@types/better-sqlite3": "^9.6.0",
 		"@types/node": "^26.6.5",
 		"fast-check": "^4.10.2",
