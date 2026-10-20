@@ -35,11 +35,13 @@ console.log(`DB:  ${dbPath}`);
 // SPKI pin for --ignore-certificate-errors-spki-list: hash of the CA's
 // SubjectPublicKeyInfo DER, base64 — trusts ONLY this CA. (Node's
 // X509Certificate is used here because the peculiar key object is async.)
+// NOTE: Chromium expects the plain RFC 7469 base64 fingerprint — NO
+// "sha256/" prefix. With the prefix the flag silently matches nothing.
 const nodeCert = new crypto.X509Certificate(ca.certPem);
-const spki = `sha256/${crypto
+const spki = crypto
 	.createHash("sha256")
 	.update(nodeCert.publicKey.export({ type: "spki", format: "der" }))
-	.digest("base64")}`;
+	.digest("base64");
 
 const proxyPort = proxy.port;
 console.log(`
