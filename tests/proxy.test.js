@@ -405,4 +405,41 @@ describe("proxy listener", () => {
 		expect(listFlows(db)[0]?.state).toBe("error");
 		expect(listFlows(db)[0]?.error).toBe("missing-target");
 	});
+
+	it("refuses to forward to its own listener (self-loop guard)", async () => {
+		const db = openDb(":memory:");
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+
+		const client = net.connect(proxy.port, "127.0.0.1");
+		cleanups.push(
+			() =>
+				new Promise((resolve) => {
+					client.destroy();
+					resolve(undefined);
+				}),
+		);
+		/** @type {Buffer[]} */
+		const parts = [];
+		client.on("data", (d) => parts.push(/** @type {Buffer} */ (d)));
+
+		client.write(
+			Buffer.from(
+				`GET http://127.0.0.1:${proxy.port}/loop HTTP/1.1\r\nHost: 127.0.0.1:${proxy.port}\r\n\r\n`,
+				"latin1",
+			),
+		);
+		await waitFor(() => Buffer.concat(parts).length > 0);
+		expect(
+			Buffer.concat(parts)
+				.toString("latin1")
+				.startsWith("HTTP/1.1 502 Bad Gateway"),
+		).toBe(true);
+		await waitFor(() => listFlows(db).length === 1);
+		const flow = listFlows(db)[0];
+		expect(flow?.state).toBe("error");
+		expect(flow?.error).toBe("self-loop");
+		await new Promise((r) => setTimeout(r, 150));
+		expect(listFlows(db).length).toBe(1);
+	});
 });

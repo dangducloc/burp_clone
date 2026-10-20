@@ -92,6 +92,28 @@ export async function startProxyListener(opts) {
 		typeof address === "object" && address !== null ? address.port : opts.port;
 
 	/**
+	 * Guards against forwarding to the proxy's own listener. A request
+	 * targeting the proxy itself (loopback host + bound port) would make the
+	 * proxy connect to itself forever — the first Gate A run produced 16k
+	 * junk flows this way before this guard existed.
+	 * @param {string} host
+	 * @param {number} targetPort
+	 * @returns {boolean}
+	 */
+	function isSelfTarget(host, targetPort) {
+		if (targetPort !== port) return false;
+		const h = host.toLowerCase();
+		return (
+			h === "localhost" ||
+			h === "127.0.0.1" ||
+			h === "::1" ||
+			h === "[::1]" ||
+			h === "0.0.0.0" ||
+			h === (opts.host ?? "127.0.0.1").toLowerCase()
+		);
+	}
+
+	/**
 	 * @param {string} kind
 	 * @param {string | null} [detail]
 	 * @param {string | null} [host]
@@ -194,6 +216,7 @@ export async function startProxyListener(opts) {
 				scheme: meta.scheme,
 				tlsInfo: meta.tlsInfo ?? null,
 				connectTarget: meta.connectTarget ?? null,
+				isSelfTarget,
 				onSettled: (keepAlive) => {
 					exchange = null;
 					if (keepAlive && !closed) pump();
@@ -403,7 +426,7 @@ class Exchange {
 	 * @param {net.Socket} client
 	 * @param {import("../http/model.js").HttpHead} req
 	 * @param {Buffer} rawRequest - exact client bytes for this message
-	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null) => void }} ctx
+	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null) => void }} ctx
 	 */
 	constructor(client, req, rawRequest, ctx) {
 		this.client = client;
@@ -414,6 +437,7 @@ class Exchange {
 		this.scheme = ctx.scheme;
 		this.tlsInfo = ctx.tlsInfo;
 		this.connectTarget = ctx.connectTarget;
+		this.isSelfTarget = ctx.isSelfTarget ?? null;
 		this.registerUpstream = ctx.registerUpstream ?? null;
 		this.connEvent = ctx.connEvent ?? null;
 		this.onSettled = ctx.onSettled;
@@ -467,6 +491,13 @@ class Exchange {
 			findChunkedEnd(this.req.bodyRaw) < 0
 		) {
 			this.respond400AndClose("malformed-chunked-request");
+			return;
+		}
+		if (
+			this.isSelfTarget !== null &&
+			this.isSelfTarget(target.host, target.port)
+		) {
+			this.respond502AndClose(target, "self-loop");
 			return;
 		}
 
@@ -779,6 +810,48 @@ class Exchange {
 	}
 
 	/** @param {string} reason */
+	/**
+	 * Records the flow with its real target and answers 502 without ever
+	 * connecting upstream — used by the self-loop guard.
+	 * @param {{ host: string, port: number, path: string }} target
+	 * @param {string} reason
+	 */
+	respond502AndClose(target, reason) {
+		this.finished = true;
+		const storedReq = storeBody(this.blobStore, this.reqBodyRaw);
+		this.storedReqLen = storedReq.len;
+		const holder = /** @type {{ id: number }} */ ({ id: -1 });
+		this.holder = holder;
+		this.writer.enqueue(() => {
+			holder.id = createFlow(this.db, {
+				source: "proxy",
+				scheme: this.scheme,
+				host: target.host,
+				port: target.port,
+				method: this.req.method ?? "",
+				target: target.path,
+				reqHead: this.reqHead,
+				reqBody: storedReq,
+				tlsInfo: this.tlsInfo === null ? null : JSON.stringify(this.tlsInfo),
+				inScope: false,
+			});
+			finishFlow(this.db, holder.id, { state: "error", error: reason });
+			this.recordText(null, null);
+		});
+		if (this.connEvent !== null) {
+			this.connEvent("self_loop", reason, target.host, target.port, null);
+		}
+		this.client.end(
+			Buffer.from(
+				"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+			),
+		);
+		this.onSettled(false);
+	}
+
+	/**
+	 * @param {string} reason
+	 */
 	respond400AndClose(reason) {
 		this.finished = true;
 		const storedReq = storeBody(this.blobStore, this.reqBodyRaw);
