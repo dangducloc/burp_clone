@@ -33,6 +33,10 @@ export const api = {
 	},
 	deleteFlows: (ids: number[]) =>
 		send<{ deleted: number }>("DELETE", "/v1/flows", { ids }),
+	patchFlow: (
+		id: number,
+		patch: { tags?: string[]; notes?: string; in_scope?: boolean },
+	) => send<{ flow: FlowRow }>("PATCH", `/v1/flows/${id}`, patch),
 	listScope: () => get<{ rules: ScopeRule[] }>("/v1/scope"),
 	addScope: (rule: {
 		kind: "include" | "exclude";

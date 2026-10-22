@@ -45,6 +45,7 @@ const ANNOTATIONS = z
 	.object({
 		tags: z.array(z.string().max(64)).max(32).optional(),
 		notes: z.string().max(65536).optional(),
+		in_scope: z.boolean().optional(),
 	})
 	.strict();
 
@@ -220,7 +221,15 @@ export function createApiApp(opts) {
 					.code(400)
 					.send({ error: "invalid-request", message: parsed.error?.message });
 			}
-			const updated = updateFlowAnnotations(opts.db, id, parsed.data);
+			const updated = updateFlowAnnotations(opts.db, id, {
+				...(parsed.data.tags !== undefined ? { tags: parsed.data.tags } : {}),
+				...(parsed.data.notes !== undefined
+					? { notes: parsed.data.notes }
+					: {}),
+				...(parsed.data.in_scope !== undefined
+					? { inScope: parsed.data.in_scope }
+					: {}),
+			});
 			if (updated === undefined) {
 				return reply.code(404).send({ error: "not-found" });
 			}

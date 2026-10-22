@@ -86,6 +86,37 @@ export function App() {
 		setSide(flow.status === null ? "req" : "res");
 	}, []);
 
+	/** Escapes regex metacharacters so a plain hostname becomes an exact rule. */
+	const escapeRegex = useCallback((text: string) => {
+		return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	}, []);
+
+	/** "Add host to scope" from the flow detail: creates an include rule for
+	 * the exact host (skipping duplicates) and marks the flow the user acted
+	 * on as in-scope. */
+	const addHostToScope = useCallback(
+		async (host: string, flowId: number) => {
+			const hostRegex = `^${escapeRegex(host)}$`;
+			const { rules } = await api.listScope();
+			const exists = rules.some(
+				(r) => r.host_regex === hostRegex && r.kind === "include",
+			);
+			if (!exists) {
+				await api.addScope({
+					kind: "include",
+					host_regex: hostRegex,
+					note: `from flow #${flowId}`,
+				});
+			}
+			await api.patchFlow(flowId, { in_scope: true });
+			await refreshScope();
+			const { flow } = await api.getFlow(flowId);
+			setSelected(flow);
+			void refresh();
+		},
+		[refreshScope, refresh, escapeRegex],
+	);
+
 	useEffect(() => {
 		const ws = new WebSocket(api.eventsUrl());
 		ws.onopen = () => setLive(true);
@@ -309,6 +340,19 @@ export function App() {
 										{selected.req_body_len}B Â· res {selected.res_body_len}B
 										{selected.res_body_truncated === 1 ? " (truncated)" : ""}
 									</span>
+									{selected.in_scope === 1 ? (
+										<span className="badge in">in scope</span>
+									) : (
+										<button
+											type="button"
+											style={{ marginLeft: 8 }}
+											onClick={() =>
+												void addHostToScope(selected.host, selected.id)
+											}
+										>
+											+ host to scope
+										</button>
+									)}
 								</div>
 								{selected.tls_info !== null && (
 									<div className="muted" style={{ padding: "4px 8px" }}>

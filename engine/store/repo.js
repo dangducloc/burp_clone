@@ -389,10 +389,12 @@ export function searchFlows(db, query, opts = {}) {
 
 /**
  * Updates the editable-after-finish annotations of a flow. Wire columns are
- * frozen by the schema trigger; only tags/notes may change here.
+ * frozen by the schema trigger; tags/notes and the scope flag may change
+ * here (the scope flag is deliberately editable: "add host to scope" from
+ * the UI marks the flow the user acted on).
  * @param {import("better-sqlite3").Database} db
  * @param {number} id
- * @param {{ tags?: string[], notes?: string }} patch
+ * @param {{ tags?: string[], notes?: string, inScope?: boolean }} patch
  * @returns {FlowRow | undefined} the updated row, undefined when missing
  */
 export function updateFlowAnnotations(db, id, patch) {
@@ -408,11 +410,13 @@ export function updateFlowAnnotations(db, id, patch) {
 		sets.push("notes = @notes");
 		params.notes = patch.notes;
 	}
+	if (patch.inScope !== undefined) {
+		sets.push("in_scope = @inScope");
+		params.inScope = patch.inScope ? 1 : 0;
+	}
 	if (sets.length === 0) return getFlow(db, id);
 	const info = db
-		.prepare(
-			`UPDATE flow SET ${sets.join(", ")} WHERE id = @id AND state <> 'pending'`,
-		)
+		.prepare(`UPDATE flow SET ${sets.join(", ")} WHERE id = @id`)
 		.run(params);
 	if (info.changes !== 1) return undefined;
 	return getFlow(db, id);

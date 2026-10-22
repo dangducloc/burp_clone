@@ -140,7 +140,7 @@ describe("REST /v1/flows", () => {
 		expect(bad.statusCode).toBe(400);
 	});
 
-	it("patches annotations (tags, notes) but never wire bytes", async () => {
+	it("patches annotations (tags, notes, in_scope) but never wire bytes", async () => {
 		const { a, db } = app();
 		seedFlows(db);
 		const list = await (
@@ -161,6 +161,16 @@ describe("REST /v1/flows", () => {
 			payload: { status: 500 },
 		});
 		expect(bad.statusCode).toBe(400);
+		const scoped = await a.inject({
+			method: "PATCH",
+			url: `/v1/flows/${id}`,
+			payload: { in_scope: true },
+		});
+		expect(scoped.json().flow.in_scope).toBe(1);
+		const inScopeList = await (
+			await a.inject({ method: "GET", url: "/v1/flows?in_scope=1" })
+		).json();
+		expect(inScopeList.total).toBe(1);
 	});
 });
 
