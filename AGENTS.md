@@ -1,6 +1,6 @@
 # burpclone — project conventions
 
-- Full plan: [PLAN.md](./PLAN.md) (v4). Stack decisions live in [docs/adr/](./docs/adr/README.md) — ADR files are written when the milestone that implements the decision completes, not upfront.
+- Full plan: [PLAN.md](./PLAN.md) (v5 — core clone first, AI assistant deferred to last). Stack decisions live in [docs/adr/](./docs/adr/README.md) — ADR files are written when the milestone that implements the decision completes, not upfront.
 - Node.js ESM only: `import`, never `require`; `"type": "module"` everywhere.
 - Engine and agent: plain JS + JSDoc (checked via `tsc --checkJs` in CI); TypeScript only in `ui/`.
 - **Every module directory under `engine/` and `agent/` must have an `index.js` barrel** exposing its public API. New modules ship with one. Enforced by `tests/index-files.test.js` (`pnpm test`).
