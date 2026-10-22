@@ -1,0 +1,48 @@
+export interface FlowRow {
+	id: number;
+	ts_ms: number;
+	duration_ms: number | null;
+	source: string;
+	state: "pending" | "complete" | "aborted" | "error";
+	error: string | null;
+	fidelity: "raw" | "reconstructed";
+	in_scope: 0 | 1;
+	scheme: string;
+	host: string;
+	port: number;
+	method: string;
+	target: string;
+	http_version: string | null;
+	status: number | null;
+	req_content_type: string | null;
+	res_content_type: string | null;
+	req_body_len: number;
+	res_body_len: number;
+	res_body_truncated: 0 | 1;
+	tls_info: string | null;
+	tags: string;
+	notes: string;
+	parent_flow_id: number | null;
+}
+
+export interface FlowDetail extends FlowRow {
+	req_head_b64: string;
+	res_head_b64: string | null;
+}
+
+export interface ScopeRule {
+	id: number;
+	kind: "include" | "exclude";
+	host_regex: string;
+	path_regex: string | null;
+	enabled: 0 | 1;
+	note: string;
+}
+
+export interface FlowEvent {
+	type: "flow" | "conn_event" | "hello";
+	kind?: "new" | "done";
+	id?: number;
+	host?: string;
+	status?: number | null;
+}

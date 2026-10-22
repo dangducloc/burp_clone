@@ -62,6 +62,10 @@ const DELETE_FLOWS = z.object({
 	ids: z.array(z.number().int().positive()).min(1).max(10000),
 });
 
+const BROWSER_OPEN = z.object({
+	url: z.url().max(2048).optional(),
+});
+
 const BODY_QUERY = z.object({
 	side: z.enum(["req", "res"]).default("res"),
 });
@@ -91,6 +95,9 @@ function serializeFlow(row, opts = {}) {
  * @property {import("better-sqlite3").Database} db
  * @property {import("../store/blobs.js").BlobStore | null | undefined} [blobStore]
  * @property {number} [bodyLimit]
+ * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string }> }} [browser]
+ *   provided by embedders (bc serve) so the UI's Open Browser button works;
+ *   without it the endpoint answers 501
  */
 
 /**
@@ -110,7 +117,7 @@ export function createApiApp(opts) {
 	// plugin. Routes registered directly on `app` would silently miss the
 	// websocket:true transformation.
 	app.register(fastifyWebsocket, { options: { maxPayload: 1024 * 1024 } });
-	app.register(async function routes(fastify) {
+	app.register(async function routes(_fastify) {
 		app.post("/v1/import", async (request, reply) => {
 			const parsed = HAR_SCHEMA.safeParse(request.body);
 			if (!parsed.success) {
@@ -271,6 +278,18 @@ export function createApiApp(opts) {
 				? parsed.data
 				: { limit: 100, offset: 0 };
 			return { events: listConnEvents(opts.db, { limit, offset }) };
+		});
+
+		app.post("/v1/browser/open", async (request, reply) => {
+			if (!opts.browser) {
+				return reply.code(501).send({ error: "browser-not-configured" });
+			}
+			const parsed = BROWSER_OPEN.safeParse(request.body ?? {});
+			if (!parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			const result = await opts.browser.open(parsed.data.url);
+			return reply.code(200).send(result);
 		});
 
 		app.get("/v1/events", { websocket: true }, (socket) => {

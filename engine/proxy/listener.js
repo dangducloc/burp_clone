@@ -500,10 +500,7 @@ class Exchange {
 			this.respond400AndClose("malformed-chunked-request");
 			return;
 		}
-		if (
-			this.isSelfTarget !== null &&
-			this.isSelfTarget(target.host, target.port)
-		) {
+		if (this.isSelfTarget?.(target.host, target.port)) {
 			this.respond502AndClose(target, "self-loop");
 			return;
 		}

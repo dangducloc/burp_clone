@@ -1,0 +1,57 @@
+:root {
+	color-scheme: dark;
+	font-family: "Cascadia Code", Consolas, monospace;
+	font-size: 13px;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: #14161a;
+	color: #cfd3dc;
+}
+
+button {
+	background: #262a33;
+	color: #cfd3dc;
+	border: 1px solid #3a404d;
+	border-radius: 4px;
+	padding: 2px 8px;
+	cursor: pointer;
+	font: inherit;
+}
+button:hover {
+	background: #333947;
+}
+input,
+select {
+	background: #1b1e24;
+	color: #cfd3dc;
+	border: 1px solid #3a404d;
+	border-radius: 4px;
+	padding: 3px 6px;
+	font: inherit;
+}
+.badge {
+	border-radius: 3px;
+	padding: 0 5px;
+	font-size: 11px;
+}
+.badge.out {
+	background: #4a3320;
+	color: #f0b060;
+}
+.badge.in {
+	background: #1f3a2a;
+	color: #6fd68f;
+}
+.badge.err {
+	background: #4a2020;
+	color: #ff8080;
+}
+.muted {
+	color: #7d8590;
+}

@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createApiApp } from "../api/rest.js";
 import {
 	computeSpkiPin,
 	ensureChromeExecutable,
@@ -14,11 +12,13 @@ import { openDb } from "../store/repo.js";
 
 // bc — burpclone command line.
 //
-//   bc browser open [url] [--proxy-port N] [--db path] [--cache-dir path]
+//   bc serve [--proxy-port 8080] [--api-port 8081] [--db path]
+//       proxy + REST/WS API in one process (pair with the UI's Open Browser)
+//   bc browser open [url] [--proxy-port N] [--db path]
+//       proxy + isolated Chrome for Testing in one command
 //
-// One command for the M3 done-when: starts the MITM proxy, then opens a
-// fresh-profile Chrome for Testing pinned to the proxy CA. When the browser
-// closes, the profile is cleaned and the proxy stops.
+// When the browser closes in `bc browser open`, the profile is cleaned and
+// the proxy stops.
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -33,6 +33,8 @@ function usage() {
 	console.log(`usage: bc <command>
 
 commands:
+  serve                     proxy + REST/WS API for the UI
+      [--proxy-port 8080] [--api-port 8081] [--db data/proxy.sqlite]
   browser open [url]        start the proxy + open an isolated Chrome for Testing
       [--proxy-port 8080]   proxy listen port (default 8080)
       [--db data/proxy.sqlite]  project database path
@@ -97,7 +99,61 @@ async function browserOpen() {
 	await proxy.close();
 }
 
+/** Starts the proxy + API pair shared by `bc serve` and the UI. */
+async function serve() {
+	const proxyPort = Number(flagValue("--proxy-port") ?? 8080);
+	const apiPort = Number(flagValue("--api-port") ?? 8081);
+	const dbPath = flagValue("--db") ?? "data/proxy.sqlite";
+
+	const ca = await loadOrCreateCa("data/ca");
+	const db = openDb(dbPath);
+	const blobStore = new BlobStore("data/blobs");
+	const proxy = await startProxyListener({
+		port: proxyPort,
+		db,
+		ca,
+		blobStore,
+	});
+
+	const spkiPin = computeSpkiPin(ca.certPem);
+	const api = createApiApp({
+		db,
+		blobStore,
+		browser: {
+			open: async (openUrl) => {
+				const { executablePath } = await ensureChromeExecutable({
+					cacheDir: "data/browsers",
+				});
+				const launched = launchBrowser({
+					executablePath,
+					spkiPin,
+					proxy: { host: "127.0.0.1", port: proxy.port },
+					url: openUrl,
+				});
+				void launched.done;
+				return {
+					pid: launched.process.pid ?? -1,
+					profileDir: launched.profileDir,
+				};
+			},
+		},
+	});
+	await api.listen({ port: apiPort, host: "127.0.0.1" });
+	const apiAddr = api.server.address();
+	const apiBound =
+		typeof apiAddr === "object" && apiAddr !== null ? apiAddr.port : apiPort;
+
+	console.log(`proxy : 127.0.0.1:${proxy.port}`);
+	console.log(`api   : http://127.0.0.1:${apiBound} (REST + /v1/events)`);
+	console.log(`CA SPKI: ${spkiPin}`);
+	console.log("UI: pnpm ui  (dev server proxies /v1 here)");
+}
+
 async function main() {
+	if (command === "serve") {
+		await serve();
+		return;
+	}
 	if (command === "browser") {
 		if (args[1] !== "open") {
 			usage();

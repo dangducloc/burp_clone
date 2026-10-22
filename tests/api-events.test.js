@@ -1,4 +1,4 @@
-import { once } from "node:events";
+﻿import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -60,7 +60,7 @@ function reader(ws) {
 
 describe("WebSocket /events", () => {
 	it("sends hello, then flow new/done events when a HAR is imported", async () => {
-		const { app, db, port } = await listen({ db: openDb(":memory:") });
+		const { db, port } = await listen({ db: openDb(":memory:") });
 		const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/events`);
 		await once(ws, "open");
 		const next = reader(ws);
@@ -93,7 +93,7 @@ describe("WebSocket /events", () => {
 	}, 10000);
 
 	it("forwards conn_event emissions", async () => {
-		const { app, port } = await listen({ db: openDb(":memory:") });
+		const { port } = await listen({ db: openDb(":memory:") });
 		const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/events`);
 		await once(ws, "open");
 		const next = reader(ws);
@@ -116,7 +116,7 @@ describe("WebSocket /events", () => {
 	}, 10000);
 
 	it("multiple clients each receive the same events", async () => {
-		const { app, db, port } = await listen({ db: openDb(":memory:") });
+		const { db, port } = await listen({ db: openDb(":memory:") });
 		const ws1 = new WebSocket(`ws://127.0.0.1:${port}/v1/events`);
 		const ws2 = new WebSocket(`ws://127.0.0.1:${port}/v1/events`);
 		const next1 = reader(ws1);

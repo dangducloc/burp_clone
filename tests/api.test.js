@@ -218,8 +218,48 @@ describe("REST /v1/audit + /v1/conn-events", () => {
 	});
 
 	it("lists connection events (empty table is fine)", async () => {
-		const { a, db } = app();
+		const { a } = app();
 		const res = await a.inject({ method: "GET", url: "/v1/conn-events" });
 		expect(res.json()).toEqual({ events: [] });
+	});
+
+	it("POST /v1/browser/open needs the browser hook", async () => {
+		const { a } = app();
+		const res = await a.inject({
+			method: "POST",
+			url: "/v1/browser/open",
+			payload: {},
+		});
+		expect(res.statusCode).toBe(501);
+		expect(res.json().error).toBe("browser-not-configured");
+	});
+
+	it("POST /v1/browser/open delegates to the hook and validates the url", async () => {
+		const db = openDb(":memory:");
+		/** @type {Array<string | undefined>} */
+		const opened = [];
+		const a = createApiApp({
+			db,
+			browser: {
+				open: async (url) => {
+					opened.push(url);
+					return { pid: 42, profileDir: "tmp" };
+				},
+			},
+		});
+		const ok = await a.inject({
+			method: "POST",
+			url: "/v1/browser/open",
+			payload: { url: "http://localhost:3000/" },
+		});
+		expect(ok.statusCode).toBe(200);
+		expect(ok.json()).toEqual({ pid: 42, profileDir: "tmp" });
+		expect(opened).toEqual(["http://localhost:3000/"]);
+		const bad = await a.inject({
+			method: "POST",
+			url: "/v1/browser/open",
+			payload: { url: "not a url at all with spaces in it maybe" },
+		});
+		expect(bad.statusCode).toBe(400);
 	});
 });

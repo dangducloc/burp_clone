@@ -1,3 +1,426 @@
+﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import type { FlowDetail, FlowRow, ScopeRule } from "./types";
+
+const ROW_H = 26;
+
+function statusColor(flow: FlowRow): string {
+	if (flow.state === "error" || flow.state === "aborted") return "#ff7b72";
+	if (flow.status === null) return "#8b949e";
+	if (flow.status < 300) return "#7ee787";
+	if (flow.status < 400) return "#79c0ff";
+	if (flow.status < 500) return "#ffa657";
+	return "#ff7b72";
+}
+
+function b64ToText(b64: string): string {
+	try {
+		return decodeURIComponent(escape(atob(b64)));
+	} catch {
+		return atob(b64);
+	}
+}
+
+function pretty(text: string): string {
+	try {
+		return JSON.stringify(JSON.parse(text), null, 2);
+	} catch {
+		return text;
+	}
+}
+
+interface Filters {
+	q: string;
+	source: string;
+	inScope: string;
+}
+
 export function App() {
-	return <h1>burpclone</h1>;
+	const [flows, setFlows] = useState<FlowRow[]>([]);
+	const [total, setTotal] = useState(0);
+	const [filters, setFilters] = useState<Filters>({
+		q: "",
+		source: "",
+		inScope: "",
+	});
+	const [selected, setSelected] = useState<FlowDetail | null>(null);
+	const [side, setSide] = useState<"req" | "res">("res");
+	const [bodyView, setBodyView] = useState<"pretty" | "raw">("pretty");
+	const [bodyText, setBodyText] = useState<string | null>(null);
+	const [tab, setTab] = useState<"history" | "scope">("history");
+	const [rules, setRules] = useState<ScopeRule[]>([]);
+	const [live, setLive] = useState(false);
+	const [scrollTop, setScrollTop] = useState(0);
+	const listRef = useRef<HTMLDivElement>(null);
+
+	const refresh = useCallback(async () => {
+		const params: Record<string, string> = { limit: "10000" };
+		if (filters.q) params.q = filters.q;
+		if (filters.source) params.source = filters.source;
+		if (filters.inScope) params.in_scope = filters.inScope;
+		const data = await api.listFlows(params);
+		setFlows(data.flows);
+		setTotal(data.total);
+	}, [filters]);
+
+	const refreshScope = useCallback(async () => {
+		setRules((await api.listScope()).rules);
+	}, []);
+
+	useEffect(() => {
+		void refresh();
+	}, [refresh]);
+
+	useEffect(() => {
+		void refreshScope();
+	}, [refreshScope]);
+
+	// live updates over /v1/events
+	const selectedIdRef = useRef<number | null>(null);
+	useEffect(() => {
+		selectedIdRef.current = selected?.id ?? null;
+	}, [selected]);
+	const openFlow = useCallback(async (id: number) => {
+		const { flow } = await api.getFlow(id);
+		setSelected(flow);
+		setSide(flow.status === null ? "req" : "res");
+	}, []);
+
+	useEffect(() => {
+		const ws = new WebSocket(api.eventsUrl());
+		ws.onopen = () => setLive(true);
+		ws.onclose = () => setLive(false);
+		ws.onmessage = (e) => {
+			const msg = JSON.parse(e.data) as {
+				type: string;
+				kind?: string;
+				id?: number;
+			};
+			if (msg.type === "flow") {
+				void refresh();
+				if (
+					msg.kind === "done" &&
+					selectedIdRef.current !== null &&
+					msg.id === selectedIdRef.current
+				) {
+					void openFlow(selectedIdRef.current);
+				}
+			}
+		};
+		return () => ws.close();
+	}, [refresh, openFlow]);
+
+	const visibleCount =
+		Math.ceil((listRef.current?.clientHeight ?? 600) / ROW_H) + 10;
+	const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 5);
+	const slice = flows.slice(start, start + visibleCount);
+
+	const reqHead = selected ? b64ToText(selected.req_head_b64) : "";
+	const resHead = selected?.res_head_b64
+		? b64ToText(selected.res_head_b64)
+		: "";
+
+	useEffect(() => {
+		if (!selected) {
+			setBodyText(null);
+			return;
+		}
+		void api.getBody(selected.id, side).then(setBodyText);
+	}, [selected, side]);
+
+	function renderBody(): string {
+		if (bodyText === null) return "(no body)";
+		if (
+			bodyView === "pretty" &&
+			(selected?.res_content_type ?? "").includes("json")
+		) {
+			return pretty(bodyText);
+		}
+		if (
+			bodyView === "pretty" &&
+			(selected?.req_content_type ?? "").includes("json") &&
+			side === "req"
+		) {
+			return pretty(bodyText);
+		}
+		return bodyText;
+	}
+
+	return (
+		<div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+			<div
+				style={{
+					display: "flex",
+					gap: 8,
+					padding: 6,
+					alignItems: "center",
+					borderBottom: "1px solid #2c313a",
+				}}
+			>
+				<strong style={{ color: "#e6b455" }}>burpclone</strong>
+				<span className={`badge ${live ? "in" : "err"}`}>
+					{live ? "live" : "offline"}
+				</span>
+				<button type="button" onClick={() => setTab("history")}>
+					History
+				</button>
+				<button type="button" onClick={() => setTab("scope")}>
+					Scope
+				</button>
+				{tab === "history" && (
+					<>
+						<input
+							placeholder="search (FTS)â€¦"
+							value={filters.q}
+							onChange={(e) => setFilters({ ...filters, q: e.target.value })}
+							style={{ width: 200 }}
+						/>
+						<select
+							value={filters.source}
+							onChange={(e) =>
+								setFilters({ ...filters, source: e.target.value })
+							}
+						>
+							<option value="">all sources</option>
+							<option value="proxy">proxy</option>
+							<option value="import">import</option>
+							<option value="repeater">repeater</option>
+						</select>
+						<select
+							value={filters.inScope}
+							onChange={(e) =>
+								setFilters({ ...filters, inScope: e.target.value })
+							}
+						>
+							<option value="">all scope</option>
+							<option value="1">in scope</option>
+							<option value="0">out of scope</option>
+						</select>
+						<span className="muted">{total} flows</span>
+						<button
+							type="button"
+							onClick={() => void api.openBrowser().then(() => undefined)}
+						>
+							Open Browser
+						</button>
+					</>
+				)}
+			</div>
+
+			{tab === "history" ? (
+				<div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+					<div
+						ref={listRef}
+						onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+						style={{
+							width: "52%",
+							overflowY: "auto",
+							borderRight: "1px solid #2c313a",
+							position: "relative",
+						}}
+					>
+						<div style={{ height: flows.length * ROW_H, position: "relative" }}>
+							{slice.map((flow, i) => (
+								<button
+									type="button"
+									key={flow.id}
+									onClick={() => void openFlow(flow.id)}
+									style={{
+										position: "absolute",
+										top: (start + i) * ROW_H,
+										height: ROW_H,
+										width: "100%",
+										display: "flex",
+										gap: 8,
+										alignItems: "center",
+										padding: "0 8px",
+										cursor: "pointer",
+										textAlign: "left",
+										background:
+											selected?.id === flow.id ? "#262a33" : undefined,
+										border: "none",
+										borderBottom: "1px solid #1b1e24",
+									}}
+								>
+									<span className="muted" style={{ width: 44 }}>
+										{flow.id}
+									</span>
+									<span style={{ width: 46, color: "#d2a8ff" }}>
+										{flow.method}
+									</span>
+									<span style={{ width: 44, color: statusColor(flow) }}>
+										{flow.status ?? flow.state}
+									</span>
+									<span
+										style={{
+											flex: 1,
+											overflow: "hidden",
+											textOverflow: "ellipsis",
+											whiteSpace: "nowrap",
+										}}
+									>
+										{flow.scheme}://{flow.host}
+										{flow.port === 80 || flow.port === 443
+											? ""
+											: `:${flow.port}`}
+										{flow.target}
+									</span>
+									{flow.in_scope === 0 && (
+										<span className="badge out">out</span>
+									)}
+									{flow.fidelity === "reconstructed" && (
+										<span className="badge out">har</span>
+									)}
+								</button>
+							))}
+						</div>
+					</div>
+					<div
+						style={{
+							flex: 1,
+							display: "flex",
+							flexDirection: "column",
+							minHeight: 0,
+						}}
+					>
+						{selected === null ? (
+							<p className="muted" style={{ padding: 12 }}>
+								select a flow to inspect
+							</p>
+						) : (
+							<>
+								<div style={{ padding: 8, borderBottom: "1px solid #2c313a" }}>
+									<strong style={{ color: "#d2a8ff" }}>
+										{selected.method}
+									</strong>{" "}
+									{selected.scheme}://{selected.host}
+									{selected.port === 80 || selected.port === 443
+										? ""
+										: `:${selected.port}`}
+									{selected.target}
+									<span style={{ marginLeft: 8, color: statusColor(selected) }}>
+										{selected.status ?? selected.state}
+									</span>
+									{selected.error !== null && (
+										<span className="badge err">{selected.error}</span>
+									)}
+									<span className="muted" style={{ marginLeft: 8 }}>
+										{selected.duration_ms ?? "?"}ms Â· req{" "}
+										{selected.req_body_len}B Â· res {selected.res_body_len}B
+										{selected.res_body_truncated === 1 ? " (truncated)" : ""}
+									</span>
+								</div>
+								{selected.tls_info !== null && (
+									<div className="muted" style={{ padding: "4px 8px" }}>
+										tls: {selected.tls_info}
+									</div>
+								)}
+								<div style={{ display: "flex", gap: 6, padding: 6 }}>
+									<button type="button" onClick={() => setSide("req")}>
+										Request
+									</button>
+									<button type="button" onClick={() => setSide("res")}>
+										Response
+									</button>
+									<button
+										type="button"
+										onClick={() =>
+											setBodyView(bodyView === "pretty" ? "raw" : "pretty")
+										}
+									>
+										{bodyView === "pretty" ? "pretty" : "raw"}
+									</button>
+								</div>
+								<pre
+									style={{
+										margin: 0,
+										padding: 8,
+										overflow: "auto",
+										flex: 1,
+										whiteSpace: "pre-wrap",
+										wordBreak: "break-all",
+									}}
+								>
+									{side === "req"
+										? reqHead
+										: resHead || "(no response head yet)"}
+									{"\n\n"}
+									{renderBody()}
+								</pre>
+							</>
+						)}
+					</div>
+				</div>
+			) : (
+				<div
+					style={{
+						padding: 10,
+						display: "flex",
+						flexDirection: "column",
+						gap: 10,
+						maxWidth: 700,
+					}}
+				>
+					<div style={{ display: "flex", gap: 6 }}>
+						<select id="scope-kind">
+							<option value="include">include</option>
+							<option value="exclude">exclude</option>
+						</select>
+						<input
+							id="scope-regex"
+							placeholder="host regex, e.g. .*\.lab\.local"
+							style={{ flex: 1 }}
+						/>
+						<button
+							type="button"
+							onClick={() => {
+								const kind = (
+									document.getElementById("scope-kind") as HTMLSelectElement
+								).value as "include" | "exclude";
+								const host_regex = (
+									document.getElementById("scope-regex") as HTMLInputElement
+								).value;
+								if (host_regex === "") return;
+								void api.addScope({ kind, host_regex }).then(refreshScope);
+							}}
+						>
+							Add rule
+						</button>
+					</div>
+					{rules.map((rule) => (
+						<div
+							key={rule.id}
+							style={{ display: "flex", gap: 8, alignItems: "center" }}
+						>
+							<span className={`badge ${rule.enabled === 1 ? "in" : "out"}`}>
+								{rule.kind}
+							</span>
+							<span style={{ flex: 1 }}>{rule.host_regex}</span>
+							<button
+								type="button"
+								onClick={() =>
+									void api
+										.toggleScope(rule.id, rule.enabled === 0)
+										.then(refreshScope)
+								}
+							>
+								{rule.enabled === 1 ? "disable" : "enable"}
+							</button>
+							<button
+								type="button"
+								onClick={() => void api.deleteScope(rule.id).then(refreshScope)}
+							>
+								delete
+							</button>
+						</div>
+					))}
+					<p className="muted">
+						Empty scope = every manually browsed request is forwarded but
+						flagged out-of-scope; Repeater/agent traffic is hard-blocked
+						(ADR-9).
+					</p>
+				</div>
+			)}
+		</div>
+	);
 }
