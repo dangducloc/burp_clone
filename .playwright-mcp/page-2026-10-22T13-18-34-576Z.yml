@@ -1,0 +1,19 @@
+- generic [ref=e3]:
+  - generic [ref=e4]:
+    - strong [ref=e5]: burpclone
+    - generic [ref=e6]: live
+    - button "History" [ref=e7]
+    - button "Scope" [ref=e8]
+    - textbox "search (FTS)â€¦" [ref=e9]
+    - combobox [ref=e10]:
+      - option "all sources" [selected]
+      - option "proxy"
+      - option "import"
+      - option "repeater"
+    - combobox [ref=e11]:
+      - option "all scope" [selected]
+      - option "in scope"
+      - option "out of scope"
+    - generic [ref=e12]: 0 flows
+    - button "Open Browser" [ref=e13]
+  - paragraph [ref=e17]: select a flow to inspect

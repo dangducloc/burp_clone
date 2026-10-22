@@ -2,6 +2,7 @@ import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { z } from "zod";
 import { importHar } from "../import/har.js";
+import { isValidRegex } from "../pipeline/scope.js";
 import { bus } from "../store/bus.js";
 import {
 	addScopeRule,
@@ -49,8 +50,16 @@ const ANNOTATIONS = z
 
 const SCOPE_INPUT = z.object({
 	kind: z.enum(["include", "exclude"]),
-	host_regex: z.string().min(1).max(512),
-	path_regex: z.string().max(512).optional(),
+	host_regex: z.string().min(1).max(512).refine(isValidRegex, {
+		message: "host_regex is not a valid regular expression",
+	}),
+	path_regex: z
+		.string()
+		.max(512)
+		.refine(isValidRegex, {
+			message: "path_regex is not a valid regular expression",
+		})
+		.optional(),
 	note: z.string().max(512).optional(),
 });
 

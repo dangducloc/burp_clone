@@ -1,0 +1,241 @@
+- generic [ref=e3]:
+  - generic [ref=e4]:
+    - strong [ref=e5]: burpclone
+    - generic [ref=e6]: live
+    - button "History" [ref=e7]
+    - button "Scope" [ref=e8]
+    - textbox "search (FTS)â€¦" [ref=e9]
+    - combobox [ref=e10]:
+      - option "all sources" [selected]
+      - option "proxy"
+      - option "import"
+      - option "repeater"
+    - combobox [ref=e11]:
+      - option "all scope" [selected]
+      - option "in scope"
+      - option "out of scope"
+    - generic [ref=e12]: 432 flows
+    - button "Open Browser" [ref=e13]
+  - generic [ref=e14]:
+    - generic [ref=e18]:
+      - button "422 GET 200 https://www.gstatic.com/og/_/js/k=og.asy.en_US.lLriHBky4GQ.2019.O/rt=j/m=_ac,_awd,ada,lldp,qads,abld/exm=/d=1/ed=1/rs=AA2YrTvlez_VOYUwMtsdHrMLk1ADNVk_Vg out" [ref=e79] [cursor=pointer]:
+        - generic [ref=e80]: "422"
+        - generic [ref=e81]: GET
+        - generic [ref=e82]: "200"
+        - generic [ref=e83]: https://www.gstatic.com/og/_/js/k=og.asy.en_US.lLriHBky4GQ.2019.O/rt=j/m=_ac,_awd,ada,lldp,qads,abld/exm=/d=1/ed=1/rs=AA2YrTvlez_VOYUwMtsdHrMLk1ADNVk_Vg
+        - generic [ref=e84]: out
+      - button "421 GET 200 https://www.google.com/async/folae?async=_fmt:pb&udm=50&client_locale=en-US&client_country=us out" [ref=e85] [cursor=pointer]:
+        - generic [ref=e86]: "421"
+        - generic [ref=e87]: GET
+        - generic [ref=e88]: "200"
+        - generic [ref=e89]: https://www.google.com/async/folae?async=_fmt:pb&udm=50&client_locale=en-US&client_country=us
+        - generic [ref=e90]: out
+      - button "420 GET 200 https://www.google.com/async/newtab_ogb?hl=en-US&async=abp:1,dark:1,fixed:0 out" [ref=e91] [cursor=pointer]:
+        - generic [ref=e92]: "420"
+        - generic [ref=e93]: GET
+        - generic [ref=e94]: "200"
+        - generic [ref=e95]: https://www.google.com/async/newtab_ogb?hl=en-US&async=abp:1,dark:1,fixed:0
+        - generic [ref=e96]: out
+      - button "419 GET 200 https://www.google.com/complete/s?client=chrome-omni&gs_ri=chrome-ext-ansg&xssi=t&q=&oit=0&oft=1&pgcl=20&gs_rn=42&sugkey=AIzaSyA2KlwBX3mkFo30om9LUFYQhpqLoa_BNhE out" [ref=e97] [cursor=pointer]:
+        - generic [ref=e98]: "419"
+        - generic [ref=e99]: GET
+        - generic [ref=e100]: "200"
+        - generic [ref=e101]: https://www.google.com/complete/s?client=chrome-omni&gs_ri=chrome-ext-ansg&xssi=t&q=&oit=0&oft=1&pgcl=20&gs_rn=42&sugkey=AIzaSyA2KlwBX3mkFo30om9LUFYQhpqLoa_BNhE
+        - generic [ref=e102]: out
+      - button "418 GET aborted https://www.google.com/async/ddljson?async=ntp:2,anim:1 out" [ref=e103] [cursor=pointer]:
+        - generic [ref=e104]: "418"
+        - generic [ref=e105]: GET
+        - generic [ref=e106]: aborted
+        - generic [ref=e107]: https://www.google.com/async/ddljson?async=ntp:2,anim:1
+        - generic [ref=e108]: out
+      - button "417 POST 200 https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard&laf=b64bin out" [ref=e109] [cursor=pointer]:
+        - generic [ref=e110]: "417"
+        - generic [ref=e111]: POST
+        - generic [ref=e112]: "200"
+        - generic [ref=e113]: https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard&laf=b64bin
+        - generic [ref=e114]: out
+      - button "416 GET 200 https://www.google.com/async/folae?async=_fmt:pb&udm=50&client_locale=en-US&client_country=us out" [ref=e115] [cursor=pointer]:
+        - generic [ref=e116]: "416"
+        - generic [ref=e117]: GET
+        - generic [ref=e118]: "200"
+        - generic [ref=e119]: https://www.google.com/async/folae?async=_fmt:pb&udm=50&client_locale=en-US&client_country=us
+        - generic [ref=e120]: out
+      - button "415 POST aborted https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:sosDsy-kGQXgreebpSMtYiuGMx96Xugao57vO9FeEWU&cup2hreq=3f353d253d0a14e28e8047452f0dee185e543a3fee7096577b127383ea0a1843 out" [ref=e121] [cursor=pointer]:
+        - generic [ref=e122]: "415"
+        - generic [ref=e123]: POST
+        - generic [ref=e124]: aborted
+        - generic [ref=e125]: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:sosDsy-kGQXgreebpSMtYiuGMx96Xugao57vO9FeEWU&cup2hreq=3f353d253d0a14e28e8047452f0dee185e543a3fee7096577b127383ea0a1843
+        - generic [ref=e126]: out
+      - button "414 POST aborted https://play.google.com/log?format=json&hasfast=true out" [ref=e127] [cursor=pointer]:
+        - generic [ref=e128]: "414"
+        - generic [ref=e129]: POST
+        - generic [ref=e130]: aborted
+        - generic [ref=e131]: https://play.google.com/log?format=json&hasfast=true
+        - generic [ref=e132]: out
+      - button "413 GET aborted https://fonts.gstatic.com/s/roboto/v48/KFOMCnqEu92Fr1ME7kSn66aGLdTylUAMQXC89YmC2DPNWubEbVmUiAo.woff2 out" [ref=e133] [cursor=pointer]:
+        - generic [ref=e134]: "413"
+        - generic [ref=e135]: GET
+        - generic [ref=e136]: aborted
+        - generic [ref=e137]: https://fonts.gstatic.com/s/roboto/v48/KFOMCnqEu92Fr1ME7kSn66aGLdTylUAMQXC89YmC2DPNWubEbVmUiAo.woff2
+        - generic [ref=e138]: out
+      - button "412 GET aborted https://ssl.gstatic.com/gb/images/sprites/p_2x_1b5e24e4e18f.png out" [ref=e139] [cursor=pointer]:
+        - generic [ref=e140]: "412"
+        - generic [ref=e141]: GET
+        - generic [ref=e142]: aborted
+        - generic [ref=e143]: https://ssl.gstatic.com/gb/images/sprites/p_2x_1b5e24e4e18f.png
+        - generic [ref=e144]: out
+      - button "411 GET aborted https://www.gstatic.com/_/mss/boq-one-google/_/js/k=boq-one-google.OneGoogleWidgetUi.en.32MNUMZkNwU.es5.O/am=AAAAABwQAAAAANk/d=1/excm=_b,_tp,appwidgetnoauthview/ed=1/dg=0/wt=2/ujg=1/rs=AM-SdHsXcvgL-dbwi7ondbl64S_9LibIlw/dti=1/m=_b,_tp out" [ref=e145] [cursor=pointer]:
+        - generic [ref=e146]: "411"
+        - generic [ref=e147]: GET
+        - generic [ref=e148]: aborted
+        - generic [ref=e149]: https://www.gstatic.com/_/mss/boq-one-google/_/js/k=boq-one-google.OneGoogleWidgetUi.en.32MNUMZkNwU.es5.O/am=AAAAABwQAAAAANk/d=1/excm=_b,_tp,appwidgetnoauthview/ed=1/dg=0/wt=2/ujg=1/rs=AM-SdHsXcvgL-dbwi7ondbl64S_9LibIlw/dti=1/m=_b,_tp
+        - generic [ref=e150]: out
+      - button [ref=e151] [cursor=pointer]:
+        - generic [ref=e152]: "410"
+        - generic [ref=e153]: GET
+        - generic [ref=e154]: aborted
+        - generic [ref=e155]: https://ogs.google.com/widget/app/so?eom=1&awwd=1&em=2&scv=1&dpi=67911908&origin=chrome-untrusted%3A%2F%2Fnew-tab-page&origin=chrome%3A%2F%2Fnew-tab-page&cn=app&pid=1&spid=243&hl=en&xstg=CAMS8xEV9xbZtQvJhli-viqUgXvwu90FsbzfBaiZywW3s5wFz_QnsgPcrEndkgWnWL1VMpYTuRHqHqQS1Qb6ApwBoRT2AskAAY0OpQRFD94GtAYzGyrSBG7aBs0Fmw7n-4MC-BeOAQKpCPjnlAayBMQEpwTQBf0G6-AFlZcMgASpjAS3A4X-fOrhIM8M1gGdBLED2QL3A7XvW7WIpQat8T3Xpu8NjNAM0bMO3ZQOoE7sMORZ5Db2Hi7KKp8LpB77OvQIhqw69-PbDrjsDdoCvCeGA7_VBe3VHOxciGuXsgTUvgKuubwGuvwB7eIuiugthtIC3iqZF4-0BscT_SfRCLFHc7Q9sgUA_hrFH5RPrhmQDpUdzD2jA8gW7whb8wLJAfoX8x-ZA48V1gC9BpcEdIkFmgWSCHLfD7QRnQzZBagB3Aj-FoEPoB65A_4llATXjzqPBmkCjwSSAIkF_QWSBV6BBTX2AyhOHFUqyAYnFgMP9Xy8DoMAQOUEqAOuDwzQC_sG5gx_sgT9BIgGkAXxBlhHbd6WAe8FGogGAAH9BgwMBNSEBa8LsQ-bFarXEX5Awgy6DfQyPoMGgQQhpAV6EgUeT0q8As0GOtYFMzVDDXwBC6wFFuoEE5cA-gbIBsIDdCwSF6IGZZAGZJUFLaYGCh5otwYK8AUvJicCEQYCDFZkAmET0AULyQYCL7S1BsksBbwCpCoFoRe-KdMK_S_XMYieLqfpBIP9Dewx2f0VyLoZrs8FrMkB_osE5wSUlgYHvqks6A_6qjOQAZIFzAWfBocDsQb3A58FFZcV6AGgC_APdAC9BqwC7BPFERQLzQZP7QVnnA60DaAOuQaOCZkOlQapAqgA_wSlC0P4AvsIowTsIQUP6A_VCZEBlgbUDa8D1w7JBoID5QKsBpQG0gDYBuIWnQYh3Q_jCKQD5AvPBPcDwBjnAMAP5AbbAQmuBm-DBuwNvgYGhQWQBtABnALVD50DggPMBOECmgPkBpsFywlLjQagAc0GOKwFHJcEgQr3BokJjQXOBdwDggK7BLEN2AagA3Z7BfoP5AzLBt0C4QMF_wZn9xGYCroAlQnsBEzoBtUMlgOJBg7cBckC-b8EqG6rzBP47wWDnwXzkgOSbZaGBqBu3z64kg203QXYlAWInQH3V4OYH8DKBNgFq6QF3eECwuwFieUEtTX1lAahrQSM2QHQ8AaOpwSohQWMpQW2gwXDQ9jOBZPuBrjYBo3ABMuRA7sW-5YF6NIE4MmIA5K6BpiJA09Gqxi97AKrggYFpPwFrpcG1ASG4QwCmYIF0qAC6IAF3F2SYa0W_YUE3ziaBLkOBfcypoYE3T3x8AWmmATPL9f0Brr9BpqfBdXOBQT5bt5fgS6atALw7Qbt4gaZxgYEhFGgqgTk3QSF3gGoCaPGBc_HAvOKBO-vBMgQ8psF77AEpgjve9dcy6gEC_51iawB4-EGvLgG9IACvZ8GpwTcrAaWnAPPyAbZmgUFk_8G9KcDuIQFkYsFqoQGg1yblwHwEeynBKA1oucEBdqpBq_xA_3TBr5FwtgG5bID5JAGv1IDpKYG0SuNN7jjBtRX0PYF5VOJMY-XBpQGyZUF-QyihgWoIiG5hAOxggb-MsxAoCmX8QHxkgQE6ZwDzzHI_gKs_Qa3yAQ8qcQE6IcG11Tab6lT04UE7sUF1qAGiEPhyASzE5ojyNsGlz3JI4VPmNAEnTzyA__HBLnoBpMj4hLKhgXxrAXuuAbSNE7qggaWyAS-S9qDBpeJBbz1AgXtKrAGA6e2BsePBpqpAf1blwOkHP3kAZY4ixDQBgykHJJzyVe1kgbQ_gafXvsdgp0G7h_mVpAe3B7G0wbQRNAs2cIGii74BYhkw4QF1yCSBfiSBptp4BqCIYMN5ASeZwu7QL6NBvkX8imhE-JGBfFDkoQGwBWcXeginADCI7xKwlfBQIe2BuqfBckF_wLcvwaND_Rl5xnUCvke7SHhC-kyJ4SKBvd2xcQG6CGDccQS4lbgkgadBrY1whLWDnPoDvsvrhrMFpEuuRexoQaTOtQftBC7N9V2gkzEBcwd3QznHb8X9R22OtQE5A3QE6cs7yHwbgXhBMAE8B3rOZquBvUMuEkDAwMD0DzGCuNqu4UG4QiJKbvzBoMkzy6W9Aa4vgSghgbxR-ENqngE540E_M0FyT60FpYhh36XCgP1GtEfhiaJTfr4Bs3pBfEBg4IG1iyBSbxnkkHOBN7DBrED_V6GDt1J6ledQaoFhAz-O-QruCaXLcyjBqgVlRqTSckY2CfaJIsogALFG-shil2TOoo9pQ2HTqQS2A30GrAKiieBH0ThKGKsHt0U4yqySuIN_RvhFfABUN8SSZkD7ROOEbYL5AbOEOcX1RWLK-YA5AWLI4w9pQZbuiXxEsg4FYUF7AmzD8ILyxv6Hk6HF-gA8BPTBfwM7AqGG_YT9zRgpgKSCY0cgg6kDp0KlQSOLM8OsQ2vAe0n0QKPFpMGggaQBoUGggbUApgqtAyMNak3iQXGDtoOjljbNocP0A_IBM8jlQhobXVsanZszA-FBoIGhgaPBoQGhgacIsMYpxCr5BXGAfAAoAMuBe8Nogb_BcwGvQHPBqsF0wIF6g4FanS7BpsOjAbZC-4CjACrDuMBrQCiCtQApAamHMUMgAYNtR7nAbwC1AD2BLEGK9gEowX9BllC1wb5AcoF6QGLBg53KbAE7gSnBNAEuBqNBsIFogPuBfYNvQN47wOPBcAL7xnKBLYCoAHKAWtVmBcdOOAPxwWZBMIL_gZlnwahAF9j6Q0DJGhbxgUOyAYYSroFmgTmBrQDlQRWrAWzBYsAqwGeBJYDGcEFMcsB0ATTBo4FqAXcBK8F6gVFigboBoID1wGIAjHOBTF3kgYOF44GzwXFBd4FmQYwUwXZAfUGgwXNCxQSKeEG2QGvAwqjAqEG3QbvAZkGlQYdFogGwAHCBg_-BZkCqwaGBgTiBvYEbSkDFvMEhwRONYwKqM4gzwTMyAbfF5QJuLcGwxLCvgZ2oniRBe0C9ExxA_8xA7DkBuBKs-gG85sG8I4FxRfPRA%3D%3D&dm=
+        - generic [ref=e156]: out
+      - button "409 POST aborted https://csp.withgoogle.com/csp/script-inclusions/1a74b362328347702024274e29d77eb5 out" [ref=e157] [cursor=pointer]:
+        - generic [ref=e158]: "409"
+        - generic [ref=e159]: POST
+        - generic [ref=e160]: aborted
+        - generic [ref=e161]: https://csp.withgoogle.com/csp/script-inclusions/1a74b362328347702024274e29d77eb5
+        - generic [ref=e162]: out
+      - button "408 POST aborted https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:-5tC5ZGU6_SuXLN_ILZ0CtPzJWl0BjwwKD7jA1K-uXk&cup2hreq=be265426b1cde28815aa0e041b0abf33126c4eae9b7f121ae93e016e2ea6790c out" [ref=e163] [cursor=pointer]:
+        - generic [ref=e164]: "408"
+        - generic [ref=e165]: POST
+        - generic [ref=e166]: aborted
+        - generic [ref=e167]: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:-5tC5ZGU6_SuXLN_ILZ0CtPzJWl0BjwwKD7jA1K-uXk&cup2hreq=be265426b1cde28815aa0e041b0abf33126c4eae9b7f121ae93e016e2ea6790c
+        - generic [ref=e168]: out
+      - button "407 POST error https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:IzIHIqREHX66DOVLC2IACiVkDIRN0byxH_0uApUQF-0&cup2hreq=7baf2f64b15a153a1433926acf74fb6705e3f93e1363e0f96d0a2fbe8cd1afa6 out" [ref=e169] [cursor=pointer]:
+        - generic [ref=e170]: "407"
+        - generic [ref=e171]: POST
+        - generic [ref=e172]: error
+        - generic [ref=e173]: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:IzIHIqREHX66DOVLC2IACiVkDIRN0byxH_0uApUQF-0&cup2hreq=7baf2f64b15a153a1433926acf74fb6705e3f93e1363e0f96d0a2fbe8cd1afa6
+        - generic [ref=e174]: out
+      - button "406 POST error https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:6JzHyehljVd6GqN5rOXOf35R8WbVV9H5EJCFV4RqZGI&cup2hreq=3340599080eb9f4b6944206ed9f350482c3357a8ff90769de2bdd44140726e86 out" [ref=e175] [cursor=pointer]:
+        - generic [ref=e176]: "406"
+        - generic [ref=e177]: POST
+        - generic [ref=e178]: error
+        - generic [ref=e179]: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:6JzHyehljVd6GqN5rOXOf35R8WbVV9H5EJCFV4RqZGI&cup2hreq=3340599080eb9f4b6944206ed9f350482c3357a8ff90769de2bdd44140726e86
+        - generic [ref=e180]: out
+      - button "405 GET 304 https://localhost:8443/assets/public/images/products/permafrost-2x.avif out" [ref=e181] [cursor=pointer]:
+        - generic [ref=e182]: "405"
+        - generic [ref=e183]: GET
+        - generic [ref=e184]: "304"
+        - generic [ref=e185]: https://localhost:8443/assets/public/images/products/permafrost-2x.avif
+        - generic [ref=e186]: out
+      - button "404 GET 304 https://localhost:8443/assets/public/images/products/green_smoothie-2x.avif out" [ref=e187] [cursor=pointer]:
+        - generic [ref=e188]: "404"
+        - generic [ref=e189]: GET
+        - generic [ref=e190]: "304"
+        - generic [ref=e191]: https://localhost:8443/assets/public/images/products/green_smoothie-2x.avif
+        - generic [ref=e192]: out
+      - button "403 GET 304 https://localhost:8443/assets/public/images/products/grape_juice-2x.avif out" [ref=e193] [cursor=pointer]:
+        - generic [ref=e194]: "403"
+        - generic [ref=e195]: GET
+        - generic [ref=e196]: "304"
+        - generic [ref=e197]: https://localhost:8443/assets/public/images/products/grape_juice-2x.avif
+        - generic [ref=e198]: out
+      - button "402 GET 304 https://localhost:8443/assets/public/images/products/fruit_press-2x.avif out" [ref=e199] [cursor=pointer]:
+        - generic [ref=e200]: "402"
+        - generic [ref=e201]: GET
+        - generic [ref=e202]: "304"
+        - generic [ref=e203]: https://localhost:8443/assets/public/images/products/fruit_press-2x.avif
+        - generic [ref=e204]: out
+      - button "401 GET 304 https://localhost:8443/assets/public/images/products/elderflower_cordial-2x.avif out" [ref=e205] [cursor=pointer]:
+        - generic [ref=e206]: "401"
+        - generic [ref=e207]: GET
+        - generic [ref=e208]: "304"
+        - generic [ref=e209]: https://localhost:8443/assets/public/images/products/elderflower_cordial-2x.avif
+        - generic [ref=e210]: out
+      - button "400 GET 304 https://localhost:8443/assets/public/images/products/dragonfruit_juice-2x.avif out" [ref=e211] [cursor=pointer]:
+        - generic [ref=e212]: "400"
+        - generic [ref=e213]: GET
+        - generic [ref=e214]: "304"
+        - generic [ref=e215]: https://localhost:8443/assets/public/images/products/dragonfruit_juice-2x.avif
+        - generic [ref=e216]: out
+      - button "399 GET 304 https://localhost:8443/assets/public/images/products/eggfruit_juice-2x.avif out" [ref=e217] [cursor=pointer]:
+        - generic [ref=e218]: "399"
+        - generic [ref=e219]: GET
+        - generic [ref=e220]: "304"
+        - generic [ref=e221]: https://localhost:8443/assets/public/images/products/eggfruit_juice-2x.avif
+        - generic [ref=e222]: out
+      - button "398 GET 304 https://localhost:8443/assets/public/images/products/carrot_juice-2x.avif out" [ref=e223] [cursor=pointer]:
+        - generic [ref=e224]: "398"
+        - generic [ref=e225]: GET
+        - generic [ref=e226]: "304"
+        - generic [ref=e227]: https://localhost:8443/assets/public/images/products/carrot_juice-2x.avif
+        - generic [ref=e228]: out
+      - button "397 GET 304 https://localhost:8443/rest/admin/application-configuration out" [ref=e229] [cursor=pointer]:
+        - generic [ref=e230]: "397"
+        - generic [ref=e231]: GET
+        - generic [ref=e232]: "304"
+        - generic [ref=e233]: https://localhost:8443/rest/admin/application-configuration
+        - generic [ref=e234]: out
+      - button "396 GET 304 https://localhost:8443/assets/public/images/products/braga-2x.avif out" [ref=e235] [cursor=pointer]:
+        - generic [ref=e236]: "396"
+        - generic [ref=e237]: GET
+        - generic [ref=e238]: "304"
+        - generic [ref=e239]: https://localhost:8443/assets/public/images/products/braga-2x.avif
+        - generic [ref=e240]: out
+      - button "395 POST error https://play.google.com/log?format=json&hasfast=true out" [ref=e241] [cursor=pointer]:
+        - generic [ref=e242]: "395"
+        - generic [ref=e243]: POST
+        - generic [ref=e244]: error
+        - generic [ref=e245]: https://play.google.com/log?format=json&hasfast=true
+        - generic [ref=e246]: out
+      - button "394 OPTIONS 200 https://play.google.com/log?format=json&hasfast=true out" [ref=e247] [cursor=pointer]:
+        - generic [ref=e248]: "394"
+        - generic [ref=e249]: OPTIONS
+        - generic [ref=e250]: "200"
+        - generic [ref=e251]: https://play.google.com/log?format=json&hasfast=true
+        - generic [ref=e252]: out
+      - button "393 POST error https://ogads-pa.clients6.google.com/$rpc/google.internal.onegoogle.asyncdata.v1.AsyncDataService/GetAsyncData out" [ref=e253] [cursor=pointer]:
+        - generic [ref=e254]: "393"
+        - generic [ref=e255]: POST
+        - generic [ref=e256]: error
+        - generic [ref=e257]: https://ogads-pa.clients6.google.com/$rpc/google.internal.onegoogle.asyncdata.v1.AsyncDataService/GetAsyncData
+        - generic [ref=e258]: out
+      - button "392 GET 200 https://www.google.com/complete/s?client=chrome-omni&gs_ri=chrome-ext-ansg&xssi=t&q=&oit=0&oft=1&pgcl=20&gs_rn=42&sugkey=AIzaSyA2KlwBX3mkFo30om9LUFYQhpqLoa_BNhE out" [ref=e259] [cursor=pointer]:
+        - generic [ref=e260]: "392"
+        - generic [ref=e261]: GET
+        - generic [ref=e262]: "200"
+        - generic [ref=e263]: https://www.google.com/complete/s?client=chrome-omni&gs_ri=chrome-ext-ansg&xssi=t&q=&oit=0&oft=1&pgcl=20&gs_rn=42&sugkey=AIzaSyA2KlwBX3mkFo30om9LUFYQhpqLoa_BNhE
+        - generic [ref=e264]: out
+      - button "391 OPTIONS 200 https://ogads-pa.clients6.google.com/$rpc/google.internal.onegoogle.asyncdata.v1.AsyncDataService/GetAsyncData out" [ref=e265] [cursor=pointer]:
+        - generic [ref=e266]: "391"
+        - generic [ref=e267]: OPTIONS
+        - generic [ref=e268]: "200"
+        - generic [ref=e269]: https://ogads-pa.clients6.google.com/$rpc/google.internal.onegoogle.asyncdata.v1.AsyncDataService/GetAsyncData
+        - generic [ref=e270]: out
+      - button "390 GET 304 https://localhost:8443/assets/public/images/products/artwork2-2x.avif out" [ref=e271] [cursor=pointer]:
+        - generic [ref=e272]: "390"
+        - generic [ref=e273]: GET
+        - generic [ref=e274]: "304"
+        - generic [ref=e275]: https://localhost:8443/assets/public/images/products/artwork2-2x.avif
+        - generic [ref=e276]: out
+      - button "389 GET 200 https://www.gstatic.com/og/_/ss/k=og.asy.Z1uyzvITwnE.L.W.O/m=ll_tdm,adcgm3,ll_fw,abld/excm=/d=1/ed=1/ct=zgms/rs=AA2YrTuQehrSRHuMyCc2pQVv_zMy6eQa-A out" [ref=e277] [cursor=pointer]:
+        - generic [ref=e278]: "389"
+        - generic [ref=e279]: GET
+        - generic [ref=e280]: "200"
+        - generic [ref=e281]: https://www.gstatic.com/og/_/ss/k=og.asy.Z1uyzvITwnE.L.W.O/m=ll_tdm,adcgm3,ll_fw,abld/excm=/d=1/ed=1/ct=zgms/rs=AA2YrTuQehrSRHuMyCc2pQVv_zMy6eQa-A
+        - generic [ref=e282]: out
+      - button "388 GET 200 https://www.gstatic.com/og/_/js/k=og.asy.en_US.lLriHBky4GQ.2019.O/rt=j/m=_ac,_awd,ada,lldp,qads,abld/exm=/d=1/ed=1/rs=AA2YrTvlez_VOYUwMtsdHrMLk1ADNVk_Vg out" [ref=e283] [cursor=pointer]:
+        - generic [ref=e284]: "388"
+        - generic [ref=e285]: GET
+        - generic [ref=e286]: "200"
+        - generic [ref=e287]: https://www.gstatic.com/og/_/js/k=og.asy.en_US.lLriHBky4GQ.2019.O/rt=j/m=_ac,_awd,ada,lldp,qads,abld/exm=/d=1/ed=1/rs=AA2YrTvlez_VOYUwMtsdHrMLk1ADNVk_Vg
+        - generic [ref=e288]: out
+    - generic [ref=e16]:
+      - generic [ref=e289]:
+        - strong [ref=e290]: GET
+        - text: https://localhost:8443/assets/public/images/products/permafrost-2x.avif304
+        - generic [ref=e291]: 6065ms Â· req 0B Â· res 0B
+      - generic [ref=e292]: "tls: {\"protocol\":\"TLSv1.3\",\"cipher\":\"TLS_AES_128_GCM_SHA256\",\"alpn\":\"http/1.1\",\"sni\":\"localhost\"}"
+      - generic [ref=e293]:
+        - button "Request" [active] [ref=e294]
+        - button "Response" [ref=e295]
+        - button "pretty" [ref=e296]
+      - generic [ref=e297]: "GET /assets/public/images/products/permafrost-2x.avif HTTP/1.1 Host: localhost:8443 Connection: keep-alive sec-ch-ua-platform: \"Windows\" Accept-Language: en-US,en;q=0.9 sec-ch-ua: \"Chromium\";v=\"155\", \"Not(A:Brand\";v=\"24\" User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 sec-ch-ua-mobile: ?0 Accept: image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8 Sec-Fetch-Site: same-origin Sec-Fetch-Mode: no-cors Sec-Fetch-Dest: image Referer: https://localhost:8443/ Accept-Encoding: gzip, deflate, br, zstd Cookie: language=en If-None-Match: W/\"25070-1a13097c458\" If-Modified-Since: Mon, 12 Oct 2026 14:50:15 GMT (no body)"

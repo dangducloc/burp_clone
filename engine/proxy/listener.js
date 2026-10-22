@@ -11,6 +11,7 @@ import {
 	responseComplete,
 } from "../http/parser.js";
 import { serializeForwardedRequest } from "../http/serializer.js";
+import { matchScope } from "../pipeline/scope.js";
 import { BatchWriter } from "../store/batch_writer.js";
 import { decodeText, storeBody } from "../store/blobs.js";
 import { emitConnEvent, emitFlowEvent } from "../store/bus.js";
@@ -18,6 +19,7 @@ import {
 	addConnEvent,
 	createFlow,
 	finishFlow,
+	listScopeRules,
 	recordFlowText,
 	recordResponseHead,
 } from "../store/repo.js";
@@ -513,6 +515,11 @@ class Exchange {
 		this.storedReqLen = storedReq.len;
 		const holder = /** @type {{ id: number }} */ ({ id: -1 });
 		this.holder = holder;
+		const inScope = matchScope(
+			listScopeRules(this.db),
+			target.host,
+			target.path,
+		);
 		this.writer.enqueue(() => {
 			holder.id = createFlow(this.db, {
 				source: "proxy",
@@ -525,7 +532,7 @@ class Exchange {
 				reqHead: this.reqHead,
 				reqBody: storedReq,
 				tlsInfo: this.tlsInfo === null ? null : JSON.stringify(this.tlsInfo),
-				inScope: false,
+				inScope,
 			});
 			emitFlowEvent({
 				kind: "new",
