@@ -1,0 +1,225 @@
+﻿import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createApiApp } from "../engine/api/rest.js";
+import { parseResponse } from "../engine/http/parser.js";
+import { importHar } from "../engine/import/har.js";
+import { openDb } from "../engine/store/repo.js";
+
+const FIXTURE = readFileSync(
+	join(import.meta.dirname, "har", "juice-shop-sample.har"),
+	"utf8",
+);
+
+/**
+ * @returns {{ a: ReturnType<typeof createApiApp>, db: import("better-sqlite3").Database }}
+ */
+function app() {
+	const db = openDb(":memory:");
+	return { a: createApiApp({ db }), db };
+}
+
+/** @param {import("better-sqlite3").Database} db @returns {number} */
+function seedFlows(db) {
+	const summary = importHar(db, null, FIXTURE);
+	return summary.imported;
+}
+
+describe("REST /v1/flows", () => {
+	it("lists flows with pagination metadata and no wire bytes", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const res = await a.inject({
+			method: "GET",
+			url: "/v1/flows?limit=2&offset=1",
+		});
+		expect(res.statusCode).toBe(200);
+		const body = res.json();
+		expect(body.flows).toHaveLength(2);
+		expect(body.total).toBe(4);
+		const first = body.flows[0];
+		expect(first.req_head).toBeUndefined();
+		expect(first.res_body).toBeUndefined();
+		expect(first).toHaveProperty("req_body_len");
+	});
+
+	it("filters by source, host and in_scope", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const bySource = await (
+			await a.inject({ method: "GET", url: "/v1/flows?source=import" })
+		).json();
+		expect(bySource.total).toBe(4);
+		const byHost = await (
+			await a.inject({ method: "GET", url: "/v1/flows?host=localhost" })
+		).json();
+		expect(byHost.total).toBe(4);
+		const byScope = await (
+			await a.inject({ method: "GET", url: "/v1/flows?in_scope=1" })
+		).json();
+		expect(byScope.total).toBe(0);
+		const bad = await a.inject({ method: "GET", url: "/v1/flows?source=nope" });
+		expect(bad.statusCode).toBe(400);
+	});
+
+	it("full-text search finds login bodies", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const res = await a.inject({ method: "GET", url: "/v1/flows?q=wrongpass" });
+		const body = res.json();
+		expect(body.total).toBe(1);
+		expect(body.flows[0].target).toBe("/rest/user/login");
+	});
+
+	it("returns one flow with base64 heads that parse via the engine", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const list = await (
+			await a.inject({ method: "GET", url: "/v1/flows?limit=1" })
+		).json();
+		const id = list.flows[0].id;
+		const res = await a.inject({ method: "GET", url: `/v1/flows/${id}` });
+		const { flow } = res.json();
+		expect(res.statusCode).toBe(200);
+		const resHead = Buffer.from(flow.res_head_b64, "base64");
+		expect(parseResponse(resHead).statusCode).toBe(flow.status);
+		const missing = await a.inject({ method: "GET", url: "/v1/flows/999999" });
+		expect(missing.statusCode).toBe(404);
+		const bad = await a.inject({ method: "GET", url: "/v1/flows/zero" });
+		expect(bad.statusCode).toBe(400);
+	});
+
+	it("serves raw bodies as octet-stream", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const list = await (
+			await a.inject({ method: "GET", url: "/v1/flows" })
+		).json();
+		const login = /** @type {{ id: number }} */ (
+			list.flows.find(
+				(/** @type {{ target: string }} */ f) =>
+					f.target === "/rest/user/login",
+			)
+		);
+		const res = await a.inject({
+			method: "GET",
+			url: `/v1/flows/${login.id}/body?side=req`,
+		});
+		expect(res.statusCode).toBe(200);
+		expect(res.headers["content-type"]).toContain("application/octet-stream");
+		expect(res.body).toContain("wrongpass");
+		const missing = await a.inject({
+			method: "GET",
+			url: `/v1/flows/999999/body?side=req`,
+		});
+		expect(missing.statusCode).toBe(404);
+	});
+
+	it("deletes flows in bulk and they disappear", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const list = await (
+			await a.inject({ method: "GET", url: "/v1/flows" })
+		).json();
+		const ids = list.flows.map((/** @type {{ id: number }} */ f) => f.id);
+		const del = await a.inject({
+			method: "DELETE",
+			url: "/v1/flows",
+			payload: { ids: ids.slice(0, 2) },
+		});
+		expect(del.json()).toEqual({ deleted: 2 });
+		const after = await (
+			await a.inject({ method: "GET", url: "/v1/flows" })
+		).json();
+		expect(after.total).toBe(2);
+		const bad = await a.inject({
+			method: "DELETE",
+			url: "/v1/flows",
+			payload: { ids: [] },
+		});
+		expect(bad.statusCode).toBe(400);
+	});
+
+	it("patches annotations (tags, notes) but never wire bytes", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const list = await (
+			await a.inject({ method: "GET", url: "/v1/flows?limit=1" })
+		).json();
+		const id = list.flows[0].id;
+		const res = await a.inject({
+			method: "PATCH",
+			url: `/v1/flows/${id}`,
+			payload: { tags: ["recon"], notes: "interesting login" },
+		});
+		const { flow } = res.json();
+		expect(JSON.parse(flow.tags)).toEqual(["recon"]);
+		expect(flow.notes).toBe("interesting login");
+		const bad = await a.inject({
+			method: "PATCH",
+			url: `/v1/flows/${id}`,
+			payload: { status: 500 },
+		});
+		expect(bad.statusCode).toBe(400);
+	});
+});
+
+describe("REST /v1/scope", () => {
+	it("creates, toggles, lists and deletes scope rules", async () => {
+		const { a, db } = app();
+		const created = await a.inject({
+			method: "POST",
+			url: "/v1/scope",
+			payload: {
+				kind: "include",
+				host_regex: ".*\\.lab\\.local",
+				note: "lab range",
+			},
+		});
+		expect(created.statusCode).toBe(201);
+		const { id } = created.json();
+
+		const off = await a.inject({
+			method: "PATCH",
+			url: `/v1/scope/${id}`,
+			payload: { enabled: false },
+		});
+		expect(off.json()).toEqual({ id, enabled: false });
+		const list = await (
+			await a.inject({ method: "GET", url: "/v1/scope" })
+		).json();
+		expect(list.rules[0].enabled).toBe(0);
+
+		const del = await a.inject({ method: "DELETE", url: `/v1/scope/${id}` });
+		expect(del.json()).toEqual({ deleted: 1 });
+		const gone = await a.inject({ method: "DELETE", url: `/v1/scope/${id}` });
+		expect(gone.statusCode).toBe(404);
+
+		const bad = await a.inject({
+			method: "POST",
+			url: "/v1/scope",
+			payload: { kind: "bogus", host_regex: "x" },
+		});
+		expect(bad.statusCode).toBe(400);
+	});
+});
+
+describe("REST /v1/audit + /v1/conn-events", () => {
+	it("exposes audit trail including imports", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const res = await a.inject({ method: "GET", url: "/v1/audit" });
+		const { entries } = res.json();
+		expect(
+			entries.some(
+				(/** @type {{ action: string }} */ e) => e.action === "import_har",
+			),
+		).toBe(true);
+	});
+
+	it("lists connection events (empty table is fine)", async () => {
+		const { a, db } = app();
+		const res = await a.inject({ method: "GET", url: "/v1/conn-events" });
+		expect(res.json()).toEqual({ events: [] });
+	});
+});

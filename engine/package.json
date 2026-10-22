@@ -8,6 +8,7 @@
 		"bc": "bin/bc.js"
 	},
 	"dependencies": {
+		"@fastify/websocket": "^11.3.4",
 		"@peculiar/x509": "^2.2.0",
 		"@puppeteer/browsers": "^3.2.5",
 		"better-sqlite3": "^13.0.3",

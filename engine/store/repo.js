@@ -388,6 +388,106 @@ export function searchFlows(db, query, opts = {}) {
 }
 
 /**
+ * Updates the editable-after-finish annotations of a flow. Wire columns are
+ * frozen by the schema trigger; only tags/notes may change here.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {{ tags?: string[], notes?: string }} patch
+ * @returns {FlowRow | undefined} the updated row, undefined when missing
+ */
+export function updateFlowAnnotations(db, id, patch) {
+	/** @type {string[]} */
+	const sets = [];
+	/** @type {Record<string, unknown>} */
+	const params = { id };
+	if (patch.tags !== undefined) {
+		sets.push("tags = @tags");
+		params.tags = JSON.stringify(patch.tags);
+	}
+	if (patch.notes !== undefined) {
+		sets.push("notes = @notes");
+		params.notes = patch.notes;
+	}
+	if (sets.length === 0) return getFlow(db, id);
+	const info = db
+		.prepare(
+			`UPDATE flow SET ${sets.join(", ")} WHERE id = @id AND state <> 'pending'`,
+		)
+		.run(params);
+	if (info.changes !== 1) return undefined;
+	return getFlow(db, id);
+}
+
+/**
+ * Recent connection-level events (TLS failures, client rejects, tunnels).
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ limit?: number, offset?: number }} [opts]
+ * @returns {ConnEventRow[]}
+ */
+export function listConnEvents(db, opts = {}) {
+	const limit = opts.limit ?? 100;
+	const offset = opts.offset ?? 0;
+	return /** @type {ConnEventRow[]} */ (
+		db
+			.prepare(
+				"SELECT * FROM conn_event ORDER BY ts_ms DESC, id DESC LIMIT @limit OFFSET @offset",
+			)
+			.all({ limit, offset })
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {ListFlowOptions} [opts]
+ * @returns {number} total rows matching the filters (ignores limit/offset)
+ */
+export function countFlows(db, opts = {}) {
+	/** @type {string[]} */
+	const where = [];
+	/** @type {Record<string, unknown>} */
+	const params = {};
+	if (opts.source !== undefined) {
+		where.push("source = @source");
+		params.source = opts.source;
+	}
+	if (opts.host !== undefined) {
+		where.push("host = @host");
+		params.host = opts.host;
+	}
+	if (opts.inScope !== undefined) {
+		where.push("in_scope = @inScope");
+		params.inScope = opts.inScope ? 1 : 0;
+	}
+	const sql = `SELECT COUNT(*) AS c FROM flow${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}`;
+	const row = /** @type {{ c: number }} */ (db.prepare(sql).get(params));
+	return row.c;
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {boolean} true when a rule was deleted
+ */
+export function deleteScopeRule(db, id) {
+	const info = db.prepare("DELETE FROM scope_rule WHERE id = ?").run(id);
+	return Number(info.changes) === 1;
+}
+
+/**
+ * Enables or disables a scope rule without deleting it.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {boolean} enabled
+ * @returns {boolean} true when a rule was updated
+ */
+export function setScopeRuleEnabled(db, id, enabled) {
+	const info = db
+		.prepare("UPDATE scope_rule SET enabled = ? WHERE id = ?")
+		.run(enabled ? 1 : 0, id);
+	return Number(info.changes) === 1;
+}
+
+/**
  * Deletes flows and their indexed text. Must run inside the caller's
  * transaction (the BatchWriter provides one) so the FTS index is always
  * consistent. Blob files are content-addressed orphans after deletion;

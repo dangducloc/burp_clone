@@ -1,4 +1,5 @@
 import { decodeText, storeBody } from "../store/blobs.js";
+import { emitFlowEvent } from "../store/bus.js";
 import {
 	addAuditEntry,
 	createFlow,
@@ -259,6 +260,9 @@ function importEntry(db, entry, cfg) {
 		? Math.max(0, Math.round(/** @type {number} */ (entry.time)))
 		: undefined;
 
+	const reqHead = buildRequestHead(request, target, host, port, scheme);
+	const resHead = buildResponseHead(response);
+
 	const id = createFlow(db, {
 		source: cfg.source,
 		scheme,
@@ -267,7 +271,7 @@ function importEntry(db, entry, cfg) {
 		method: request.method ?? "GET",
 		target,
 		httpVersion: normalizeVersion(request.httpVersion ?? ""),
-		reqHead: buildRequestHead(request, target, host, port, scheme),
+		reqHead,
 		reqBody: reqStored,
 		tsMs,
 		inScope: false,
@@ -277,16 +281,32 @@ function importEntry(db, entry, cfg) {
 		state: "complete",
 		status: Number(response.status) || null,
 		durationMs,
-		resHead: buildResponseHead(response),
+		resHead,
 		resBody: resStored,
 	});
 	recordFlowText(db, id, {
 		host,
 		target,
-		reqHeaders: headText(buildRequestHead(request, target, host, port, scheme)),
-		resHeaders: headText(buildResponseHead(response)),
+		reqHeaders: headText(reqHead),
+		resHeaders: headText(resHead),
 		reqBody: decodeText(reqBytes),
 		resBody: decodeText(resBytes),
+	});
+	emitFlowEvent({
+		kind: "new",
+		id,
+		scheme,
+		host,
+		port,
+		method: request.method ?? "GET",
+		target,
+	});
+	emitFlowEvent({
+		kind: "done",
+		id,
+		state: "complete",
+		status: Number(response.status) || null,
+		length: resStored.len,
 	});
 	return id;
 }
@@ -325,7 +345,9 @@ export function importHar(db, blobStore, har) {
 					continue;
 				}
 				imported += 1;
-			} catch {
+			} catch (error) {
+				if (process.env.BC_DEBUG_IMPORT)
+					console.error("IMPORT ENTRY FAILED:", error);
 				skipped += 1;
 			}
 		}

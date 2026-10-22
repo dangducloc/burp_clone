@@ -13,6 +13,7 @@ import {
 import { serializeForwardedRequest } from "../http/serializer.js";
 import { BatchWriter } from "../store/batch_writer.js";
 import { decodeText, storeBody } from "../store/blobs.js";
+import { emitConnEvent, emitFlowEvent } from "../store/bus.js";
 import {
 	addConnEvent,
 	createFlow,
@@ -128,6 +129,12 @@ export async function startProxyListener(opts) {
 				kind,
 				detail: detail ?? null,
 				flowId,
+			});
+			emitConnEvent({
+				host: host ?? "unknown",
+				port: connPort,
+				kind,
+				detail: detail ?? null,
 			});
 		});
 	}
@@ -523,6 +530,15 @@ class Exchange {
 				tlsInfo: this.tlsInfo === null ? null : JSON.stringify(this.tlsInfo),
 				inScope: false,
 			});
+			emitFlowEvent({
+				kind: "new",
+				id: holder.id,
+				scheme: this.scheme,
+				host: target.host,
+				port: target.port,
+				method: this.req.method ?? "GET",
+				target: target.path,
+			});
 		});
 
 		// For https flows the proxy itself is the TLS client to the origin
@@ -675,6 +691,13 @@ class Exchange {
 				resBody: storedRes,
 			});
 			this.recordText(resHead, resBodyRaw.subarray(0, storedRes.len));
+			emitFlowEvent({
+				kind: "done",
+				id: this.holder.id,
+				state: "complete",
+				status: Number.isFinite(status) ? status : null,
+				length: storedRes.len,
+			});
 		});
 		const closeRequested =
 			connectionWants(this.req.headers, "close") ||
@@ -740,6 +763,12 @@ class Exchange {
 				durationMs: Date.now() - this.startedAt,
 			});
 			this.recordText(this.tunnelResHead, null);
+			emitFlowEvent({
+				kind: "done",
+				id: this.holder.id,
+				state: error === null ? "complete" : "error",
+				error: error ?? null,
+			});
 		});
 		this.client.destroy();
 		this.upstream?.destroy();
@@ -803,6 +832,12 @@ class Exchange {
 				durationMs: Date.now() - this.startedAt,
 			});
 			this.recordText(null, null);
+			emitFlowEvent({
+				kind: "done",
+				id: this.holder.id,
+				state,
+				error: reason,
+			});
 		});
 		this.client.destroy();
 		this.upstream?.destroy();
@@ -837,6 +872,12 @@ class Exchange {
 			});
 			finishFlow(this.db, holder.id, { state: "error", error: reason });
 			this.recordText(null, null);
+			emitFlowEvent({
+				kind: "done",
+				id: holder.id,
+				state: "error",
+				error: reason,
+			});
 		});
 		if (this.connEvent !== null) {
 			this.connEvent("self_loop", reason, target.host, target.port, null);
@@ -872,6 +913,12 @@ class Exchange {
 			});
 			finishFlow(this.db, holder.id, { state: "error", error: reason });
 			this.recordText(null, null);
+			emitFlowEvent({
+				kind: "done",
+				id: holder.id,
+				state: "error",
+				error: reason,
+			});
 		});
 		this.client.end(
 			Buffer.from(
