@@ -27,7 +27,7 @@ const HAR_SCHEMA = z.object({
 });
 
 const LIST_QUERY = z.object({
-	limit: z.coerce.number().int().min(1).max(1000).default(100),
+	limit: z.coerce.number().int().min(1).max(10000).default(100),
 	offset: z.coerce.number().int().min(0).default(0),
 	source: z
 		.enum(["proxy", "repeater", "intruder", "agent", "browser", "import"])
