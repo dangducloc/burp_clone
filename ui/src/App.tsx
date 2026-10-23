@@ -1,5 +1,7 @@
 ﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { InterceptTab } from "./InterceptTab";
+import { RulesTab } from "./RulesTab";
 import type { FlowDetail, FlowRow, ScopeRule } from "./types";
 
 const ROW_H = 26;
@@ -47,11 +49,26 @@ export function App() {
 	const [side, setSide] = useState<"req" | "res">("res");
 	const [bodyView, setBodyView] = useState<"pretty" | "raw">("pretty");
 	const [bodyText, setBodyText] = useState<string | null>(null);
-	const [tab, setTab] = useState<"history" | "scope">("history");
+	const [tab, setTab] = useState<"history" | "scope" | "rules" | "intercept">(
+		"history",
+	);
 	const [rules, setRules] = useState<ScopeRule[]>([]);
+	const [scopeKind, setScopeKind] = useState<"include" | "exclude">("include");
+	const [scopeRegex, setScopeRegex] = useState("");
 	const [live, setLive] = useState(false);
+	const [err, setErr] = useState<string | null>(null);
+	const [interceptVersion, setInterceptVersion] = useState(0);
 	const [scrollTop, setScrollTop] = useState(0);
 	const listRef = useRef<HTMLDivElement>(null);
+
+	/** Runs an async UI action, surfacing failures instead of swallowing them. */
+	const run = useCallback(
+		(p: Promise<unknown>) =>
+			p.catch((e: unknown) =>
+				setErr(e instanceof Error ? e.message : String(e)),
+			),
+		[],
+	);
 
 	const refresh = useCallback(async () => {
 		const params: Record<string, string> = { limit: "10000" };
@@ -67,12 +84,18 @@ export function App() {
 		setRules((await api.listScope()).rules);
 	}, []);
 
+	// keep the latest run() in scope without re-subscribing effects
+	const runRef = useRef(run);
 	useEffect(() => {
-		void refresh();
+		runRef.current = run;
+	}, [run]);
+
+	useEffect(() => {
+		runRef.current(refresh());
 	}, [refresh]);
 
 	useEffect(() => {
-		void refreshScope();
+		runRef.current(refreshScope());
 	}, [refreshScope]);
 
 	// live updates over /v1/events
@@ -112,33 +135,50 @@ export function App() {
 			await refreshScope();
 			const { flow } = await api.getFlow(flowId);
 			setSelected(flow);
-			void refresh();
+			runRef.current(refresh());
 		},
 		[refreshScope, refresh, escapeRegex],
 	);
 
 	useEffect(() => {
-		const ws = new WebSocket(api.eventsUrl());
-		ws.onopen = () => setLive(true);
-		ws.onclose = () => setLive(false);
-		ws.onmessage = (e) => {
-			const msg = JSON.parse(e.data) as {
-				type: string;
-				kind?: string;
-				id?: number;
+		let ws: WebSocket | null = null;
+		let closed = false;
+		let retry: ReturnType<typeof setTimeout> | null = null;
+		const connect = () => {
+			ws = new WebSocket(api.eventsUrl());
+			ws.onopen = () => setLive(true);
+			ws.onclose = () => {
+				setLive(false);
+				// engine restarts shouldn't leave the UI deaf
+				if (!closed) retry = setTimeout(connect, 2000);
 			};
-			if (msg.type === "flow") {
-				void refresh();
-				if (
-					msg.kind === "done" &&
-					selectedIdRef.current !== null &&
-					msg.id === selectedIdRef.current
-				) {
-					void openFlow(selectedIdRef.current);
+			ws.onmessage = (e) => {
+				const msg = JSON.parse(e.data) as {
+					type: string;
+					kind?: string;
+					id?: number;
+				};
+				if (msg.type === "flow") {
+					runRef.current(refresh());
+					if (
+						msg.kind === "done" &&
+						selectedIdRef.current !== null &&
+						msg.id === selectedIdRef.current
+					) {
+						runRef.current(openFlow(selectedIdRef.current));
+					}
 				}
-			}
+				if (msg.type === "intercept") {
+					setInterceptVersion((v) => v + 1);
+				}
+			};
 		};
-		return () => ws.close();
+		connect();
+		return () => {
+			closed = true;
+			if (retry !== null) clearTimeout(retry);
+			ws?.close();
+		};
 	}, [refresh, openFlow]);
 
 	const visibleCount =
@@ -156,7 +196,16 @@ export function App() {
 			setBodyText(null);
 			return;
 		}
-		void api.getBody(selected.id, side).then(setBodyText);
+		// skip the body endpoint for 0-length sides (avoids 404 console noise)
+		if (side === "req" && selected.req_body_len === 0) {
+			setBodyText(null);
+			return;
+		}
+		if (side === "res" && selected.res_body_len === 0) {
+			setBodyText(null);
+			return;
+		}
+		runRef.current(api.getBody(selected.id, side).then(setBodyText));
 	}, [selected, side]);
 
 	function renderBody(): string {
@@ -198,10 +247,16 @@ export function App() {
 				<button type="button" onClick={() => setTab("scope")}>
 					Scope
 				</button>
+				<button type="button" onClick={() => setTab("rules")}>
+					Rules
+				</button>
+				<button type="button" onClick={() => setTab("intercept")}>
+					Intercept
+				</button>
 				{tab === "history" && (
 					<>
 						<input
-							placeholder="search (FTS)â€¦"
+							placeholder="search (FTS)…"
 							value={filters.q}
 							onChange={(e) => setFilters({ ...filters, q: e.target.value })}
 							style={{ width: 200 }}
@@ -230,13 +285,32 @@ export function App() {
 						<span className="muted">{total} flows</span>
 						<button
 							type="button"
-							onClick={() => void api.openBrowser().then(() => undefined)}
+							onClick={() => runRef.current(api.openBrowser())}
 						>
 							Open Browser
 						</button>
 					</>
 				)}
 			</div>
+
+			{err !== null && (
+				<div
+					style={{
+						display: "flex",
+						gap: 8,
+						padding: "4px 8px",
+						background: "#3d1d20",
+						color: "#ff7b72",
+						borderBottom: "1px solid #2c313a",
+						alignItems: "center",
+					}}
+				>
+					<span style={{ flex: 1 }}>{err}</span>
+					<button type="button" onClick={() => setErr(null)}>
+						dismiss
+					</button>
+				</div>
+			)}
 
 			{tab === "history" ? (
 				<div style={{ display: "flex", flex: 1, minHeight: 0 }}>
@@ -255,7 +329,7 @@ export function App() {
 								<button
 									type="button"
 									key={flow.id}
-									onClick={() => void openFlow(flow.id)}
+									onClick={() => runRef.current(openFlow(flow.id))}
 									style={{
 										position: "absolute",
 										top: (start + i) * ROW_H,
@@ -336,8 +410,8 @@ export function App() {
 										<span className="badge err">{selected.error}</span>
 									)}
 									<span className="muted" style={{ marginLeft: 8 }}>
-										{selected.duration_ms ?? "?"}ms Â· req{" "}
-										{selected.req_body_len}B Â· res {selected.res_body_len}B
+										{selected.duration_ms ?? "?"}ms · req{" "}
+										{selected.req_body_len}B · res {selected.res_body_len}B
 										{selected.res_body_truncated === 1 ? " (truncated)" : ""}
 									</span>
 									{selected.in_scope === 1 ? (
@@ -395,7 +469,7 @@ export function App() {
 						)}
 					</div>
 				</div>
-			) : (
+			) : tab === "scope" ? (
 				<div
 					style={{
 						padding: 10,
@@ -406,26 +480,34 @@ export function App() {
 					}}
 				>
 					<div style={{ display: "flex", gap: 6 }}>
-						<select id="scope-kind">
+						<select
+							value={scopeKind}
+							onChange={(e) =>
+								setScopeKind(e.target.value as "include" | "exclude")
+							}
+						>
 							<option value="include">include</option>
 							<option value="exclude">exclude</option>
 						</select>
 						<input
-							id="scope-regex"
 							placeholder="host regex, e.g. .*\.lab\.local"
+							value={scopeRegex}
+							onChange={(e) => setScopeRegex(e.target.value)}
 							style={{ flex: 1 }}
 						/>
 						<button
 							type="button"
 							onClick={() => {
-								const kind = (
-									document.getElementById("scope-kind") as HTMLSelectElement
-								).value as "include" | "exclude";
-								const host_regex = (
-									document.getElementById("scope-regex") as HTMLInputElement
-								).value;
-								if (host_regex === "") return;
-								void api.addScope({ kind, host_regex }).then(refreshScope);
+								if (scopeRegex === "") return;
+								const kind = scopeKind;
+								const host_regex = scopeRegex;
+								setScopeRegex("");
+								run(
+									(async () => {
+										await api.addScope({ kind, host_regex });
+										await refreshScope();
+									})(),
+								);
 							}}
 						>
 							Add rule
@@ -443,16 +525,26 @@ export function App() {
 							<button
 								type="button"
 								onClick={() =>
-									void api
-										.toggleScope(rule.id, rule.enabled === 0)
-										.then(refreshScope)
+									run(
+										(async () => {
+											await api.toggleScope(rule.id, rule.enabled === 0);
+											await refreshScope();
+										})(),
+									)
 								}
 							>
 								{rule.enabled === 1 ? "disable" : "enable"}
 							</button>
 							<button
 								type="button"
-								onClick={() => void api.deleteScope(rule.id).then(refreshScope)}
+								onClick={() =>
+									run(
+										(async () => {
+											await api.deleteScope(rule.id);
+											await refreshScope();
+										})(),
+									)
+								}
 							>
 								delete
 							</button>
@@ -464,6 +556,10 @@ export function App() {
 						(ADR-9).
 					</p>
 				</div>
+			) : tab === "rules" ? (
+				<RulesTab run={run} />
+			) : (
+				<InterceptTab version={interceptVersion} run={run} />
 			)}
 		</div>
 	);

@@ -39,8 +39,32 @@ export interface ScopeRule {
 	note: string;
 }
 
+export interface MrrRule {
+	id: number;
+	target: "request" | "response" | "header" | "body";
+	regex: string;
+	replacement: string;
+	order_index: number;
+	enabled: 0 | 1;
+}
+
+export interface InterceptItem {
+	id: number;
+	kind: "request" | "response";
+	meta: Record<string, unknown>;
+	length: number;
+	ts: number;
+}
+
+export interface InterceptItemDetail {
+	id: number;
+	kind: "request" | "response";
+	meta: Record<string, unknown>;
+	raw_b64: string;
+}
+
 export interface FlowEvent {
-	type: "flow" | "conn_event" | "hello";
+	type: "flow" | "conn_event" | "intercept" | "hello";
 	kind?: "new" | "done";
 	id?: number;
 	host?: string;

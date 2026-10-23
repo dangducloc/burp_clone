@@ -1,4 +1,11 @@
-import type { FlowDetail, FlowRow, ScopeRule } from "./types";
+import type {
+	FlowDetail,
+	FlowRow,
+	InterceptItem,
+	InterceptItemDetail,
+	MrrRule,
+	ScopeRule,
+} from "./types";
 
 async function get<T>(url: string): Promise<T> {
 	const res = await fetch(url);
@@ -49,6 +56,32 @@ export const api = {
 		}),
 	deleteScope: (id: number) =>
 		send<{ deleted: number }>("DELETE", `/v1/scope/${id}`),
+	listRules: () => get<{ rules: MrrRule[] }>("/v1/rules"),
+	addRule: (rule: {
+		target: MrrRule["target"];
+		regex: string;
+		replacement?: string;
+	}) => send<{ id: number }>("POST", "/v1/rules", rule),
+	patchRule: (id: number, enabled: boolean) =>
+		send<{ id: number; enabled: boolean }>("PATCH", `/v1/rules/${id}`, {
+			enabled,
+		}),
+	deleteRule: (id: number) =>
+		send<{ deleted: number }>("DELETE", `/v1/rules/${id}`),
+	getIntercept: () =>
+		get<{ enabled: boolean; items: InterceptItem[] }>("/v1/intercept"),
+	setInterceptEnabled: (enabled: boolean) =>
+		send<{ enabled: boolean }>("PUT", "/v1/intercept/enabled", { enabled }),
+	getInterceptItem: (id: number) =>
+		get<{ item: InterceptItemDetail }>(`/v1/intercept/${id}`),
+	forwardIntercept: (id: number, rawB64?: string) =>
+		send<{ forwarded: number }>(
+			"POST",
+			`/v1/intercept/${id}/forward`,
+			rawB64 === undefined ? {} : { raw_b64: rawB64 },
+		),
+	dropIntercept: (id: number) =>
+		send<{ dropped: number }>("POST", `/v1/intercept/${id}/drop`),
 	openBrowser: (url?: string) =>
 		send<{ pid: number }>("POST", "/v1/browser/open", { url }),
 	eventsUrl: () =>
