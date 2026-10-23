@@ -99,9 +99,9 @@ Gates: **Gate A** after M2 — ✅ **PASS 2026-10-21** · **Gate B** after M7 (c
 | M1 Proxy + Parser + Raw Storage | 2 | ✅ done | |
 | M2 HTTPS MITM + WS passthrough | 2.5 | ✅ done | Gate A ✅ PASS |
 | M2b HAR import | 0.5 | ✅ done | |
-| M3 Browser Launcher | 1 | ⬜ | |
-| M4 API + Basic UI | 3 | ⬜ | |
-| M5 Intercept + Match & Replace | 1.5 | ⬜ | |
+| M3 Browser Launcher | 1 | ✅ done | |
+| M4 API + Basic UI | 3 | ✅ done | |
+| M5 Intercept + Match & Replace | 1.5 | ✅ done | |
 | M6 Repeater + Decoder | 1 | ⬜ | |
 | M7 Browser CDP | 2 | ⬜ | **Gate B — clone usable, no AI** |
 | M9 Intruder (conditional) | 2 | ⬜ | |
@@ -111,7 +111,7 @@ Gates: **Gate A** after M2 — ✅ **PASS 2026-10-21** · **Gate B** after M7 (c
 | M8 Read-only chatbot | 2.5 | ⬜ | |
 | M11 Write-capable chatbot + guardrails | 2.5 | ⬜ | **Gate C** |
 
-Estimates assume 10–15 hours/week. Remaining: core clone ≈ 8.5 weeks (M3–M7) + 6.5 weeks (M9/M10/M12) ≈ **15 weeks to full clone parity**; the AI phase adds ≈ 6 weeks at the end.
+Estimates assume 10–15 hours/week. Remaining: core clone ≈ 3 weeks (M6–M7) + 6.5 weeks (M9/M10/M12) ≈ **9.5 weeks to full clone parity**; the AI phase adds ≈ 6 weeks at the end.
 
 ### Phase 1. Proxy Core — ✅ COMPLETE
 
@@ -242,8 +242,10 @@ Unchanged from v4, plus current state:
 
 Full HTTP/2 (`node:http2`), WebSocket history in the UI, an MV3 extension inside the browser (Send to Repeater, hooking DOM XSS sinks), a lightweight active scanner, OAST, Cluster Bomb, a multi-step autonomous agent (beyond M11), themes and an extension manager, single-binary packaging (Node SEA).
 
-## 12. Where We Are (2026-10-21)
+## 12. Where We Are (2026-10-24)
 
-- **Done:** M0, M1, M2, M2b — Gate A **PASS**. 101 tests green; fuzzing clean; real HTTPS browsing through the MITM verified with Chrome for Testing.
-- **Demo scripts:** `m1-proxy-demo.mjs`, `m2-tls-demo.mjs`, `m2-gate-a.mjs` + `gate-a.ps1` (one-command Gate A rerun), `m2b-har-demo.mjs`.
-- **Next up:** M3 Browser Launcher (1 week) — much of it already proven manually during Gate A.
+- **Done:** M0–M2b (Gate A **PASS**), M3 Browser Launcher, M4 API + Basic UI (History/FTS/scope editor/live WS), M5 Intercept + Match & Replace. 159 tests green; lint + typecheck clean.
+- **M5 highlights:** intercept queue (hold/forward/drop/edit, 30s auto-forward), M&R on RE2 with ordering + size caps, scope-gated rules (ADR-9), REST `/v1/rules` + `/v1/intercept`, migration 002, UI Rules/Intercept tabs with byte-exact latin1 editing. Hardening from live testing: client idle-timeout suspended while held (no more 30s race), WS bus listener cleanup, UI WS auto-reconnect, scope regexes migrated to RE2 (ADR-11).
+- **ADRs written:** 1, 2, 3, 5, 8 (early) + 9, 11 (at M5). ADR-4 (Fastify+zod) still to be formalized from M4.
+- **Deferred to M6:** sender-side hard block for tool-initiated out-of-scope traffic (the sender itself lands with Repeater).
+- **Next up:** M6 Repeater + Decoder (1 week).
