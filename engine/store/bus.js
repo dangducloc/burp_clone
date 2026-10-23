@@ -50,3 +50,20 @@ export function emitFlowEvent(payload) {
 export function emitConnEvent(payload) {
 	bus.emit("conn_event", payload);
 }
+
+/**
+ * @typedef {Object} InterceptEvent
+ * @property {"hold" | "forward" | "drop" | "mode"} event
+ * @property {number} [id]
+ * @property {"request" | "response"} [kind]
+ * @property {Record<string, unknown>} [meta]
+ * @property {number} [length]
+ * @property {boolean} [enabled]
+ */
+
+/**
+ * @param {InterceptEvent} payload
+ */
+export function emitInterceptEvent(payload) {
+	bus.emit("intercept", payload);
+}

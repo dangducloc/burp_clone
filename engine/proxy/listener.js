@@ -11,6 +11,7 @@ import {
 	responseComplete,
 } from "../http/parser.js";
 import { serializeForwardedRequest } from "../http/serializer.js";
+import { applyRules, hasResponseRules } from "../pipeline/rules.js";
 import { matchScope } from "../pipeline/scope.js";
 import { BatchWriter } from "../store/batch_writer.js";
 import { decodeText, storeBody } from "../store/blobs.js";
@@ -19,6 +20,7 @@ import {
 	addConnEvent,
 	createFlow,
 	finishFlow,
+	listRules,
 	listScopeRules,
 	recordFlowText,
 	recordResponseHead,
@@ -41,6 +43,8 @@ import { isWebSocketUpgrade } from "./ws_passthrough.js";
  * @property {number} [maxHeadBytes] - default 64 KiB
  * @property {number} [maxBodyBytes] - default 16 MiB; keep in sync with the blob store cap
  * @property {number} [timeoutMs] - idle socket timeout, default 30000
+ * @property {import("../pipeline/intercept.js").InterceptQueue} [intercept] - shared
+ *   queue; when enabled, requests/responses are held for user action (M5)
  */
 
 /**
@@ -72,6 +76,7 @@ export async function startProxyListener(opts) {
 	const blobStore = opts.blobStore ?? null;
 	const ca = opts.ca ?? null;
 	const noMitmHosts = opts.noMitmHosts ?? [];
+	const intercept = opts.intercept ?? null;
 	const leafCache = ca !== null ? new LeafCertCache(ca) : null;
 	/** @type {Set<net.Socket>} */
 	const sockets = new Set();
@@ -226,6 +231,7 @@ export async function startProxyListener(opts) {
 				tlsInfo: meta.tlsInfo ?? null,
 				connectTarget: meta.connectTarget ?? null,
 				isSelfTarget,
+				intercept,
 				onSettled: (keepAlive) => {
 					exchange = null;
 					if (keepAlive && !closed) pump();
@@ -435,7 +441,7 @@ class Exchange {
 	 * @param {net.Socket} client
 	 * @param {import("../http/model.js").HttpHead} req
 	 * @param {Buffer} rawRequest - exact client bytes for this message
-	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null) => void }} ctx
+	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null) => void }} ctx
 	 */
 	constructor(client, req, rawRequest, ctx) {
 		this.client = client;
@@ -447,6 +453,8 @@ class Exchange {
 		this.tlsInfo = ctx.tlsInfo;
 		this.connectTarget = ctx.connectTarget;
 		this.isSelfTarget = ctx.isSelfTarget ?? null;
+		this.intercept = ctx.intercept ?? null;
+		this.bufferResponse = false;
 		this.registerUpstream = ctx.registerUpstream ?? null;
 		this.connEvent = ctx.connEvent ?? null;
 		this.onSettled = ctx.onSettled;
@@ -520,6 +528,10 @@ class Exchange {
 			target.host,
 			target.path,
 		);
+		// M5 pipeline: capture -> scope -> match&replace -> intercept -> forward
+		const rules = listRules(this.db);
+		const interceptOn = (this.intercept?.enabled ?? false) && !this.tunnelMode;
+		this.bufferResponse = interceptOn || hasResponseRules(rules);
 		this.writer.enqueue(() => {
 			holder.id = createFlow(this.db, {
 				source: "proxy",
@@ -545,6 +557,45 @@ class Exchange {
 			});
 		});
 
+		// outgoing bytes: M&R first, then the intercept gate
+		const outBytes = applyRules(
+			rules,
+			"request",
+			serializeForwardedRequest(this.req),
+		);
+		if (interceptOn && this.intercept !== null) {
+			const item = this.intercept.hold(
+				"request",
+				{
+					host: target.host,
+					port: target.port,
+					method: this.req.method ?? "GET",
+					target: target.path,
+					scheme: this.scheme,
+				},
+				outBytes,
+			);
+			item.settled.then((outcome) => {
+				if (this.client.destroyed) return;
+				if (outcome.action === "drop") {
+					this.fail("dropped-in-intercept");
+					return;
+				}
+				this.connectAndSend(target, outcome.raw);
+			});
+		} else {
+			this.connectAndSend(target, outBytes);
+		}
+	}
+
+	/**
+	 * Opens the upstream connection and sends the (possibly edited) request
+	 * bytes. Extracted so the intercept gate can delay the connection until
+	 * the user releases the message.
+	 * @param {{ host: string, port: number, path: string }} target
+	 * @param {Buffer} outBytes
+	 */
+	connectAndSend(target, outBytes) {
 		// For https flows the proxy itself is the TLS client to the origin
 		// (SNI = real host when it is a name; IP destinations omit SNI per
 		// RFC 6066). Origin certificate verification is optional in M2 and
@@ -564,7 +615,7 @@ class Exchange {
 		upstream.setNoDelay(true);
 		upstream.setTimeout(30000);
 		upstream.on("connect", () => {
-			upstream.write(serializeForwardedRequest(this.req));
+			upstream.write(outBytes);
 		});
 		upstream.on("data", (chunk) => {
 			if (this.tunnelStarted) {
@@ -576,7 +627,8 @@ class Exchange {
 			}
 			this.resChunks.push(/** @type {Buffer} */ (chunk));
 			this.resBytes += chunk.length;
-			if (!this.client.destroyed) this.client.write(chunk);
+			if (!this.bufferResponse && !this.client.destroyed)
+				this.client.write(chunk);
 			this.tryFinish(false);
 		});
 		upstream.on("end", () => {
@@ -716,13 +768,47 @@ class Exchange {
 			!this.client.destroyed &&
 			!closeRequested &&
 			!(http10 && !keepAliveRequested);
-		if (keepAlive) {
-			this.upstream?.destroy();
-			this.onSettled(true);
+		const settle = () => {
+			if (keepAlive) {
+				this.upstream?.destroy();
+				this.onSettled(true);
+			} else {
+				this.client.end();
+				this.upstream?.destroy();
+				this.onSettled(false);
+			}
+		};
+		if (!this.bufferResponse) {
+			settle();
+			return;
+		}
+		// M5: response M&R -> intercept gate -> buffered delivery
+		const outRes = applyRules(listRules(this.db), "response", buf);
+		/** @param {Buffer} out */
+		const deliver = (out) => {
+			if (!this.client.destroyed) this.client.write(out);
+			settle();
+		};
+		if (this.intercept?.enabled) {
+			const item = this.intercept.hold(
+				"response",
+				{
+					host: this.targetHost,
+					port: this.targetPort,
+					status: Number.isFinite(status) ? status : null,
+				},
+				outRes,
+			);
+			item.settled.then((outcome) => {
+				if (outcome.action === "drop") {
+					this.client.destroy();
+					this.onSettled(false);
+					return;
+				}
+				deliver(outcome.raw);
+			});
 		} else {
-			this.client.end();
-			this.upstream?.destroy();
-			this.onSettled(false);
+			deliver(outRes);
 		}
 	}
 
@@ -828,7 +914,10 @@ class Exchange {
 			return;
 		}
 		this.finished = true;
-		const state = reason === "client-disconnect" ? "aborted" : "error";
+		const state =
+			reason === "client-disconnect" || reason === "dropped-in-intercept"
+				? "aborted"
+				: "error";
 		this.writer.enqueue(() => {
 			finishFlow(this.db, this.holder.id, {
 				state,

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+﻿import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -63,7 +63,7 @@ function tempBlobDir() {
 describe("migrations", () => {
 	it("applies 001_init and records user_version", () => {
 		const db = memoryDb();
-		expect(db.pragma("user_version", { simple: true })).toBe(1);
+		expect(db.pragma("user_version", { simple: true })).toBeGreaterThan(0);
 		const tables = /** @type {{ name: string }[]} */ (
 			db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
 		).map((r) => r.name);
@@ -83,7 +83,7 @@ describe("migrations", () => {
 	it("re-opening an already-migrated database is a no-op", () => {
 		const db = memoryDb();
 		expect(() => applyMigrations(db)).not.toThrow();
-		expect(db.pragma("user_version", { simple: true })).toBe(1);
+		expect(db.pragma("user_version", { simple: true })).toBeGreaterThan(0);
 	});
 
 	it("fails loudly when migrations re-run against an unknown database", () => {

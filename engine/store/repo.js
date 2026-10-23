@@ -492,6 +492,86 @@ export function setScopeRuleEnabled(db, id, enabled) {
 }
 
 /**
+ * @typedef {Object} RuleRow
+ * @property {number} id
+ * @property {"request" | "response" | "header" | "body"} target
+ * @property {string} regex
+ * @property {string} replacement
+ * @property {number} order_index
+ * @property {0 | 1} enabled
+ */
+
+/**
+ * Lists Match & Replace rules in application order.
+ * @param {import("better-sqlite3").Database} db
+ * @returns {RuleRow[]}
+ */
+export function listRules(db) {
+	return /** @type {RuleRow[]} */ (
+		db.prepare("SELECT * FROM rule ORDER BY order_index, id").all()
+	);
+}
+
+/**
+ * @typedef {Object} RuleInput
+ * @property {"request" | "response" | "header" | "body"} target
+ * @property {string} regex
+ * @property {string} [replacement]
+ * @property {number} [orderIndex] - defaults to max+1
+ * @property {boolean} [enabled]
+ */
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {RuleInput} rule
+ * @returns {number} the new rule id
+ */
+export function addRule(db, rule) {
+	const orderIndex =
+		rule.orderIndex ??
+		Number(
+			/** @type {{ m: number }} */ (
+				db.prepare("SELECT COALESCE(MAX(order_index), 0) AS m FROM rule").get()
+			).m,
+		) + 1;
+	const info = db
+		.prepare(
+			"INSERT INTO rule (target, regex, replacement, order_index, enabled) VALUES (@target, @regex, @replacement, @orderIndex, @enabled)",
+		)
+		.run({
+			target: rule.target,
+			regex: rule.regex,
+			replacement: rule.replacement ?? "",
+			orderIndex,
+			enabled: rule.enabled === false ? 0 : 1,
+		});
+	return Number(info.lastInsertRowid);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {boolean} enabled
+ * @returns {boolean} true when a rule was updated
+ */
+export function setRuleEnabled(db, id, enabled) {
+	const info = db
+		.prepare("UPDATE rule SET enabled = ? WHERE id = ?")
+		.run(enabled ? 1 : 0, id);
+	return Number(info.changes) === 1;
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {boolean} true when a rule was deleted
+ */
+export function deleteRule(db, id) {
+	const info = db.prepare("DELETE FROM rule WHERE id = ?").run(id);
+	return Number(info.changes) === 1;
+}
+
+/**
  * Deletes flows and their indexed text. Must run inside the caller's
  * transaction (the BatchWriter provides one) so the FTS index is always
  * consistent. Blob files are content-addressed orphans after deletion;

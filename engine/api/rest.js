@@ -2,20 +2,25 @@ import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { z } from "zod";
 import { importHar } from "../import/har.js";
+import { isValidRuleRegex } from "../pipeline/rules.js";
 import { isValidRegex } from "../pipeline/scope.js";
 import { bus } from "../store/bus.js";
 import {
+	addRule,
 	addScopeRule,
 	countFlows,
 	deleteFlows,
+	deleteRule,
 	deleteScopeRule,
 	getFlow,
 	getFlowBody,
 	listAuditEntries,
 	listConnEvents,
 	listFlows,
+	listRules,
 	listScopeRules,
 	searchFlows,
+	setRuleEnabled,
 	setScopeRuleEnabled,
 	updateFlowAnnotations,
 } from "../store/repo.js";
@@ -76,6 +81,25 @@ const BROWSER_OPEN = z.object({
 	url: z.url().max(2048).optional(),
 });
 
+const RULE_INPUT = z.object({
+	target: z.enum(["request", "response", "header", "body"]),
+	regex: z.string().min(1).max(512).refine(isValidRuleRegex, {
+		message: "regex is not a valid RE2 pattern",
+	}),
+	replacement: z.string().max(2048).optional(),
+});
+
+const RULE_PATCH = z.object({ enabled: z.boolean() }).strict();
+
+const INTERCEPT_TOGGLE = z.object({ enabled: z.boolean() }).strict();
+
+const INTERCEPT_FORWARD = z.object({
+	raw_b64: z
+		.string()
+		.max(4 * 1024 * 1024)
+		.optional(),
+});
+
 const BODY_QUERY = z.object({
 	side: z.enum(["req", "res"]).default("res"),
 });
@@ -108,6 +132,8 @@ function serializeFlow(row, opts = {}) {
  * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string }> }} [browser]
  *   provided by embedders (bc serve) so the UI's Open Browser button works;
  *   without it the endpoint answers 501
+ * @property {import("../pipeline/intercept.js").InterceptQueue} [intercept]
+ *   shared with the proxy; present = intercept endpoints exist (bc serve)
  */
 
 /**
@@ -310,6 +336,102 @@ export function createApiApp(opts) {
 			return reply.code(200).send(result);
 		});
 
+		app.get("/v1/rules", async () => ({ rules: listRules(opts.db) }));
+
+		app.post("/v1/rules", async (request, reply) => {
+			const parsed = RULE_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-rule", message: parsed.error.message });
+			}
+			const id = addRule(opts.db, {
+				target: parsed.data.target,
+				regex: parsed.data.regex,
+				replacement: parsed.data.replacement,
+			});
+			return reply.code(201).send({ id });
+		});
+
+		app.patch("/v1/rules/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			const parsed = RULE_PATCH.safeParse(request.body);
+			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			const ok = setRuleEnabled(opts.db, id, parsed.data.enabled);
+			if (!ok) return reply.code(404).send({ error: "not-found" });
+			return { id, enabled: parsed.data.enabled };
+		});
+
+		app.delete("/v1/rules/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const ok = deleteRule(opts.db, id);
+			if (!ok) return reply.code(404).send({ error: "not-found" });
+			return { deleted: 1 };
+		});
+
+		if (opts.intercept !== null && opts.intercept !== undefined) {
+			const queue = opts.intercept;
+			app.get("/v1/intercept", async () => ({
+				enabled: queue.enabled,
+				items: queue.list(),
+			}));
+
+			app.put("/v1/intercept/enabled", async (request, reply) => {
+				const parsed = INTERCEPT_TOGGLE.safeParse(request.body);
+				if (!parsed.success) {
+					return reply.code(400).send({ error: "invalid-request" });
+				}
+				queue.setEnabled(parsed.data.enabled);
+				return { enabled: queue.enabled };
+			});
+
+			app.get("/v1/intercept/:id", async (request, reply) => {
+				const id = Number(/** @type {any} */ (request.params).id);
+				const item = queue.get(id);
+				if (item === undefined) {
+					return reply.code(404).send({ error: "not-found" });
+				}
+				return {
+					item: {
+						id: item.id,
+						kind: item.kind,
+						meta: item.meta,
+						raw_b64: item.raw.toString("base64"),
+					},
+				};
+			});
+
+			app.post("/v1/intercept/:id/forward", async (request, reply) => {
+				const id = Number(/** @type {any} */ (request.params).id);
+				const parsed = INTERCEPT_FORWARD.safeParse(request.body ?? {});
+				if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+					return reply.code(400).send({ error: "invalid-request" });
+				}
+				const newRaw =
+					parsed.data.raw_b64 !== undefined
+						? Buffer.from(parsed.data.raw_b64, "base64")
+						: null;
+				const ok = queue.forward(id, newRaw);
+				if (!ok) return reply.code(404).send({ error: "not-found" });
+				return { forwarded: 1 };
+			});
+
+			app.post("/v1/intercept/:id/drop", async (request, reply) => {
+				const id = Number(/** @type {any} */ (request.params).id);
+				if (!Number.isInteger(id) || id <= 0) {
+					return reply.code(400).send({ error: "invalid-id" });
+				}
+				const ok = queue.drop(id);
+				if (!ok) return reply.code(404).send({ error: "not-found" });
+				return { dropped: 1 };
+			});
+		}
+
 		app.get("/v1/events", { websocket: true }, (socket) => {
 			/** @param {unknown} payload */
 			const forward = (payload) => {
@@ -319,6 +441,9 @@ export function createApiApp(opts) {
 			bus.on("flow", (payload) => forward({ type: "flow", ...payload }));
 			bus.on("conn_event", (payload) =>
 				forward({ type: "conn_event", ...payload }),
+			);
+			bus.on("intercept", (payload) =>
+				forward({ type: "intercept", ...payload }),
 			);
 		});
 	});

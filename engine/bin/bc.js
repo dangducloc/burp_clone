@@ -5,6 +5,7 @@ import {
 	ensureChromeExecutable,
 	launchBrowser,
 } from "../browser/launcher.js";
+import { InterceptQueue } from "../pipeline/intercept.js";
 import { startProxyListener } from "../proxy/listener.js";
 import { loadOrCreateCa } from "../proxy/tls/ca.js";
 import { BlobStore } from "../store/blobs.js";
@@ -108,17 +109,20 @@ async function serve() {
 	const ca = await loadOrCreateCa("data/ca");
 	const db = openDb(dbPath);
 	const blobStore = new BlobStore("data/blobs");
+	const intercept = new InterceptQueue();
 	const proxy = await startProxyListener({
 		port: proxyPort,
 		db,
 		ca,
 		blobStore,
+		intercept,
 	});
 
 	const spkiPin = computeSpkiPin(ca.certPem);
 	const api = createApiApp({
 		db,
 		blobStore,
+		intercept,
 		browser: {
 			open: async (openUrl) => {
 				const { executablePath } = await ensureChromeExecutable({

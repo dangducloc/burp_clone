@@ -176,7 +176,7 @@ describe("REST /v1/flows", () => {
 
 describe("REST /v1/scope", () => {
 	it("creates, toggles, lists and deletes scope rules", async () => {
-		const { a, db } = app();
+		const { a } = app();
 		const created = await a.inject({
 			method: "POST",
 			url: "/v1/scope",
