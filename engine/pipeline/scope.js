@@ -2,13 +2,16 @@
  * Scope matching (ADR-9, two-tier): manually browsed traffic is always
  * forwarded, but flows are flagged in_scope at capture time by matching the
  * target against the user's rules. A target is in scope when it matches at
- * least one enabled include rule and no enabled exclude rule.
+ * at least one enabled include rule and no enabled exclude rule.
  *
- * Regexes come from user configuration and run on parsed hostnames (never on
- * raw wire bytes), so the standard RegExp engine is acceptable here; M5
- * upgrades all untrusted-data regex to RE2 (ADR-11). Invalid patterns are
- * skipped defensively instead of breaking capture.
+ * Since M5 every regex that runs on target-controlled data (hostnames,
+ * raw messages) compiles on RE2 — linear time, no catastrophic backtracking
+ * (ADR-11). Invalid patterns are skipped defensively instead of breaking
+ * capture. Byte-exactness is preserved by matching against parsed hostnames
+ * and paths, never raw wire bytes.
  */
+
+import { RE2 } from "re2";
 
 /**
  * @typedef {Object} ScopeRuleLike
@@ -20,11 +23,11 @@
 
 /**
  * @param {string} pattern
- * @returns {RegExp | null} null when the pattern does not compile
+ * @returns {InstanceType<typeof RE2> | null} null when the pattern does not compile
  */
 function safeRegex(pattern) {
 	try {
-		return new RegExp(pattern, "i");
+		return new RE2(pattern, "i");
 	} catch {
 		return null;
 	}

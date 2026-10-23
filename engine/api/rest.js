@@ -438,13 +438,22 @@ export function createApiApp(opts) {
 				if (socket.readyState === 1) socket.send(JSON.stringify(payload));
 			};
 			socket.send(JSON.stringify({ type: "hello" }));
-			bus.on("flow", (payload) => forward({ type: "flow", ...payload }));
-			bus.on("conn_event", (payload) =>
-				forward({ type: "conn_event", ...payload }),
-			);
-			bus.on("intercept", (payload) =>
-				forward({ type: "intercept", ...payload }),
-			);
+			/** @param {Record<string, unknown>} payload */
+			const onFlow = (payload) => forward({ type: "flow", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onConn = (payload) => forward({ type: "conn_event", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onIntercept = (payload) =>
+				forward({ type: "intercept", ...payload });
+			bus.on("flow", onFlow);
+			bus.on("conn_event", onConn);
+			bus.on("intercept", onIntercept);
+			// detach when the socket goes away — otherwise dead sockets pile up
+			socket.on("close", () => {
+				bus.off("flow", onFlow);
+				bus.off("conn_event", onConn);
+				bus.off("intercept", onIntercept);
+			});
 		});
 	});
 

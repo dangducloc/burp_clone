@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApiApp } from "../engine/api/rest.js";
 import { InterceptQueue } from "../engine/pipeline/intercept.js";
 import { startProxyListener } from "../engine/proxy/listener.js";
-import { addRule, openDb } from "../engine/store/repo.js";
+import { addRule, addScopeRule, openDb } from "../engine/store/repo.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -222,16 +222,56 @@ describe("intercept via the proxy", () => {
 		expect(res.toString("latin1")).toContain("200 OK");
 		expect(queue.size).toBe(0);
 	});
+
+	it("a held connection survives the proxy idle timeout", async () => {
+		const originPort = await echoOrigin(() => {});
+		// idle timeout 300ms, auto-forward 30s: without the suspend fix the
+		// client socket is killed at 300ms while the request is still held
+		const db = openDb(":memory:");
+		const queue = new InterceptQueue();
+		const proxy = await startProxyListener({
+			port: 0,
+			db,
+			intercept: queue,
+			timeoutMs: 300,
+		});
+		cleanups.push(proxy.close);
+		queue.setEnabled(true);
+
+		const responsePromise = viaProxy(proxy.port, originPort, "/slow-review");
+		const draining = drainResponses(queue);
+		await new Promise((r) => setTimeout(r, 150));
+		expect(queue.size).toBe(1);
+
+		// past the idle deadline — the connection must still be alive
+		await new Promise((r) => setTimeout(r, 600));
+		expect(queue.size).toBe(1); // still held, not auto-forwarded
+
+		queue.forward(/** @type {number} */ (queue.list()[0]?.id));
+		const res = await responsePromise;
+		expect(res.toString("latin1")).toContain("200 OK");
+		void draining;
+	}, 10000);
 });
 
 describe("match & replace via the proxy", () => {
-	it("request rules rewrite what the origin sees", async () => {
+	// M&R auto-rules are scope-gated (ADR-9): these tests put the origin
+	// in scope first, otherwise the rules are skipped for out-of-scope flows.
+	/**
+	 * @param {import("better-sqlite3").Database} db
+	 */
+	function scopeAll(db) {
+		addScopeRule(db, { kind: "include", hostRegex: ".*" });
+	}
+
+	it("request rules rewrite what the origin sees (in-scope)", async () => {
 		/** @type {string | undefined} */
 		let seen;
 		const originPort = await echoOrigin((s) => {
 			seen = s;
 		});
 		const db = openDb(":memory:");
+		scopeAll(db);
 		addRule(db, {
 			target: "request",
 			regex: "GET /x",
@@ -244,9 +284,10 @@ describe("match & replace via the proxy", () => {
 		expect(seen).toContain("GET /rewritten HTTP/1.1");
 	});
 
-	it("response rules rewrite what the browser receives", async () => {
+	it("response rules rewrite what the browser receives (in-scope)", async () => {
 		const originPort = await echoOrigin(() => {});
 		const db = openDb(":memory:");
+		scopeAll(db);
 		addRule(db, {
 			target: "response",
 			regex: "X-Origin: yes",
@@ -257,6 +298,31 @@ describe("match & replace via the proxy", () => {
 
 		const res = (await viaProxy(proxy.port, originPort)).toString("latin1");
 		expect(res).toContain("X-Origin: mangled");
+	});
+
+	it("out-of-scope traffic passes through untouched (ADR-9)", async () => {
+		/** @type {string | undefined} */
+		let seen;
+		const originPort = await echoOrigin((s) => {
+			seen = s;
+		});
+		const db = openDb(":memory:"); // no scope rule -> everything out of scope
+		addRule(db, {
+			target: "request",
+			regex: "GET /x",
+			replacement: "GET /rewritten",
+		});
+		addRule(db, {
+			target: "response",
+			regex: "X-Origin: yes",
+			replacement: "X-Origin: mangled",
+		});
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+
+		const res = (await viaProxy(proxy.port, originPort)).toString("latin1");
+		expect(seen).toContain("GET /x HTTP/1.1"); // not rewritten
+		expect(res).toContain("X-Origin: yes"); // not rewritten
 	});
 });
 

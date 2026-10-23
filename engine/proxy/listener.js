@@ -232,6 +232,7 @@ export async function startProxyListener(opts) {
 				connectTarget: meta.connectTarget ?? null,
 				isSelfTarget,
 				intercept,
+				idleTimeoutMs: timeoutMs,
 				onSettled: (keepAlive) => {
 					exchange = null;
 					if (keepAlive && !closed) pump();
@@ -441,7 +442,7 @@ class Exchange {
 	 * @param {net.Socket} client
 	 * @param {import("../http/model.js").HttpHead} req
 	 * @param {Buffer} rawRequest - exact client bytes for this message
-	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null) => void }} ctx
+	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, idleTimeoutMs: number, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null) => void }} ctx
 	 */
 	constructor(client, req, rawRequest, ctx) {
 		this.client = client;
@@ -455,6 +456,8 @@ class Exchange {
 		this.isSelfTarget = ctx.isSelfTarget ?? null;
 		this.intercept = ctx.intercept ?? null;
 		this.bufferResponse = false;
+		this.inScope = false;
+		this.idleTimeoutMs = ctx.idleTimeoutMs;
 		this.registerUpstream = ctx.registerUpstream ?? null;
 		this.connEvent = ctx.connEvent ?? null;
 		this.onSettled = ctx.onSettled;
@@ -528,8 +531,11 @@ class Exchange {
 			target.host,
 			target.path,
 		);
-		// M5 pipeline: capture -> scope -> match&replace -> intercept -> forward
-		const rules = listRules(this.db);
+		this.inScope = inScope;
+		// M5 pipeline: capture -> scope -> match&replace -> intercept -> forward.
+		// M&R auto-rules only ever touch in-scope traffic (ADR-9): rewriting an
+		// out-of-scope request would modify a non-consenting system.
+		const rules = inScope ? listRules(this.db) : [];
 		const interceptOn = (this.intercept?.enabled ?? false) && !this.tunnelMode;
 		this.bufferResponse = interceptOn || hasResponseRules(rules);
 		this.writer.enqueue(() => {
@@ -564,6 +570,9 @@ class Exchange {
 			serializeForwardedRequest(this.req),
 		);
 		if (interceptOn && this.intercept !== null) {
+			// the hold may outlive the client idle timeout (auto-forward is
+			// 30s too) — suspend it so the connection isn't killed mid-review
+			this.client.setTimeout(0);
 			const item = this.intercept.hold(
 				"request",
 				{
@@ -782,14 +791,22 @@ class Exchange {
 			settle();
 			return;
 		}
-		// M5: response M&R -> intercept gate -> buffered delivery
-		const outRes = applyRules(listRules(this.db), "response", buf);
+		// M5: response M&R -> intercept gate -> buffered delivery.
+		// Same scope gate as the request side (ADR-9).
+		const outRes = applyRules(
+			this.inScope ? listRules(this.db) : [],
+			"response",
+			buf,
+		);
 		/** @param {Buffer} out */
 		const deliver = (out) => {
 			if (!this.client.destroyed) this.client.write(out);
+			// re-arm the idle timeout suspended for the review window
+			this.client.setTimeout(this.idleTimeoutMs);
 			settle();
 		};
 		if (this.intercept?.enabled) {
+			this.client.setTimeout(0);
 			const item = this.intercept.hold(
 				"response",
 				{
