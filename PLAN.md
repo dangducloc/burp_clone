@@ -102,7 +102,7 @@ Gates: **Gate A** after M2 — ✅ **PASS 2026-10-21** · **Gate B** after M7 (c
 | M3 Browser Launcher | 1 | ✅ done | |
 | M4 API + Basic UI | 3 | ✅ done | |
 | M5 Intercept + Match & Replace | 1.5 | ✅ done | |
-| M6 Repeater + Decoder | 1 | ⬜ | |
+| M6 Repeater + Decoder | 1 | ✅ done | |
 | M7 Browser CDP | 2 | ⬜ | **Gate B — clone usable, no AI** |
 | M9 Intruder (conditional) | 2 | ⬜ | |
 | M10 Macros + full Sitemap + Comparer | 2 | ⬜ | |
@@ -244,8 +244,8 @@ Full HTTP/2 (`node:http2`), WebSocket history in the UI, an MV3 extension inside
 
 ## 12. Where We Are (2026-10-24)
 
-- **Done:** M0–M2b (Gate A **PASS**), M3 Browser Launcher, M4 API + Basic UI (History/FTS/scope editor/live WS), M5 Intercept + Match & Replace. 159 tests green; lint + typecheck clean.
+- **Done:** M0–M2b (Gate A **PASS**), M3 Browser Launcher, M4 API + Basic UI (History/FTS/scope editor/live WS), M5 Intercept + Match & Replace, M6 Repeater + Decoder. 177 tests green; lint + typecheck clean.
 - **M5 highlights:** intercept queue (hold/forward/drop/edit, 30s auto-forward), M&R on RE2 with ordering + size caps, scope-gated rules (ADR-9), REST `/v1/rules` + `/v1/intercept`, migration 002, UI Rules/Intercept tabs with byte-exact latin1 editing. Hardening from live testing: client idle-timeout suspended while held (no more 30s race), WS bus listener cleanup, UI WS auto-reconnect, scope regexes migrated to RE2 (ADR-11).
+- **M6 highlights:** shared sender with the ADR-9 tier-2 hard block (out-of-scope sends refused + audited, redirects re-checked per hop), flows recorded with `source = repeater`, per-hop `parent_flow_id`, follow-redirects, Decoder (base64/hex/url/html/gzip/JWT) via `POST /v1/decode` — JWT decode hand-rolled, no `jose` needed since M6 only decodes. UI: Repeater tabs (per-tab history, follow-redirects, CRLF head normalization on send — the DOM textarea strips `\r`), Decoder tab, Send to Repeater from History.
 - **ADRs written:** 1, 2, 3, 5, 8 (early) + 9, 11 (at M5). ADR-4 (Fastify+zod) still to be formalized from M4.
-- **Deferred to M6:** sender-side hard block for tool-initiated out-of-scope traffic (the sender itself lands with Repeater).
-- **Next up:** M6 Repeater + Decoder (1 week).
+- **Next up:** M7 Browser CDP (2 weeks) — spike first (raw CDP vs `connectOverCDP()`, ADR-10), then **Gate B** (clone usable end-to-end without AI).
