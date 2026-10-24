@@ -4,6 +4,7 @@ import { DecoderTab } from "./DecoderTab";
 import { InterceptTab } from "./InterceptTab";
 import { RepeaterTab } from "./RepeaterTab";
 import { RulesTab } from "./RulesTab";
+import { escapeControl } from "./text";
 import type { FlowDetail, FlowRow, ScopeRule } from "./types";
 
 const ROW_H = 26;
@@ -50,6 +51,7 @@ export function App() {
 	const [selected, setSelected] = useState<FlowDetail | null>(null);
 	const [side, setSide] = useState<"req" | "res">("res");
 	const [bodyView, setBodyView] = useState<"pretty" | "raw">("pretty");
+	const [showEsc, setShowEsc] = useState(false);
 	const [bodyText, setBodyText] = useState<string | null>(null);
 	const [tab, setTab] = useState<
 		"history" | "scope" | "rules" | "intercept" | "repeater" | "decoder"
@@ -488,6 +490,13 @@ export function App() {
 									>
 										{bodyView === "pretty" ? "pretty" : "raw"}
 									</button>
+									<button
+										type="button"
+										onClick={() => setShowEsc(!showEsc)}
+										title="show \\r, \\n and other control characters"
+									>
+										{showEsc ? "\\r\\n on" : "\\r\\n"}
+									</button>
 								</div>
 								<pre
 									style={{
@@ -499,11 +508,10 @@ export function App() {
 										wordBreak: "break-all",
 									}}
 								>
-									{side === "req"
-										? reqHead
-										: resHead || "(no response head yet)"}
-									{"\n\n"}
-									{renderBody()}
+									{(() => {
+										const display = `${side === "req" ? reqHead : resHead || "(no response head yet)"}\n\n${renderBody()}`;
+										return showEsc ? escapeControl(display) : display;
+									})()}
 								</pre>
 							</>
 						)}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { escapeControl } from "./text";
 import type { RepeaterSendResult } from "./types";
 
 interface Props {
@@ -59,6 +60,7 @@ function crlfHead(text: string): string {
 export function RepeaterTab({ importPayload, run }: Props) {
 	const [tabs, setTabs] = useState<RTab[]>([newTab()]);
 	const [activeId, setActiveId] = useState(tabs[0].id);
+	const [showEsc, setShowEsc] = useState(false);
 	const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
 	const lastSeq = useRef(0);
 
@@ -251,6 +253,13 @@ export function RepeaterTab({ importPayload, run }: Props) {
 						{active.res !== null && (
 							<span className="muted">flow #{active.res.flowId}</span>
 						)}
+						<button
+							type="button"
+							onClick={() => setShowEsc(!showEsc)}
+							title="show \\r, \\n and other control characters"
+						>
+							{showEsc ? "\\r\\n on" : "\\r\\n"}
+						</button>
 						{active.history.length > 0 && (
 							<select
 								onChange={(e) => {
@@ -301,7 +310,9 @@ export function RepeaterTab({ importPayload, run }: Props) {
 					>
 						{active.res === null
 							? "send a request to see the response here"
-							: active.res.text}
+							: showEsc
+								? escapeControl(active.res.text)
+								: active.res.text}
 					</pre>
 				</div>
 			</div>
