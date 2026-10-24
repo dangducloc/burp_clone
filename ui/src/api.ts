@@ -15,6 +15,26 @@ async function get<T>(url: string): Promise<T> {
 	return (await res.json()) as T;
 }
 
+/** Extracts a readable reason from an error response body, when present. */
+async function explain(res: Response): Promise<string> {
+	try {
+		const data = (await res.json()) as {
+			error?: string;
+			message?: string;
+			host?: string;
+			port?: number;
+		};
+		let out = data.error ?? "";
+		if (data.host !== undefined)
+			out += ` ${data.host}${data.port !== undefined ? `:${data.port}` : ""}`;
+		if (data.message !== undefined && data.message !== "")
+			out += out === "" ? data.message : ` — ${data.message}`;
+		return out;
+	} catch {
+		return "";
+	}
+}
+
 async function send<T>(
 	method: string,
 	url: string,
@@ -26,7 +46,12 @@ async function send<T>(
 			body === undefined ? undefined : { "content-type": "application/json" },
 		body: body === undefined ? undefined : JSON.stringify(body),
 	});
-	if (!res.ok) throw new Error(`${method} ${url} -> ${res.status}`);
+	if (!res.ok) {
+		const reason = await explain(res);
+		throw new Error(
+			`${method} ${url} -> ${res.status}${reason === "" ? "" : ` ${reason}`}`,
+		);
+	}
 	return (await res.json()) as T;
 }
 
