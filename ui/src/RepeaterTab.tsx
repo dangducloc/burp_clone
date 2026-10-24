@@ -1,0 +1,315 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import type { RepeaterSendResult } from "./types";
+
+interface Props {
+	/** Set by "Send to Repeater" in History; applies to the active tab. */
+	importPayload: { text: string; seq: number } | null;
+	/** Surfaces async failures to the app-wide error banner. */
+	run: (p: Promise<unknown>) => void;
+}
+
+interface SendRecord {
+	flowId: number;
+	status: number | null;
+	target: string;
+	ts: number;
+}
+
+interface RTab {
+	id: number;
+	name: string;
+	reqText: string;
+	follow: boolean;
+	res: { status: number | null; text: string; flowId: number } | null;
+	history: SendRecord[];
+	sending: boolean;
+}
+
+let nextTabId = 1;
+
+function newTab(): RTab {
+	return {
+		id: nextTabId,
+		name: `Tab ${nextTabId++}`,
+		reqText: "GET / HTTP/1.1\r\nHost: ",
+		follow: false,
+		res: null,
+		history: [],
+		sending: false,
+	};
+}
+
+/**
+ * The DOM textarea API strips \r (HTML spec), so anything typed or pasted
+ * ends up LF-only — most servers reject that. Normalize the head back to
+ * CRLF on send; the body is left untouched (binary-safe).
+ * @param {string} text
+ * @returns {string}
+ */
+function crlfHead(text: string): string {
+	const m = /\r?\n\r?\n/.exec(text);
+	const headEnd = m === null ? text.length : (m.index ?? 0) + m[0].length;
+	return text.slice(0, headEnd).replace(/\r?\n/g, "\r\n") + text.slice(headEnd);
+}
+
+/** Repeater (M6): edit raw request bytes and fire them at the (in-scope)
+ * target through the shared sender. Out-of-scope sends are refused by the
+ * engine (ADR-9). Each send lands in History as source = repeater. */
+export function RepeaterTab({ importPayload, run }: Props) {
+	const [tabs, setTabs] = useState<RTab[]>([newTab()]);
+	const [activeId, setActiveId] = useState(tabs[0].id);
+	const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
+	const lastSeq = useRef(0);
+
+	/** apply an incoming "Send to Repeater" once per seq bump */
+	useEffect(() => {
+		if (importPayload === null || importPayload.seq === lastSeq.current) return;
+		lastSeq.current = importPayload.seq;
+		setTabs((prev) =>
+			prev.map((t) =>
+				t.id === activeId
+					? { ...t, reqText: importPayload.text, res: null }
+					: t,
+			),
+		);
+	}, [importPayload, activeId]);
+
+	const patch = useCallback((id: number, changes: Partial<RTab>) => {
+		setTabs((prev) =>
+			prev.map((t) => (t.id === id ? { ...t, ...changes } : t)),
+		);
+	}, []);
+
+	const send = useCallback(
+		(tab: RTab) => {
+			patch(tab.id, { sending: true });
+			run(
+				(async () => {
+					let result: RepeaterSendResult;
+					try {
+						result = await api.repeaterSend(
+							btoa(crlfHead(tab.reqText)),
+							tab.follow,
+						);
+					} finally {
+						patch(tab.id, { sending: false });
+					}
+					const record: SendRecord = {
+						flowId: result.flow_id,
+						status: result.status,
+						target: firstLine(tab.reqText),
+						ts: Date.now(),
+					};
+					patch(tab.id, {
+						sending: false,
+						res: {
+							status: result.status,
+							text: atob(result.res_b64),
+							flowId: result.flow_id,
+						},
+						history: [record, ...tab.history].slice(0, 50),
+					});
+				})(),
+			);
+		},
+		[patch, run],
+	);
+
+	return (
+		<div
+			style={{
+				display: "flex",
+				flexDirection: "column",
+				flex: 1,
+				minHeight: 0,
+			}}
+		>
+			<div
+				style={{
+					display: "flex",
+					gap: 6,
+					padding: 6,
+					borderBottom: "1px solid #2c313a",
+					alignItems: "center",
+					flexWrap: "wrap",
+				}}
+			>
+				{tabs.map((t) => (
+					<span key={t.id} style={{ display: "inline-flex" }}>
+						<button
+							type="button"
+							onClick={() => setActiveId(t.id)}
+							style={{ fontWeight: t.id === activeId ? "bold" : undefined }}
+						>
+							{t.name}
+						</button>
+						{tabs.length > 1 && (
+							<button
+								type="button"
+								title="close tab"
+								onClick={() => {
+									setTabs((prev) => {
+										const rest = prev.filter((x) => x.id !== t.id);
+										if (t.id === activeId) setActiveId(rest[0].id);
+										return rest;
+									});
+								}}
+							>
+								×
+							</button>
+						)}
+					</span>
+				))}
+				<button
+					type="button"
+					onClick={() => {
+						const t = newTab();
+						setTabs((prev) => [...prev, t]);
+						setActiveId(t.id);
+					}}
+				>
+					+
+				</button>
+				<span className="muted" style={{ marginLeft: "auto" }}>
+					sends are scope-checked by the engine (ADR-9)
+				</span>
+			</div>
+
+			<div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+				<div
+					style={{
+						display: "flex",
+						flexDirection: "column",
+						width: "50%",
+						minHeight: 0,
+						borderRight: "1px solid #2c313a",
+					}}
+				>
+					<textarea
+						value={active.reqText}
+						spellCheck={false}
+						onChange={(e) => patch(active.id, { reqText: e.target.value })}
+						style={{
+							flex: 1,
+							minHeight: 0,
+							resize: "none",
+							padding: 8,
+							fontFamily: "monospace",
+							fontSize: 12,
+							whiteSpace: "pre",
+							overflow: "auto",
+						}}
+					/>
+					<div
+						style={{
+							display: "flex",
+							gap: 8,
+							padding: 6,
+							alignItems: "center",
+							borderTop: "1px solid #2c313a",
+						}}
+					>
+						<button
+							type="button"
+							disabled={active.sending}
+							onClick={() => send(active)}
+						>
+							{active.sending ? "Sending…" : "Send"}
+						</button>
+						<label className="muted">
+							<input
+								type="checkbox"
+								checked={active.follow}
+								onChange={(e) => patch(active.id, { follow: e.target.checked })}
+							/>
+							follow redirects
+						</label>
+					</div>
+				</div>
+
+				<div
+					style={{
+						display: "flex",
+						flexDirection: "column",
+						flex: 1,
+						minHeight: 0,
+					}}
+				>
+					<div
+						style={{
+							display: "flex",
+							gap: 8,
+							padding: 6,
+							borderBottom: "1px solid #2c313a",
+							alignItems: "center",
+						}}
+					>
+						<strong>
+							{active.res === null ? "(not sent)" : active.res.status}
+						</strong>
+						{active.res !== null && (
+							<span className="muted">flow #{active.res.flowId}</span>
+						)}
+						{active.history.length > 0 && (
+							<select
+								onChange={(e) => {
+									const flowId = Number(e.target.value);
+									const rec = active.history.find((h) => h.flowId === flowId);
+									if (rec === undefined) return;
+									run(
+										(async () => {
+											const { flow } = await api.getFlow(flowId);
+											const resHead =
+												flow.res_head_b64 === null
+													? ""
+													: atob(flow.res_head_b64);
+											const bodyText =
+												flow.res_body_len === 0
+													? null
+													: await api.getBody(flowId, "res");
+											patch(active.id, {
+												res: {
+													status: flow.status,
+													text: `${resHead}${bodyText === null ? "" : `\n\n${bodyText}`}`,
+													flowId,
+												},
+											});
+										})(),
+									);
+								}}
+								value=""
+							>
+								<option value="">history ({active.history.length})</option>
+								{active.history.map((h) => (
+									<option key={h.flowId} value={h.flowId}>
+										#{h.flowId} {h.status} {h.target}
+									</option>
+								))}
+							</select>
+						)}
+					</div>
+					<pre
+						style={{
+							margin: 0,
+							padding: 8,
+							overflow: "auto",
+							flex: 1,
+							whiteSpace: "pre-wrap",
+							wordBreak: "break-all",
+						}}
+					>
+						{active.res === null
+							? "send a request to see the response here"
+							: active.res.text}
+					</pre>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+/** @param {string} text */
+function firstLine(text: string): string {
+	return text.split(/\r?\n/, 1)[0] ?? text;
+}

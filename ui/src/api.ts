@@ -1,9 +1,11 @@
 import type {
+	DecodeResult,
 	FlowDetail,
 	FlowRow,
 	InterceptItem,
 	InterceptItemDetail,
 	MrrRule,
+	RepeaterSendResult,
 	ScopeRule,
 } from "./types";
 
@@ -82,6 +84,21 @@ export const api = {
 		),
 	dropIntercept: (id: number) =>
 		send<{ dropped: number }>("POST", `/v1/intercept/${id}/drop`),
+	repeaterSend: (rawB64: string, followRedirects: boolean) =>
+		send<RepeaterSendResult>("POST", "/v1/repeater/send", {
+			raw_b64: rawB64,
+			follow_redirects: followRedirects,
+		}),
+	decode: (
+		op: "base64" | "hex" | "url" | "html" | "gzip" | "jwt",
+		direction: "encode" | "decode",
+		inputB64: string,
+	) =>
+		send<DecodeResult>("POST", "/v1/decode", {
+			op,
+			direction,
+			input_b64: inputB64,
+		}),
 	openBrowser: (url?: string) =>
 		send<{ pid: number }>("POST", "/v1/browser/open", { url }),
 	eventsUrl: () =>

@@ -63,6 +63,18 @@ export interface InterceptItemDetail {
 	raw_b64: string;
 }
 
+export interface RepeaterSendResult {
+	flow_id: number;
+	status: number | null;
+	res_b64: string;
+	hops: number[];
+}
+
+export interface DecodeResult {
+	output_b64: string;
+	json: unknown;
+}
+
 export interface FlowEvent {
 	type: "flow" | "conn_event" | "intercept" | "hello";
 	kind?: "new" | "done";

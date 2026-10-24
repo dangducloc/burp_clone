@@ -1,6 +1,8 @@
 ﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { DecoderTab } from "./DecoderTab";
 import { InterceptTab } from "./InterceptTab";
+import { RepeaterTab } from "./RepeaterTab";
 import { RulesTab } from "./RulesTab";
 import type { FlowDetail, FlowRow, ScopeRule } from "./types";
 
@@ -49,12 +51,16 @@ export function App() {
 	const [side, setSide] = useState<"req" | "res">("res");
 	const [bodyView, setBodyView] = useState<"pretty" | "raw">("pretty");
 	const [bodyText, setBodyText] = useState<string | null>(null);
-	const [tab, setTab] = useState<"history" | "scope" | "rules" | "intercept">(
-		"history",
-	);
+	const [tab, setTab] = useState<
+		"history" | "scope" | "rules" | "intercept" | "repeater" | "decoder"
+	>("history");
 	const [rules, setRules] = useState<ScopeRule[]>([]);
 	const [scopeKind, setScopeKind] = useState<"include" | "exclude">("include");
 	const [scopeRegex, setScopeRegex] = useState("");
+	const [repeaterImport, setRepeaterImport] = useState<{
+		text: string;
+		seq: number;
+	} | null>(null);
 	const [live, setLive] = useState(false);
 	const [err, setErr] = useState<string | null>(null);
 	const [interceptVersion, setInterceptVersion] = useState(0);
@@ -181,6 +187,25 @@ export function App() {
 		};
 	}, [refresh, openFlow]);
 
+	/** Loads a flow's exact request bytes into the Repeater tab. */
+	const sendToRepeater = useCallback((flow: FlowDetail) => {
+		const head = atob(flow.req_head_b64); // latin1 — byte-exact
+		const rest =
+			flow.req_body_len === 0
+				? Promise.resolve(null)
+				: api.getBody(flow.id, "req");
+		runRef.current(
+			(async () => {
+				const body = await rest;
+				setRepeaterImport({
+					text: `${head}${body === null ? "" : body}`,
+					seq: Date.now(),
+				});
+				setTab("repeater");
+			})(),
+		);
+	}, []);
+
 	const visibleCount =
 		Math.ceil((listRef.current?.clientHeight ?? 600) / ROW_H) + 10;
 	const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 5);
@@ -252,6 +277,12 @@ export function App() {
 				</button>
 				<button type="button" onClick={() => setTab("intercept")}>
 					Intercept
+				</button>
+				<button type="button" onClick={() => setTab("repeater")}>
+					Repeater
+				</button>
+				<button type="button" onClick={() => setTab("decoder")}>
+					Decoder
 				</button>
 				{tab === "history" && (
 					<>
@@ -421,12 +452,21 @@ export function App() {
 											type="button"
 											style={{ marginLeft: 8 }}
 											onClick={() =>
-												void addHostToScope(selected.host, selected.id)
+												runRef.current(
+													addHostToScope(selected.host, selected.id),
+												)
 											}
 										>
 											+ host to scope
 										</button>
 									)}
+									<button
+										type="button"
+										style={{ marginLeft: 8 }}
+										onClick={() => sendToRepeater(selected)}
+									>
+										Send to Repeater
+									</button>
 								</div>
 								{selected.tls_info !== null && (
 									<div className="muted" style={{ padding: "4px 8px" }}>
@@ -558,6 +598,10 @@ export function App() {
 				</div>
 			) : tab === "rules" ? (
 				<RulesTab run={run} />
+			) : tab === "repeater" ? (
+				<RepeaterTab importPayload={repeaterImport} run={run} />
+			) : tab === "decoder" ? (
+				<DecoderTab run={run} />
 			) : (
 				<InterceptTab version={interceptVersion} run={run} />
 			)}
