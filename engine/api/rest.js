@@ -4,6 +4,11 @@ import { z } from "zod";
 import { importHar } from "../import/har.js";
 import { isValidRuleRegex } from "../pipeline/rules.js";
 import { isValidRegex } from "../pipeline/scope.js";
+import {
+	InvalidRequestError,
+	OutOfScopeError,
+	sendRaw,
+} from "../pipeline/sender.js";
 import { bus } from "../store/bus.js";
 import {
 	addRule,
@@ -24,6 +29,11 @@ import {
 	setScopeRuleEnabled,
 	updateFlowAnnotations,
 } from "../store/repo.js";
+import {
+	DECODER_DIRECTIONS,
+	DECODER_OPS,
+	transform,
+} from "../tools/decoder.js";
 
 /** Only the shape the import consumes is validated; entries are lenient. */
 const HAR_SCHEMA = z.object({
@@ -98,6 +108,23 @@ const INTERCEPT_FORWARD = z.object({
 		.string()
 		.max(4 * 1024 * 1024)
 		.optional(),
+});
+
+const REPEATER_SEND = z.object({
+	raw_b64: z
+		.string()
+		.min(1)
+		.max(4 * 1024 * 1024),
+	follow_redirects: z.boolean().optional(),
+});
+
+const DECODE_INPUT = z.object({
+	op: z.enum(DECODER_OPS),
+	direction: z.enum(DECODER_DIRECTIONS),
+	input_b64: z
+		.string()
+		.min(1)
+		.max(16 * 1024 * 1024),
 });
 
 const BODY_QUERY = z.object({
@@ -431,6 +458,72 @@ export function createApiApp(opts) {
 				return { dropped: 1 };
 			});
 		}
+
+		app.post("/v1/repeater/send", async (request, reply) => {
+			const parsed = REPEATER_SEND.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const raw = Buffer.from(parsed.data.raw_b64, "base64");
+			try {
+				const result = await sendRaw({
+					db: opts.db,
+					blobStore: opts.blobStore,
+					raw,
+					source: "repeater",
+					followRedirects: parsed.data.follow_redirects,
+				});
+				return {
+					flow_id: result.flowId,
+					status: result.status,
+					res_b64: result.resRaw.toString("base64"),
+					hops: result.hops,
+				};
+			} catch (err) {
+				if (err instanceof OutOfScopeError) {
+					return reply.code(403).send({
+						error: "out-of-scope",
+						host: err.target.host,
+						port: err.target.port,
+						path: err.target.path,
+					});
+				}
+				if (err instanceof InvalidRequestError) {
+					return reply
+						.code(400)
+						.send({ error: "invalid-request", message: err.message });
+				}
+				return reply.code(502).send({
+					error: "send-failed",
+					message: err instanceof Error ? err.message : String(err),
+				});
+			}
+		});
+
+		app.post("/v1/decode", async (request, reply) => {
+			const parsed = DECODE_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const input = Buffer.from(parsed.data.input_b64, "base64");
+			try {
+				const { output, json } = transform(
+					parsed.data.op,
+					parsed.data.direction,
+					input,
+				);
+				return { output_b64: output.toString("base64"), json };
+			} catch (err) {
+				return reply.code(422).send({
+					error: "decode-failed",
+					message: err instanceof Error ? err.message : String(err),
+				});
+			}
+		});
 
 		app.get("/v1/events", { websocket: true }, (socket) => {
 			/** @param {unknown} payload */
