@@ -30,6 +30,26 @@ export interface FlowDetail extends FlowRow {
 	res_head_b64: string | null;
 }
 
+export interface BrowserTab {
+	targetId: string;
+	url: string;
+	title: string;
+}
+
+export interface BrowserEvent {
+	id: number;
+	ts_ms: number;
+	kind: "correlation" | "nav_blocked";
+	flow_id: number | null;
+	tab_id: string | null;
+	frame_id: string | null;
+	initiator: string | null;
+	resource_type: string | null;
+	request_id: string | null;
+	url: string | null;
+	confidence: number;
+}
+
 export interface ScopeRule {
 	id: number;
 	kind: "include" | "exclude";

@@ -4,7 +4,9 @@ import {
 	computeSpkiPin,
 	ensureChromeExecutable,
 	launchBrowser,
+	pickFreePort,
 } from "../browser/launcher.js";
+import { createBrowserRecorder } from "../browser/recorder.js";
 import { InterceptQueue } from "../pipeline/intercept.js";
 import { startProxyListener } from "../proxy/listener.js";
 import { loadOrCreateCa } from "../proxy/tls/ca.js";
@@ -78,14 +80,31 @@ async function browserOpen() {
 		cacheDir,
 	});
 	const spkiPin = computeSpkiPin(ca.certPem);
+	const debugPort = await pickFreePort();
 	const launched = launchBrowser({
 		executablePath,
 		spkiPin,
 		proxy: { host: "127.0.0.1", port: proxy.port },
 		url,
+		debugPort,
 	});
 
+	// M7: attach the CDP session so flows correlate to tabs and
+	// out-of-scope navigations are blocked; without it we simply run
+	// with no tab context
+	let recorder = null;
+	try {
+		recorder = await createBrowserRecorder({ db, debugPort });
+	} catch (err) {
+		console.log(
+			`cdp      : unavailable (${/** @type {Error} */ (err).message})`,
+		);
+	}
+
 	console.log(`proxy    : 127.0.0.1:${proxy.port}`);
+	console.log(
+		`cdp      : ${recorder === null ? "off" : `127.0.0.1:${debugPort}`}`,
+	);
 	console.log(`CA SPKI  : ${spkiPin}`);
 	console.log(
 		`browser  : ${executablePath}${downloaded ? " (just downloaded)" : ""}`,
@@ -97,6 +116,7 @@ async function browserOpen() {
 	console.log("close the browser window to stop the proxy and clean up.");
 
 	await launched.done;
+	await recorder?.close();
 	await proxy.close();
 }
 
@@ -119,6 +139,8 @@ async function serve() {
 	});
 
 	const spkiPin = computeSpkiPin(ca.certPem);
+	/** @type {import("../browser/recorder.js").BrowserRecorder | null} */
+	let activeBrowser = null;
 	const api = createApiApp({
 		db,
 		blobStore,
@@ -128,18 +150,34 @@ async function serve() {
 				const { executablePath } = await ensureChromeExecutable({
 					cacheDir: "data/browsers",
 				});
+				const debugPort = await pickFreePort();
 				const launched = launchBrowser({
 					executablePath,
 					spkiPin,
 					proxy: { host: "127.0.0.1", port: proxy.port },
 					url: openUrl,
+					debugPort,
 				});
-				void launched.done;
+				void launched.done.then(async () => {
+					const current = activeBrowser;
+					activeBrowser = null;
+					await current?.close();
+				});
+				try {
+					activeBrowser = await createBrowserRecorder({
+						db,
+						debugPort,
+					});
+				} catch {
+					activeBrowser = null; // proxy works, just no tab context
+				}
 				return {
 					pid: launched.process.pid ?? -1,
 					profileDir: launched.profileDir,
+					debugPort,
 				};
 			},
+			tabs: () => activeBrowser?.tabs() ?? [],
 		},
 	});
 	await api.listen({ port: apiPort, host: "127.0.0.1" });

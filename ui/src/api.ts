@@ -1,4 +1,6 @@
 import type {
+	BrowserEvent,
+	BrowserTab,
 	DecodeResult,
 	FlowDetail,
 	FlowRow,
@@ -126,6 +128,13 @@ export const api = {
 		}),
 	openBrowser: (url?: string) =>
 		send<{ pid: number }>("POST", "/v1/browser/open", { url }),
+	browserTabs: () => get<{ tabs: BrowserTab[] }>("/v1/browser/tabs"),
+	browserEvents: (params: { limit?: number; flow_id?: number }) =>
+		get<{ events: BrowserEvent[] }>(
+			`/v1/browser/events?${new URLSearchParams(
+				Object.entries(params).map(([k, v]) => [k, String(v)]),
+			)}`,
+		),
 	eventsUrl: () =>
 		`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1/events`,
 };

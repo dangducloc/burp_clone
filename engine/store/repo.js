@@ -702,6 +702,87 @@ export function addScopeRule(db, rule) {
 }
 
 /**
+ * @typedef {Object} BrowserEventRow
+ * @property {number} id
+ * @property {number} ts_ms
+ * @property {"correlation" | "nav_blocked"} kind
+ * @property {number | null} flow_id
+ * @property {string | null} tab_id
+ * @property {string | null} frame_id
+ * @property {string | null} initiator
+ * @property {string | null} resource_type
+ * @property {string | null} request_id
+ * @property {string | null} url
+ * @property {number} confidence
+ */
+
+/**
+ * @typedef {Object} BrowserEventInput
+ * @property {"correlation" | "nav_blocked"} kind
+ * @property {number | null} [flowId]
+ * @property {string | null} [tabId]
+ * @property {string | null} [frameId]
+ * @property {string | null} [initiator] - JSON string of the CDP initiator
+ * @property {string | null} [resourceType]
+ * @property {string | null} [requestId]
+ * @property {string | null} [url]
+ * @property {number} confidence
+ * @property {number} [tsMs] - epoch ms, defaults to now
+ */
+
+/**
+ * Appends a browser-side event (flow↔tab correlation, blocked
+ * navigation). Recorded by the M7 CDP session, never mutated.
+ * @param {import("better-sqlite3").Database} db
+ * @param {BrowserEventInput} event
+ * @returns {number} the new browser_event id
+ */
+export function recordBrowserEvent(db, event) {
+	const info = db
+		.prepare(
+			`INSERT INTO browser_event (
+				 kind, flow_id, tab_id, frame_id, initiator, resource_type,
+				 request_id, url, confidence, ts_ms
+			 ) VALUES (
+				 @kind, @flowId, @tabId, @frameId, @initiator, @resourceType,
+				 @requestId, @url, @confidence, @tsMs
+			 )`,
+		)
+		.run({
+			kind: event.kind,
+			flowId: event.flowId ?? null,
+			tabId: event.tabId ?? null,
+			frameId: event.frameId ?? null,
+			initiator: event.initiator ?? null,
+			resourceType: event.resourceType ?? null,
+			requestId: event.requestId ?? null,
+			url: event.url ?? null,
+			confidence: event.confidence,
+			tsMs: event.tsMs ?? Date.now(),
+		});
+	return Number(info.lastInsertRowid);
+}
+
+/**
+ * Recent browser events, newest first; optionally only those attached
+ * to one flow.
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ limit?: number, flowId?: number }} [opts]
+ * @returns {BrowserEventRow[]}
+ */
+export function listBrowserEvents(db, opts = {}) {
+	const limit = opts.limit ?? 100;
+	const where = opts.flowId !== undefined ? "WHERE flow_id = @flowId" : "";
+	return /** @type {BrowserEventRow[]} */ (
+		db
+			.prepare(
+				`SELECT * FROM browser_event ${where} ORDER BY ts_ms DESC, id DESC LIMIT @limit`,
+			)
+			.all({ limit, flowId: opts.flowId ?? null })
+	);
+}
+
+/**
  * @param {import("better-sqlite3").Database} db
  * @returns {ScopeRuleRow[]}
  */

@@ -1,11 +1,12 @@
 ﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { BrowserTab } from "./BrowserTab";
 import { DecoderTab } from "./DecoderTab";
 import { InterceptTab } from "./InterceptTab";
 import { RepeaterTab } from "./RepeaterTab";
 import { RulesTab } from "./RulesTab";
 import { escapeControl } from "./text";
-import type { FlowDetail, FlowRow, ScopeRule } from "./types";
+import type { BrowserEvent, FlowDetail, FlowRow, ScopeRule } from "./types";
 
 const ROW_H = 26;
 
@@ -54,8 +55,16 @@ export function App() {
 	const [showEsc, setShowEsc] = useState(false);
 	const [bodyText, setBodyText] = useState<string | null>(null);
 	const [tab, setTab] = useState<
-		"history" | "scope" | "rules" | "intercept" | "repeater" | "decoder"
+		| "history"
+		| "scope"
+		| "rules"
+		| "intercept"
+		| "repeater"
+		| "decoder"
+		| "browser"
 	>("history");
+	const [selectedBrowserEvent, setSelectedBrowserEvent] =
+		useState<BrowserEvent | null>(null);
 	const [rules, setRules] = useState<ScopeRule[]>([]);
 	const [scopeKind, setScopeKind] = useState<"include" | "exclude">("include");
 	const [scopeRegex, setScopeRegex] = useState("");
@@ -115,6 +124,18 @@ export function App() {
 		const { flow } = await api.getFlow(id);
 		setSelected(flow);
 		setSide(flow.status === null ? "req" : "res");
+		// M7 correlation: the browser event (tab + initiator + confidence)
+		// is recorded when the flow is inserted; absent when no browser
+		// session was attached or the pair never matched
+		setSelectedBrowserEvent(null);
+		try {
+			const { events } = await api.browserEvents({ flow_id: id });
+			setSelectedBrowserEvent(
+				events.find((e) => e.kind === "correlation") ?? null,
+			);
+		} catch {
+			// engine without browser endpoints wired — no tab context
+		}
 	}, []);
 
 	/** Escapes regex metacharacters so a plain hostname becomes an exact rule. */
@@ -285,6 +306,9 @@ export function App() {
 				</button>
 				<button type="button" onClick={() => setTab("decoder")}>
 					Decoder
+				</button>
+				<button type="button" onClick={() => setTab("browser")}>
+					Browser
 				</button>
 				{tab === "history" && (
 					<>
@@ -475,6 +499,13 @@ export function App() {
 										tls: {selected.tls_info}
 									</div>
 								)}
+								{selectedBrowserEvent !== null && (
+									<div className="muted" style={{ padding: "4px 8px" }}>
+										tab: {selectedBrowserEvent.tab_id ?? "?"} ·{" "}
+										{selectedBrowserEvent.resource_type ?? "?"} · confidence{" "}
+										{selectedBrowserEvent.confidence} (browser context, M7)
+									</div>
+								)}
 								<div style={{ display: "flex", gap: 6, padding: 6 }}>
 									<button type="button" onClick={() => setSide("req")}>
 										Request
@@ -610,6 +641,8 @@ export function App() {
 				<RepeaterTab importPayload={repeaterImport} run={run} />
 			) : tab === "decoder" ? (
 				<DecoderTab run={run} />
+			) : tab === "browser" ? (
+				<BrowserTab run={run} />
 			) : (
 				<InterceptTab version={interceptVersion} run={run} />
 			)}

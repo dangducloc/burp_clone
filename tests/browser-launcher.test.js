@@ -12,6 +12,7 @@ import {
 	ensureChromeExecutable,
 	launchBrowser,
 	PINNED_CHROME_BUILD,
+	pickFreePort,
 } from "../engine/browser/launcher.js";
 import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
 
@@ -91,6 +92,36 @@ describe("buildLaunchFlags", () => {
 		});
 		expect(flags.slice(-2)).toEqual(["--headless=new", "--dump-dom"]);
 	});
+
+	it("adds the DevTools port only when asked (M7 CDP is opt-in)", () => {
+		const base = {
+			profileDir: "p",
+			proxyHost: "127.0.0.1",
+			proxyPort: 8080,
+			spkiPin: "x",
+		};
+		expect(
+			buildLaunchFlags(base).join(" ").includes("--remote-debugging-port"),
+		).toBe(false);
+		expect(buildLaunchFlags({ ...base, debugPort: 9333 })).toContain(
+			"--remote-debugging-port=9333",
+		);
+	});
+});
+
+describe("pickFreePort", () => {
+	it("returns a bindable ephemeral port", async () => {
+		const port = await pickFreePort();
+		expect(Number.isInteger(port)).toBe(true);
+		expect(port > 0 && port < 65536).toBe(true);
+		const net = await import("node:net");
+		const srv = net.createServer();
+		await new Promise((resolve, reject) => {
+			srv.once("error", reject);
+			srv.listen(port, "127.0.0.1", () => resolve(undefined));
+		});
+		await new Promise((resolve) => srv.close(() => resolve(undefined)));
+	}, 10000);
 });
 
 describe("ensureChromeExecutable", () => {

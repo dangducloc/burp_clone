@@ -79,7 +79,7 @@ Unchanged from v4 — see the v4 sections preserved below. The stack as shipped 
      isolated Chromium
 ```
 
-**ADRs:** ADR-1 Node.js ESM + event loop (✅ recorded); ADR-2 hand-written parser (✅ recorded); ADR-3 better-sqlite3 + blob files (✅ recorded); ADR-4 Fastify + zod single schema source (record when M4 completes); ADR-5 force HTTP/1.1 (✅ recorded); ADR-6 stock Chromium + flags + CDP (record when M3 completes); ADR-7 guardrails in the engine (record when M11 completes); ADR-8 JS + JSDoc engine / TS UI (✅ recorded); ADR-9 two-tier scope (record when M3/M5 complete); ADR-10 raw CDP vs Playwright (after M7 spike); ADR-11 RE2 for untrusted regex (record when M5 completes); ADR-12 dual goal, learning first on conflict (✅ recorded); ADR-S1 chatbot go/no-go (start of the AI phase).
+**ADRs:** ADR-1 Node.js ESM + event loop (✅ recorded); ADR-2 hand-written parser (✅ recorded); ADR-3 better-sqlite3 + blob files (✅ recorded); ADR-4 Fastify + zod single schema source (✅ recorded); ADR-5 force HTTP/1.1 (✅ recorded); ADR-6 stock Chromium + flags + CDP (✅ recorded); ADR-7 guardrails in the engine (record when M11 completes); ADR-8 JS + JSDoc engine / TS UI (✅ recorded); ADR-9 two-tier scope (✅ recorded); ADR-10 raw CDP over Playwright connectOverCDP (✅ recorded); ADR-11 RE2 for untrusted regex (✅ recorded); ADR-12 dual goal, learning first on conflict (✅ recorded); ADR-S1 chatbot go/no-go (start of the AI phase).
 
 ## 4. Data Model
 
@@ -91,7 +91,7 @@ Unchanged from v4 (section 6 there): read tools return summaries with `max_bytes
 
 ## 6. Detailed Roadmap (v5 order)
 
-Gates: **Gate A** after M2 — ✅ **PASS 2026-10-21** · **Gate B** after M7 (clone usable end-to-end without AI) · **Gate C** after M11 (agent safety, final phase).
+Gates: **Gate A** after M2 — ✅ **PASS 2026-10-21** · **Gate B** after M7 — ✅ **PASS 2026-10-25 (clone usable end-to-end without AI)** · **Gate C** after M11 (agent safety, final phase).
 
 | Milestone | Estimate (weeks) | Status | Gate |
 | --- | --- | --- | --- |
@@ -103,7 +103,7 @@ Gates: **Gate A** after M2 — ✅ **PASS 2026-10-21** · **Gate B** after M7 (c
 | M4 API + Basic UI | 3 | ✅ done | |
 | M5 Intercept + Match & Replace | 1.5 | ✅ done | |
 | M6 Repeater + Decoder | 1 | ✅ done | |
-| M7 Browser CDP | 2 | ⬜ | **Gate B — clone usable, no AI** |
+| M7 Browser CDP (raw CDP, no screenshots/DOM snapshots) | 2 | ✅ done | **Gate B ✅ PASS** |
 | M9 Intruder (conditional) | 2 | ⬜ | |
 | M10 Macros + full Sitemap + Comparer | 2 | ⬜ | |
 | M12 MCP, hooks, export, polish | 2.5 | ⬜ | |
@@ -143,13 +143,13 @@ M0/M1/M2/M2b shipped and verified (Gate A PASS 2026-10-21; see `docs/adr/gate-a-
 - Decoder: base64/hex (`Buffer`), URL, HTML entities, gzip (`node:zlib`), JWT (`jose`).
 - *Done when:* malformed requests are sent intact; JWTs decode correctly; Repeater flows appear in History.
 
-**M7. Browser CDP (2 weeks)**
+**M7. Browser CDP (2 weeks) — done 2026-10-25**
 
-- 1–2 day spike before committing: correlate flows to tabs by URL + method + timing, store `confidence`, accept a few percent of ambiguity. Use the results to settle ADR-10 (raw CDP vs Playwright `connectOverCDP()`).
-- Session manager (connect, reconnect), tab list, `browser_event` storage, screenshots, truncated DOM snapshots, cache disabled.
-- Scope enforcement for navigation; CDP binds to localhost only.
-- *Done when:* History flows show tab and initiator with `confidence`; the majority of a Juice Shop session's flows correlate with high confidence (proposed ≥ 95%, adjust after the spike); out-of-scope navigation is blocked by the engine; closing the browser cleans the profile.
-- **Gate B (clone usable end-to-end without AI):** M3–M7 all pass their done-when criteria against the labs.
+- ~~1–2 day spike before committing~~ — replaced by a direct ADR-10 decision (raw CDP): the M7 surface is 4 domains, not worth Playwright.
+- Session manager (connect), tab list, `browser_event` storage, cache disabled. Shipped: correlation by method+host:port+path FIFO with `confidence`, nav-block via CDP `Fetch` (fails open, only with include rules present), `GET /v1/browser/tabs` + `/v1/browser/events`, UI Browser tab + correlation line in the flow detail.
+- Deferred to post-MVP: reconnect, screenshots, truncated DOM snapshots.
+- *Done when:* ✅ verified 2026-10-25 by `docs/demos/m7-cdp-verify.mjs` — Juice Shop live 45/45 page flows correlated (100%, all high confidence), local origin 28/28, out-of-scope navigation blocked by the engine before the proxy, profile cleaned on close. See [gate-b-record](./docs/adr/gate-b-record.md).
+- **Gate B (clone usable end-to-end without AI): ✅ PASS 2026-10-25** — M3–M7 criteria and evidence in `docs/adr/gate-b-record.md`.
 
 ### Phase 3. Clone Parity Expansion
 
@@ -242,10 +242,11 @@ Unchanged from v4, plus current state:
 
 Full HTTP/2 (`node:http2`), WebSocket history in the UI, an MV3 extension inside the browser (Send to Repeater, hooking DOM XSS sinks), a lightweight active scanner, OAST, Cluster Bomb, a multi-step autonomous agent (beyond M11), themes and an extension manager, single-binary packaging (Node SEA).
 
-## 12. Where We Are (2026-10-24)
+## 12. Where We Are (2026-10-25)
 
-- **Done:** M0–M2b (Gate A **PASS**), M3 Browser Launcher, M4 API + Basic UI (History/FTS/scope editor/live WS), M5 Intercept + Match & Replace, M6 Repeater + Decoder. 177 tests green; lint + typecheck clean.
+- **Done:** M0–M2b (Gate A **PASS**), M3 Browser Launcher, M4 API + Basic UI (History/FTS/scope editor/live WS), M5 Intercept + Match & Replace, M6 Repeater + Decoder, M7 Browser CDP. **Gate B PASS 2026-10-25** — the clone is usable end-to-end without AI. 207 tests green; lint + typecheck clean.
 - **M5 highlights:** intercept queue (hold/forward/drop/edit, 30s auto-forward), M&R on RE2 with ordering + size caps, scope-gated rules (ADR-9), REST `/v1/rules` + `/v1/intercept`, migration 002, UI Rules/Intercept tabs with byte-exact latin1 editing. Hardening from live testing: client idle-timeout suspended while held (no more 30s race), WS bus listener cleanup, UI WS auto-reconnect, scope regexes migrated to RE2 (ADR-11).
 - **M6 highlights:** shared sender with the ADR-9 tier-2 hard block (out-of-scope sends refused + audited, redirects re-checked per hop), flows recorded with `source = repeater`, per-hop `parent_flow_id`, follow-redirects, Decoder (base64/hex/url/html/gzip/JWT) via `POST /v1/decode` — JWT decode hand-rolled, no `jose` needed since M6 only decodes. UI: Repeater tabs (per-tab history, follow-redirects, CRLF head normalization on send — the DOM textarea strips `\r`), Decoder tab, Send to Repeater from History.
-- **ADRs written:** 1, 2, 3, 5, 8 (early) + 9, 11 (at M5). ADR-4 (Fastify+zod) still to be formalized from M4.
-- **Next up:** M7 Browser CDP (2 weeks) — spike first (raw CDP vs `connectOverCDP()`, ADR-10), then **Gate B** (clone usable end-to-end without AI).
+- **M7 highlights (2026-10-25):** raw CDP client over Node's global WebSocket — zero new dependencies (ADR-10 written in place of the planned spike). `--remote-debugging-port` on the pinned browser (127.0.0.1-only by Chromium default), tab discovery via `Target.setDiscoverTargets`/`setAutoAttach`, cache disabled per page, flow↔tab correlation by method+host:port+path FIFO with `confidence` (0.9 unique tab, 0.4 ambiguous) recorded in `browser_event` (migration 003 adds `kind`/`url`/`ts_ms`), out-of-scope document navigations blocked via CDP `Fetch` (`BlockedByClient`, fails open, only active when include rules exist — ADR-9 tier 1 untouched), `GET /v1/browser/tabs` + `/v1/browser/events`, UI Browser tab + tab/initiator/confidence line in the flow detail. **Gate B verification:** `docs/demos/m7-cdp-verify.mjs` (re-runnable, headless, built-in origin or any lab URL) — Juice Shop live: 45/45 page flows correlated (100%, all high-confidence), out-of-scope navigation blocked before the proxy; local origin: 28/28. See `docs/adr/gate-b-record.md` (includes the four bugs the live run caught). **Deferred to post-MVP:** screenshots, DOM snapshots, reconnect/backoff.
+- **ADRs written:** 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12 — every planned ADR except 7 (M11, AI phase) and ADR-S1 (start of the AI phase).
+- **Next up:** M9 Intruder (conditional) → M10 Macros + full Sitemap + Comparer → M12 MCP/hooks/export; after that the optional S1 spike decides whether the AI phase starts at all.

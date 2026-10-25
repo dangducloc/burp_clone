@@ -20,6 +20,7 @@ import {
 	getFlow,
 	getFlowBody,
 	listAuditEntries,
+	listBrowserEvents,
 	listConnEvents,
 	listFlows,
 	listRules,
@@ -156,9 +157,10 @@ function serializeFlow(row, opts = {}) {
  * @property {import("better-sqlite3").Database} db
  * @property {import("../store/blobs.js").BlobStore | null | undefined} [blobStore]
  * @property {number} [bodyLimit]
- * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string }> }} [browser]
+ * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string, debugPort?: number | null }>, tabs?: () => Array<{ targetId: string, url: string, title: string }> }} [browser]
  *   provided by embedders (bc serve) so the UI's Open Browser button works;
- *   without it the endpoint answers 501
+ *   without it the endpoint answers 501; `tabs` exposes the live M7 CDP
+ *   session (empty when no browser with CDP is running)
  * @property {import("../pipeline/intercept.js").InterceptQueue} [intercept]
  *   shared with the proxy; present = intercept endpoints exist (bc serve)
  */
@@ -361,6 +363,31 @@ export function createApiApp(opts) {
 			}
 			const result = await opts.browser.open(parsed.data.url);
 			return reply.code(200).send(result);
+		});
+
+		app.get("/v1/browser/tabs", async (_request, reply) => {
+			if (!opts.browser) {
+				return reply.code(501).send({ error: "browser-not-configured" });
+			}
+			return { tabs: opts.browser.tabs?.() ?? [] };
+		});
+
+		app.get("/v1/browser/events", async (request) => {
+			const parsed = z
+				.object({
+					limit: z.coerce.number().int().min(1).max(1000).default(100),
+					flow_id: z.coerce.number().int().positive().optional(),
+				})
+				.safeParse(request.query);
+			const { limit, flow_id: flowId } = parsed.success
+				? parsed.data
+				: { limit: 100, flow_id: undefined };
+			return {
+				events: listBrowserEvents(opts.db, {
+					limit,
+					flowId,
+				}),
+			};
 		});
 
 		app.get("/v1/rules", async () => ({ rules: listRules(opts.db) }));

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -34,11 +35,35 @@ export function computeSpkiPin(certPem) {
 }
 
 /**
+ * Reserves an ephemeral free port for the DevTools endpoint (M7). The
+ * socket is released before Chrome binds it — the tiny race is local
+ * and harmless. Chromium binds --remote-debugging-port to 127.0.0.1
+ * only, which is the whole CDP security boundary.
+ * @param {string} [host]
+ * @returns {Promise<number>}
+ */
+export function pickFreePort(host = "127.0.0.1") {
+	return new Promise((resolve, reject) => {
+		const srv = net.createServer();
+		srv.once("error", reject);
+		srv.listen(0, host, () => {
+			const addr = srv.address();
+			const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+			srv.close(() => {
+				srv.off("error", reject);
+				resolve(port);
+			});
+		});
+	});
+}
+
+/**
  * @typedef {Object} LaunchFlagsOptions
  * @property {string} profileDir - fresh directory per run
  * @property {string} proxyHost
  * @property {number} proxyPort
  * @property {string} spkiPin
+ * @property {number} [debugPort] - DevTools port for the M7 CDP session
  * @property {string} [url] - page to open on startup
  * @property {string[]} [extraArgs]
  */
@@ -56,6 +81,9 @@ export function buildLaunchFlags(opts) {
 		`--proxy-server=${opts.proxyHost}:${opts.proxyPort}`,
 		"--proxy-bypass-list=<-loopback>",
 		`--ignore-certificate-errors-spki-list=${opts.spkiPin}`,
+		...(opts.debugPort !== undefined
+			? [`--remote-debugging-port=${opts.debugPort}`]
+			: []),
 		"--disable-quic",
 		"--no-first-run",
 		"--disable-background-networking",
@@ -117,6 +145,7 @@ export async function ensureChromeExecutable(opts) {
  * @property {string} executablePath
  * @property {string} spkiPin
  * @property {{ host?: string, port: number }} proxy
+ * @property {number} [debugPort] - DevTools port; omit to run without CDP
  * @property {string} [profileDir] - a fresh temp profile per run by default
  * @property {string} [url] - page to open on startup
  * @property {boolean} [headless]
@@ -127,6 +156,7 @@ export async function ensureChromeExecutable(opts) {
  * @typedef {Object} LaunchedBrowser
  * @property {import("node:child_process").ChildProcess} process
  * @property {string} profileDir
+ * @property {number | null} debugPort - DevTools port when CDP is enabled
  * @property {Promise<void>} done - resolves when the browser exits; the
  *   profile directory is removed by then (clean-up on close)
  * @property {() => void} close - kills the browser process
@@ -147,6 +177,7 @@ export function launchBrowser(opts) {
 		proxyHost: opts.proxy.host ?? "127.0.0.1",
 		proxyPort: opts.proxy.port,
 		spkiPin: opts.spkiPin,
+		debugPort: opts.debugPort,
 		url: opts.url,
 		extraArgs: [
 			...(opts.headless ? ["--headless=new"] : []),
@@ -177,6 +208,7 @@ export function launchBrowser(opts) {
 	return {
 		process: child,
 		profileDir,
+		debugPort: opts.debugPort ?? null,
 		done,
 		close: () => {
 			if (child.exitCode === null && !child.killed) child.kill();
