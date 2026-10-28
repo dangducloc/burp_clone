@@ -4,6 +4,10 @@
 
 Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reached.
 
+## Status (2026-10-28)
+
+Gate A **PASS** (2026-10-21) and Gate B **PASS** (2026-10-25). ADR-7 and ADR-S1 are the only two still unwritten, and both belong to the optional AI phase — which starts only after M9/M10/M12 and only if the S1 spike says yes.
+
 ## Planned ADR index
 
 | ADR | Decision (one-liner) | Written at |
@@ -19,9 +23,19 @@ Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reach
 | ADR-7 | Guardrails live in the engine, not in prompts | Pending — M11 (Gate C) |
 | ADR-8 | JS + JSDoc for engine, TypeScript for UI only | Done at M0 — [adr-008](./adr-008-js-jsdoc-engine-ts-ui.md) |
 | ADR-9 | Two-tier scope (manual forwarded + flagged; tool/agent hard-blocked) | Done at M5 — [adr-009](./adr-009-two-tier-scope.md) |
-| ADR-10 | Raw CDP over Playwright `connectOverCDP()` | Done at M7 (spike replaced by direct decision) — [adr-010](./adr-010-raw-cdp.md) |
+| ADR-10 | Raw CDP client instead of Playwright `connectOverCDP()` | Done at M7 (spike replaced by direct decision) — [adr-010](./adr-010-raw-cdp.md) |
 | ADR-11 | RE2 for all regex on untrusted data | Done at M5 — [adr-011](./adr-011-re2-untrusted-regex.md) |
 | ADR-12 | Dual goal: learning wins over product on conflict | Done (formalized at Gate B) — [adr-012](./adr-012-dual-goal-learning-first.md) |
 | ADR-S1 | S1 spike outcome (go/no-go on the chatbot) | Pending — start of the AI phase |
 
 Only ADR-7 and ADR-S1 remain pending; both belong to the (optional) AI phase.
+
+## ADRs still to be written for upcoming milestones
+
+These are not decided yet, so no file exists — the row is here to make the gap explicit rather than to imply a decision:
+
+| Milestone | Likely ADR | Status |
+| --- | --- | --- |
+| M9 Intruder | Job/result persistence + the worker-pool-over-shared-sender contract | Not started |
+| M10 Macros/Sitemap/Comparer | Macro storage + token-extraction model | Not started |
+| M12 MCP/hooks/export | MCP transport + hook execution model | Not started |
