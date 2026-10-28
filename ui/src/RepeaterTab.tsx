@@ -27,6 +27,8 @@ interface RTab {
 	sending: boolean;
 }
 
+const STORAGE_KEY = "repeater-tabs-v1";
+
 let nextTabId = 1;
 
 function newTab(): RTab {
@@ -39,6 +41,48 @@ function newTab(): RTab {
 		history: [],
 		sending: false,
 	};
+}
+
+/** Tabs survive a page reload via localStorage (best-effort; quota errors
+ * silently fall back to in-memory state). */
+function loadState(): { tabs: RTab[]; activeId: number } {
+	try {
+		const raw = localStorage.getItem(STORAGE_KEY);
+		if (raw === null) throw new Error("empty");
+		const parsed = JSON.parse(raw) as {
+			tabs: RTab[];
+			activeId: number;
+		};
+		if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0)
+			throw new Error("bad shape");
+		const tabs = parsed.tabs.map((t) => ({
+			...newTab(),
+			...t,
+			sending: false, // a reload always kills in-flight sends
+		}));
+		nextTabId = Math.max(...tabs.map((t) => t.id)) + 1;
+		const activeId = tabs.some((t) => t.id === parsed.activeId)
+			? parsed.activeId
+			: tabs[0].id;
+		return { tabs, activeId };
+	} catch {
+		const tabs = [newTab()];
+		return { tabs, activeId: tabs[0].id };
+	}
+}
+
+function saveState(tabs: RTab[], activeId: number): void {
+	try {
+		localStorage.setItem(
+			STORAGE_KEY,
+			JSON.stringify({
+				activeId,
+				tabs: tabs.map((t) => ({ ...t, sending: false })),
+			}),
+		);
+	} catch {
+		// quota exceeded (huge responses) — keep working in memory
+	}
 }
 
 /**
@@ -58,11 +102,17 @@ function crlfHead(text: string): string {
  * target through the shared sender. Out-of-scope sends are refused by the
  * engine (ADR-9). Each send lands in History as source = repeater. */
 export function RepeaterTab({ importPayload, run }: Props) {
-	const [tabs, setTabs] = useState<RTab[]>([newTab()]);
-	const [activeId, setActiveId] = useState(tabs[0].id);
+	const [initial] = useState(loadState);
+	const [tabs, setTabs] = useState<RTab[]>(initial.tabs);
+	const [activeId, setActiveId] = useState(initial.activeId);
 	const [showEsc, setShowEsc] = useState(false);
 	const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
 	const lastSeq = useRef(0);
+
+	// persist tabs on every change so a reload restores them
+	useEffect(() => {
+		saveState(tabs, activeId);
+	}, [tabs, activeId]);
 
 	/** apply an incoming "Send to Repeater" once per seq bump */
 	useEffect(() => {
