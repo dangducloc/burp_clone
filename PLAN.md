@@ -85,7 +85,7 @@ Unchanged from v4 — see the v4 sections preserved below. The stack as shipped 
 
 Unchanged from v4: `project`, `scope_rule`, `flow` (append-only, `state`/`error`/`*_body_ref`/`in_scope`/`fidelity`), `conn_event`, `browser_event` (+`confidence`), `ws_message`, `rule`, `audit_log` (+`confirmed_hash`). Data rules: append-only flows via `parent_flow_id`; FTS5 on decoded text ≤ 256 KB with blob files beyond; sensitive headers redact-flagged for cloud LLMs (bodies, DOM, screenshots too from v4).
 
-**Not yet in the schema** (planned, no migration written): `intruder_job`/`intruder_result` (M9), `macro` (M10), `finding` (M12), `chat_session`/`chat_message` (M8/M11). Migrations 001–003 cover `project`, `scope_rule`, `flow`, `flow_text`, `conn_event`, `audit_log`, `rule`, `browser_event`, `ws_message`. `flow.source` already accepts the future vocabularies (`intruder`, `agent`) — the zod enum in `engine/api/rest.js` validates it. M9 will need migration 004.
+**Not yet in the schema** (planned, no migration written): `macro` (M10), `finding` (M12), `chat_session`/`chat_message` (M8/M11). Migrations 001–004 cover `project`, `scope_rule`, `flow`, `flow_text`, `conn_event`, `audit_log`, `rule`, `browser_event`, `ws_message`, and (M9) `intruder_job`/`intruder_result`. `flow.source` already accepts the future vocabulary (`agent`) — the zod enum in `engine/api/rest.js` validates it. M10 will need migration 005.
 
 ## 5. Engine API and Agent Tools
 
@@ -101,6 +101,7 @@ Unchanged from v4 (section 6 there): read tools return summaries with `max_bytes
 | Rules | `GET/POST /v1/rules`, `DELETE /v1/rules/:id` |
 | Intercept | `GET /v1/intercept`, `PUT /v1/intercept/enabled`, `GET /v1/intercept/:id`, `POST /v1/intercept/:id/forward`, `POST /v1/intercept/:id/drop` |
 | Repeater | `POST /v1/repeater/send` (shared sender, ADR-9 tier-2 hard block) |
+| Intruder | `POST /v1/intruder/jobs`, `GET /v1/intruder/jobs`, `GET /v1/intruder/jobs/:id`, `GET /v1/intruder/jobs/:id/results`, `POST /v1/intruder/jobs/:id/{pause,resume,cancel}` |
 | Decoder | `POST /v1/decode` |
 | Browser | `POST /v1/browser/open`, `GET /v1/browser/tabs`, `GET /v1/browser/events` |
 | Events / audit | `GET /v1/events` (WebSocket), `GET /v1/audit`, `GET /v1/conn-events` |
@@ -122,14 +123,14 @@ Gates: **Gate A** after M2 — ✅ **PASS 2026-10-21** · **Gate B** after M7 �
 | M5 Intercept + Match & Replace | 1.5 | ✅ done | |
 | M6 Repeater + Decoder | 1 | ✅ done | |
 | M7 Browser CDP (raw CDP, no screenshots/DOM snapshots) | 2 | ✅ done | **Gate B ✅ PASS** |
-| M9 Intruder (conditional) | 2 | ⬜ | |
+| M9 Intruder (conditional) | 2 | ✅ done | |
 | M10 Macros + full Sitemap + Comparer | 2 | ⬜ | |
 | M12 MCP, hooks, export, polish | 2.5 | ⬜ | |
 | **S1 chatbot-on-HAR spike** | 1 | ⬜ | Go/no-go for the AI phase |
 | M8 Read-only chatbot | 2.5 | ⬜ | |
 | M11 Write-capable chatbot + guardrails | 2.5 | ⬜ | **Gate C** |
 
-Estimates assume 10–15 hours/week. Remaining: core clone ≈ **6.5 weeks (M9/M10/M12)** to full clone parity; the AI phase adds ≈ 6 weeks at the end. M6–M7 are done, so the earlier "3 weeks (M6–M7)" is no longer on the clock.
+Estimates assume 10–15 hours/week. Remaining: core clone ≈ **4.5 weeks (M10/M12)** to full clone parity; the AI phase adds ≈ 6 weeks at the end. M6–M7–M9 are done, so the earlier "3 weeks (M6–M7)" is no longer on the clock.
 
 ### Phase 1. Proxy Core — ✅ COMPLETE
 
@@ -171,19 +172,21 @@ M0/M1/M2/M2b shipped and verified (Gate A PASS 2026-10-21; see `docs/adr/gate-a-
 
 ### Phase 3. Clone Parity Expansion
 
-**M9. Intruder (2 weeks, conditional)**
+**M9. Intruder (2 weeks, conditional)** — ✅ done 2026-10-29
 
 - `§…§` templates; Sniper and Pitchfork; payloads from files, ranges, and manual lists; prefix/suffix/encode/hash processors; concurrency + rate + delay (small worker pool over the shared sender); pause/cancel.
 - Baseline diff, grep match/extract, sortable results table, writes to `intruder_result`.
 - *Done when:* DVWA brute force finds the correct pair; 1,000 requests run stable with no connection leaks; cancel stops in under ~1 second.
 - *If Intruder is dropped:* remove M9, the two intruder tables, and the `run_intruder` tool; no other milestone changes.
+- *Delivered:* `engine/tools/intruder/` (template, payloads, pool, diff, manager) over the shared `sendRaw()`; migration 004 (`intruder_job`, `intruder_result`); `/v1/intruder/*` REST + `intruder` WS events; an Intruder tab in the UI.
+- *Done when:* ✅ verified 2026-10-29 by `docs/demos/m9-intruder-verify.mjs` — pitchfork and sniper both find the correct credential pair (grep match + extract), 1,000 requests complete with every result recorded and no leaked socket, cancel lands in 64 ms.
 
 **Design constraints for M9/M10 (settled by the M6–M7 code, 2026-10-28):**
 
 - **One send path, no second one.** M9/M10 must reuse `sendRaw()` / `sendOne()` in `engine/pipeline/sender.js`. That function is the single choke point where the ADR-9 tier-2 scope hard block, byte-exact flow storage, FTS text recording and the live WS bus all meet. A separate send path would bypass `matchScope()` (violating ADR-7/ADR-9) and stop recording flows (violating the one-pipeline principle). Plan principle 4 — *"Intruder = Repeater × N"* — is a hard constraint, not a slogan.
-- **Schema gap.** `intruder_job`/`intruder_result` (M9) and `macro` (M10) have no tables yet; migrations 001–003 cover only `project`, `scope_rule`, `flow`, `flow_text`, `conn_event`, `audit_log`, `rule`, `browser_event`, `ws_message`. M9 needs migration 004. `flow.source` already accepts `intruder`, so no change to the flow table is required.
-- **Cancellation is missing.** `sendOne()` has no abort signal; "cancel stops in under ~1 second" needs an `AbortSignal` option that destroys the socket and marks the flow `error`.
-- **Rules/intercept on the tool path is an open decision.** The proxy path runs Match & Replace and Intercept (`engine/proxy/listener.js`); the tool path (Repeater) runs neither. Decide explicitly whether Intruder traffic passes through `applyRules()` — Burp applies them, and M9's "baseline diff" assumes a deterministic baseline.
+- **Schema gap.** ~~`intruder_job`/`intruder_result` (M9)~~ — closed by migration 004 (M9). `macro` (M10) still has no table; it needs migration 005. `flow.source` already accepts `intruder`, so no change to the flow table was required.
+- **Cancellation is missing.** ~~`sendOne()` has no abort signal~~ — closed by M9: `sendOne()`/`sendRaw()` take an `AbortSignal`, destroy the socket on abort, and mark the flow **`aborted`** (not `error` — an aborted request was never answered, so `error` would be a lie).
+- **Rules/intercept on the tool path — decided for M9 (2026-10-29):** Intruder traffic does **not** run Match & Replace or Intercept, exactly like the Repeater. Rationale: the tool path is explicitly "send these bytes as written", M&R is configured for the *proxy* path in Burp-like setups, and a rule that rewrites bodies would fight the payload substitution (and the Content-Length re-framing M9 does). The baseline stays deterministic because it is the *same* template rendered without payloads. If a user wants rules on tool traffic, that is a separate decision for M10.
 - **Follow the code, not the diagram.** `engine/tools/repeater.js` is still an empty `export {}` stub — the shipped Repeater logic lives in `engine/pipeline/sender.js` + `POST /v1/repeater/send`. M9's own module (`engine/tools/intruder/`) is already stubbed and matches the plan layout, so it should hold the payload/templating/worker-pool logic while the sending itself stays in `sender.js`.
 
 **M10. Macros + Full Sitemap + Comparer (2 weeks)**
@@ -287,13 +290,14 @@ Unchanged from v4, plus current state:
 
 Full HTTP/2 (`node:http2`), WebSocket history in the UI, an MV3 extension inside the browser (Send to Repeater, hooking DOM XSS sinks), a lightweight active scanner, OAST, Cluster Bomb, a multi-step autonomous agent (beyond M11), themes and an extension manager, single-binary packaging (Node SEA).
 
-## 12. Where We Are (2026-10-28)
+## 12. Where We Are (2026-10-29)
 
-- **Done:** M0–M2b (Gate A **PASS** 2026-10-21), M3 Browser Launcher, M4 API + Basic UI (History/FTS/scope editor/live WS), M5 Intercept + Match & Replace, M6 Repeater + Decoder, M7 Browser CDP. **Gate B PASS 2026-10-25** — the clone is usable end-to-end without AI. **207 tests green across 19 files; lint (biome) + typecheck (tsc) clean.** Last commit: `f0f5234`.
+- **Done:** M0–M2b (Gate A **PASS** 2026-10-21), M3 Browser Launcher, M4 API + Basic UI (History/FTS/scope editor/live WS), M5 Intercept + Match & Replace, M6 Repeater + Decoder, M7 Browser CDP, M9 Intruder. **Gate B PASS 2026-10-25** — the clone is usable end-to-end without AI. **229 tests green across 20 files; lint (biome) + typecheck (tsc, engine and ui) clean; parser fuzz clean.**
 - **M5 highlights:** intercept queue (hold/forward/drop/edit, 30s auto-forward), M&R on RE2 with ordering + size caps, scope-gated rules (ADR-9), REST `/v1/rules` + `/v1/intercept`, migration 002, UI Rules/Intercept tabs with byte-exact latin1 editing. Hardening from live testing: client idle-timeout suspended while held (no more 30s race), WS bus listener cleanup, UI WS auto-reconnect, scope regexes migrated to RE2 (ADR-11).
 - **M6 highlights:** shared sender with the ADR-9 tier-2 hard block (out-of-scope sends refused + audited, redirects re-checked per hop), flows recorded with `source = repeater`, per-hop `parent_flow_id`, follow-redirects, Decoder (base64/hex/url/html/gzip/JWT) via `POST /v1/decode` — JWT decode hand-rolled, no `jose` needed since M6 only decodes. UI: Repeater tabs (per-tab history, follow-redirects, CRLF head normalization on send — the DOM textarea strips `\r`), Decoder tab, Send to Repeater from History.
 - **M7 highlights (2026-10-25):** raw CDP client over Node's global WebSocket — zero new dependencies (ADR-10 written in place of the planned spike). `--remote-debugging-port` on the pinned browser (127.0.0.1-only by Chromium default), tab discovery via `Target.setDiscoverTargets`/`setAutoAttach`, cache disabled per page, flow↔tab correlation by method+host:port+path FIFO with `confidence` (0.9 unique tab, 0.4 ambiguous) recorded in `browser_event` (migration 003 adds `kind`/`url`/`ts_ms`), out-of-scope document navigations blocked via CDP `Fetch` (`BlockedByClient`, fails open, only active when include rules exist — ADR-9 tier 1 untouched), `GET /v1/browser/tabs` + `/v1/browser/events`, UI Browser tab + tab/initiator/confidence line in the flow detail. **Gate B verification:** `docs/demos/m7-cdp-verify.mjs` (re-runnable, headless, built-in origin or any lab URL) — Juice Shop live: 45/45 page flows correlated (100%, all high-confidence), out-of-scope navigation blocked before the proxy; local origin: 28/28. See `docs/adr/gate-b-record.md` (includes the four bugs the live run caught). **Deferred to post-MVP:** screenshots, DOM snapshots, reconnect/backoff.
-- **Post-Gate-B polish (2026-10-26 → 2026-10-28):** response viewers show control characters explicitly (`ui/src/text.ts`), API errors surface the engine's error details instead of a generic message, `f0f5234` shipped the raw CDP session. **Uncommitted:** `ui/src/RepeaterTab.tsx` — Repeater tabs persist across page reloads via `localStorage` (quota errors fall back to in-memory state).
-- **Code structure note:** the shipped Repeater lives in `engine/pipeline/sender.js` + `POST /v1/repeater/send`, **not** in `engine/tools/repeater.js` — that file is still an empty `export {}` stub. Same for `engine/api/ws.js` (WS lives in `rest.js`), `engine/proxy/upstream.js` (inline in `connect.js`), and everything under `agent/`. The stubs exist so the barrels and directory layout are already correct for M9/M10/M12.
-- **ADRs written:** 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12 — every planned ADR except 7 (M11, AI phase) and ADR-S1 (start of the AI phase).
-- **Next up:** M9 Intruder (conditional) → M10 Macros + full Sitemap + Comparer → M12 MCP/hooks/export; after that the optional S1 spike decides whether the AI phase starts at all. Before M9 starts: migration 004 (`intruder_job`/`intruder_result`), an abort signal in `sendOne()`, and a decision on whether tool-path traffic runs Match & Replace (see the M9/M10 design constraints in §6).
+- **M9 highlights (2026-10-29):** `engine/tools/intruder/` — `template.js` (§ = 0xA7 latin1, balanced markers, byte-exact render), `payloads.js` (manual/range/file sources, prefix→suffix→encode→hash processors, payload files confined to `data/payloads`), `pool.js` (worker pool + pause gate + rate limiter), `diff.js` (baseline diff, RE2 grep match/extract), `manager.js` (job lifecycle, scope refusal, audit). Migration 004 (`intruder_job`, `intruder_result`), REST `/v1/intruder/*` + `intruder` WS events, UI Intruder tab. The shared sender gained an `AbortSignal`: an aborted request destroys the socket and ends the flow `aborted` — cancel lands in ~60 ms. Rendering re-frames the request (`syncContentLength` in `engine/http/serializer.js`) because a payload changes the body length; without it the origin waits for bytes that never arrive. **Verification:** `docs/demos/m9-intruder-verify.mjs` — pitchfork and sniper both find the correct credential pair, 1,000 requests complete with no leaked socket, cancel in 64 ms.
+- **Post-Gate-B polish (2026-10-26 → 2026-10-28):** response viewers show control characters explicitly (`ui/src/text.ts`), API errors surface the engine's error details instead of a generic message, `f0f5234` shipped the raw CDP session, `35c147d` shipped persistent Repeater tabs.
+- **Code structure note:** the shipped Repeater lives in `engine/pipeline/sender.js` + `POST /v1/repeater/send`, **not** in `engine/tools/repeater.js` — that file is still an empty `export {}` stub. Same for `engine/api/ws.js` (WS lives in `rest.js`), `engine/proxy/upstream.js` (inline in `connect.js`), and everything under `agent/`. The stubs exist so the barrels and directory layout are already correct for M10/M12.
+- **ADRs written:** 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13 — every planned ADR except 7 (M11, AI phase) and ADR-S1 (start of the AI phase).
+- **Next up:** M10 Macros + full Sitemap + Comparer → M12 MCP/hooks/export; after that the optional S1 spike decides whether the AI phase starts at all. Before M10 starts: migration 005 (`macro`), and a decision on whether tool-path traffic should run Match & Replace (M9 kept the Repeater behaviour — no rules, no intercept).

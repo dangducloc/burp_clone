@@ -3,6 +3,7 @@ import { api } from "./api";
 import { BrowserTab } from "./BrowserTab";
 import { DecoderTab } from "./DecoderTab";
 import { InterceptTab } from "./InterceptTab";
+import { IntruderTab } from "./IntruderTab";
 import { RepeaterTab } from "./RepeaterTab";
 import { RulesTab } from "./RulesTab";
 import { escapeControl } from "./text";
@@ -60,6 +61,7 @@ export function App() {
 		| "rules"
 		| "intercept"
 		| "repeater"
+		| "intruder"
 		| "decoder"
 		| "browser"
 	>("history");
@@ -75,6 +77,7 @@ export function App() {
 	const [live, setLive] = useState(false);
 	const [err, setErr] = useState<string | null>(null);
 	const [interceptVersion, setInterceptVersion] = useState(0);
+	const [intruderVersion, setIntruderVersion] = useState(0);
 	const [scrollTop, setScrollTop] = useState(0);
 	const listRef = useRef<HTMLDivElement>(null);
 
@@ -200,6 +203,9 @@ export function App() {
 				if (msg.type === "intercept") {
 					setInterceptVersion((v) => v + 1);
 				}
+				if (msg.type === "intruder") {
+					setIntruderVersion((v) => v + 1);
+				}
 			};
 		};
 		connect();
@@ -304,6 +310,9 @@ export function App() {
 				<button type="button" onClick={() => setTab("repeater")}>
 					Repeater
 				</button>
+				<button type="button" onClick={() => setTab("intruder")}>
+					Intruder
+				</button>
 				<button type="button" onClick={() => setTab("decoder")}>
 					Decoder
 				</button>
@@ -328,6 +337,7 @@ export function App() {
 							<option value="proxy">proxy</option>
 							<option value="import">import</option>
 							<option value="repeater">repeater</option>
+							<option value="intruder">intruder</option>
 						</select>
 						<select
 							value={filters.inScope}
@@ -639,6 +649,8 @@ export function App() {
 				<RulesTab run={run} />
 			) : tab === "repeater" ? (
 				<RepeaterTab importPayload={repeaterImport} run={run} />
+			) : tab === "intruder" ? (
+				<IntruderTab version={intruderVersion} run={run} />
 			) : tab === "decoder" ? (
 				<DecoderTab run={run} />
 			) : tab === "browser" ? (

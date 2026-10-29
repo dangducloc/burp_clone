@@ -4,7 +4,7 @@ Local-first web pentest tool: HTTP(S) MITM proxy + isolated Chromium browser + A
 
 Full roadmap and architecture: [PLAN.md](./PLAN.md) (v5 — core clone first, AI assistant last).
 
-**Status (2026-10-28):** M0–M7 shipped. **Gate A PASS** (2026-10-21, trustworthy proxy) and **Gate B PASS** (2026-10-25, clone usable end-to-end without AI). 207 tests green, lint + typecheck clean. Next: M9 Intruder → M10 Macros/Sitemap/Comparer → M12 MCP/hooks/export.
+**Status (2026-10-29):** M0–M7 and M9 shipped. **Gate A PASS** (2026-10-21, trustworthy proxy) and **Gate B PASS** (2026-10-25, clone usable end-to-end without AI). 229 tests green, lint + typecheck clean. Next: M10 Macros/Sitemap/Comparer → M12 MCP/hooks/export.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ Full roadmap and architecture: [PLAN.md](./PLAN.md) (v5 — core clone first, AI
 ```bash
 pnpm install
 pnpm lab:up       # Juice Shop on :3000, DVWA on :4280
-pnpm test         # vitest (207 tests)
+pnpm test         # vitest (229 tests)
 pnpm lint         # biome
 pnpm typecheck    # tsc --noEmit (validates JSDoc types in engine/agent)
 pnpm fuzz         # jazzer.js coverage-guided fuzzing of the HTTP parser
@@ -76,7 +76,6 @@ Not everything in that tree is implemented yet. These files are still empty `exp
 | --- | --- | --- |
 | `engine/tools/repeater.js` | `engine/pipeline/sender.js` + `POST /v1/repeater/send` | — (shipped in M6) |
 | `engine/tools/comparer.js` | — | M10 |
-| `engine/tools/intruder/index.js` | — | M9 |
 | `engine/tools/passive/index.js` | — | M12 |
 | `engine/api/ws.js` | `GET /v1/events` in `engine/api/rest.js` | — (shipped in M4) |
 | `engine/api/mcp_server.js` | — | M12 |

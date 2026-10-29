@@ -6,10 +6,34 @@ import type {
 	FlowRow,
 	InterceptItem,
 	InterceptItemDetail,
+	IntruderJob,
+	IntruderMode,
+	IntruderResult,
 	MrrRule,
 	RepeaterSendResult,
 	ScopeRule,
 } from "./types";
+
+export type PayloadSource =
+	| { type: "manual"; values: string[] }
+	| { type: "range"; from: number; to: number; step?: number }
+	| { type: "file"; path: string };
+
+export interface IntruderProcessors {
+	prefix?: string;
+	suffix?: string;
+	encode?: "none" | "url" | "base64" | "hex";
+	hash?: "none" | "md5" | "sha1" | "sha256";
+}
+
+export interface IntruderJobOptions {
+	concurrency?: number;
+	delay_ms?: number;
+	rate_per_sec?: number;
+	follow_redirects?: boolean;
+	timeout_ms?: number;
+	baseline?: boolean;
+}
 
 async function get<T>(url: string): Promise<T> {
 	const res = await fetch(url);
@@ -129,6 +153,38 @@ export const api = {
 	openBrowser: (url?: string) =>
 		send<{ pid: number }>("POST", "/v1/browser/open", { url }),
 	browserTabs: () => get<{ tabs: BrowserTab[] }>("/v1/browser/tabs"),
+	startIntruderJob: (body: {
+		raw_b64: string;
+		mode: IntruderMode;
+		payload_sets: PayloadSource[];
+		processors?: IntruderProcessors;
+		config?: IntruderJobOptions;
+		match_pattern?: string;
+	}) => send<{ job: IntruderJob }>("POST", "/v1/intruder/jobs", body),
+	listIntruderJobs: () => get<{ jobs: IntruderJob[] }>("/v1/intruder/jobs"),
+	getIntruderJob: (id: number) =>
+		get<{ job: IntruderJob }>(`/v1/intruder/jobs/${id}`),
+	listIntruderResults: (
+		id: number,
+		params: {
+			limit?: number;
+			offset?: number;
+			sort?: string;
+			order?: "asc" | "desc";
+			matched_only?: "0" | "1";
+		} = {},
+	) =>
+		get<{ results: IntruderResult[] }>(
+			`/v1/intruder/jobs/${id}/results?${new URLSearchParams(
+				Object.entries(params).map(([k, v]) => [k, String(v)]),
+			)}`,
+		),
+	pauseIntruderJob: (id: number) =>
+		send<{ job: IntruderJob }>("POST", `/v1/intruder/jobs/${id}/pause`, {}),
+	resumeIntruderJob: (id: number) =>
+		send<{ job: IntruderJob }>("POST", `/v1/intruder/jobs/${id}/resume`, {}),
+	cancelIntruderJob: (id: number) =>
+		send<{ job: IntruderJob }>("POST", `/v1/intruder/jobs/${id}/cancel`, {}),
 	browserEvents: (params: { limit?: number; flow_id?: number }) =>
 		get<{ events: BrowserEvent[] }>(
 			`/v1/browser/events?${new URLSearchParams(

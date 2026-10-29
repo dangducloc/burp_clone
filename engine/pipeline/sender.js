@@ -58,17 +58,35 @@ export class InvalidRequestError extends Error {
 	}
 }
 
+/**
+ * Thrown when a send is aborted through its `AbortSignal` (Intruder cancel,
+ * pause). The socket is destroyed, the flow is finished as `aborted`, and no
+ * response bytes are recorded.
+ */
+export class AbortedError extends Error {
+	/**
+	 * @param {string} [message]
+	 */
+	constructor(message = "aborted") {
+		super(message);
+		this.name = "AbortedError";
+	}
+}
+
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_REDIRECTS = 8;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 /**
  * Reads one full HTTP response from a connected socket (or until it closes).
+ * When a signal aborts, the socket is destroyed and the promise rejects with
+ * {@link AbortedError} — an aborted read never looks like a short response.
  * @param {net.Socket} sock
  * @param {number} timeoutMs
+ * @param {AbortSignal} [signal]
  * @returns {Promise<Buffer>}
  */
-function readResponse(sock, timeoutMs) {
+function readResponse(sock, timeoutMs, signal) {
 	return new Promise((resolve, reject) => {
 		/** @type {Buffer[]} */
 		const chunks = [];
@@ -79,6 +97,7 @@ function readResponse(sock, timeoutMs) {
 			sock.off("close", onClose);
 			sock.off("error", onError);
 			sock.off("timeout", onTimeout);
+			signal?.removeEventListener("abort", onAbort);
 		};
 		/** @param {Buffer} chunk */
 		const onData = (chunk) => {
@@ -111,10 +130,18 @@ function readResponse(sock, timeoutMs) {
 			sock.destroy();
 			reject(new Error("upstream-timeout"));
 		};
+		const onAbort = () => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			sock.destroy();
+			reject(new AbortedError());
+		};
 		sock.on("data", onData);
 		sock.on("close", onClose);
 		sock.on("error", onError);
 		sock.on("timeout", onTimeout);
+		signal?.addEventListener("abort", onAbort, { once: true });
 		sock.setTimeout(timeoutMs);
 	});
 }
@@ -141,11 +168,13 @@ function statusOfBuffer(resRaw) {
  * @param {string} opts.source - flow source, e.g. "repeater"
  * @param {number | null} [opts.parentFlowId] - redirect chain linking
  * @param {number} [opts.timeoutMs]
+ * @param {AbortSignal} [opts.signal] - aborts the send; the flow ends `aborted`
  * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer }>}
  */
 async function sendOne(opts) {
 	const { db, raw, source } = opts;
 	const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+	const signal = opts.signal;
 
 	if (findHeadEnd(raw) === -1) {
 		throw new InvalidRequestError(
@@ -176,6 +205,11 @@ async function sendOne(opts) {
 			resultSummary: `blocked ${source} send to ${target.host}:${target.port}`,
 		});
 		throw new OutOfScopeError(target);
+	}
+
+	// already aborted before anything was opened — no flow, no connection
+	if (signal?.aborted) {
+		throw new AbortedError();
 	}
 
 	const startedAt = Date.now();
@@ -223,11 +257,40 @@ async function sendOne(opts) {
 				: net.connect(target.port, target.host);
 		sock.setNoDelay(true);
 		await new Promise((resolve, reject) => {
-			sock?.once("connect", resolve);
-			sock?.once("error", reject);
+			/** @param {Error} err */
+			const onError = (err) => {
+				cleanup();
+				reject(err);
+			};
+			const onConnect = () => {
+				cleanup();
+				resolve(undefined);
+			};
+			const onAbort = () => {
+				cleanup();
+				sock?.destroy();
+				reject(new AbortedError());
+			};
+			const cleanup = () => {
+				sock?.off("connect", onConnect);
+				sock?.off("error", onError);
+				signal?.removeEventListener("abort", onAbort);
+			};
+			sock?.once("connect", onConnect);
+			sock?.once("error", onError);
+			if (signal !== undefined) {
+				if (signal.aborted) {
+					onAbort();
+					return;
+				}
+				signal.addEventListener("abort", onAbort, { once: true });
+			}
 		});
+		if (signal?.aborted) {
+			throw new AbortedError();
+		}
 		sock.write(wire);
-		const resRaw = await readResponse(sock, timeoutMs);
+		const resRaw = await readResponse(sock, timeoutMs, signal);
 		sock.destroy();
 		const headEnd = findHeadEnd(resRaw);
 		const status = statusOfBuffer(resRaw);
@@ -263,8 +326,9 @@ async function sendOne(opts) {
 	} catch (err) {
 		sock?.destroy();
 		const reason = err instanceof Error ? err.message : String(err);
+		const aborted = err instanceof AbortedError;
 		finishFlow(db, flowId, {
-			state: "error",
+			state: aborted ? "aborted" : "error",
 			error: reason,
 			durationMs: Date.now() - startedAt,
 		});
@@ -350,6 +414,7 @@ function resolveLocation(location, current) {
  * @param {boolean} [opts.followRedirects]
  * @param {number} [opts.maxRedirects]
  * @param {number} [opts.timeoutMs]
+ * @param {AbortSignal} [opts.signal] - aborts the send (and any follow-up hop)
  * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer, hops: number[] }>}
  */
 export async function sendRaw(opts) {
@@ -362,12 +427,17 @@ export async function sendRaw(opts) {
 	let last = { flowId: 0, status: null, resRaw: Buffer.alloc(0) };
 
 	for (let i = 0; i <= (opts.maxRedirects ?? DEFAULT_MAX_REDIRECTS); i++) {
+		if (opts.signal?.aborted) {
+			throw new AbortedError();
+		}
 		last = await sendOne({
 			db: opts.db,
 			blobStore: opts.blobStore,
 			raw,
 			source,
 			parentFlowId,
+			signal: opts.signal,
+			timeoutMs: opts.timeoutMs,
 		});
 		hops.push(last.flowId);
 		if (!(opts.followRedirects ?? false)) break;

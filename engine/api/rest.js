@@ -35,6 +35,9 @@ import {
 	DECODER_OPS,
 	transform,
 } from "../tools/decoder.js";
+import { isValidMatchPattern } from "../tools/intruder/diff.js";
+import { IntruderError } from "../tools/intruder/index.js";
+import { IntruderManager } from "../tools/intruder/manager.js";
 
 /** Only the shape the import consumes is validated; entries are lenient. */
 const HAR_SCHEMA = z.object({
@@ -132,6 +135,79 @@ const BODY_QUERY = z.object({
 	side: z.enum(["req", "res"]).default("res"),
 });
 
+const PAYLOAD_SOURCE = z.discriminatedUnion("type", [
+	z.object({
+		type: z.literal("manual"),
+		values: z.array(z.string().max(4096)).max(100000),
+	}),
+	z.object({
+		type: z.literal("range"),
+		from: z.number().int(),
+		to: z.number().int(),
+		step: z.number().int().positive().optional(),
+	}),
+	z.object({
+		type: z.literal("file"),
+		path: z.string().min(1).max(512),
+	}),
+]);
+
+const INTRUDER_PROCESSORS = z.object({
+	prefix: z.string().max(512).optional(),
+	suffix: z.string().max(512).optional(),
+	encode: z.enum(["none", "url", "base64", "hex"]).optional(),
+	hash: z.enum(["none", "md5", "sha1", "sha256"]).optional(),
+});
+
+const INTRUDER_CONFIG = z.object({
+	concurrency: z.number().int().min(1).max(64).optional(),
+	delay_ms: z.number().int().min(0).max(60000).optional(),
+	rate_per_sec: z.number().min(0).max(1000).optional(),
+	follow_redirects: z.boolean().optional(),
+	timeout_ms: z.number().int().min(100).max(300000).optional(),
+	baseline: z.boolean().optional(),
+});
+
+const INTRUDER_JOB = z.object({
+	raw_b64: z
+		.string()
+		.min(1)
+		.max(4 * 1024 * 1024),
+	mode: z.enum(["sniper", "pitchfork"]),
+	payload_sets: z.array(PAYLOAD_SOURCE).min(1).max(16),
+	processors: INTRUDER_PROCESSORS.optional(),
+	config: INTRUDER_CONFIG.optional(),
+	match_pattern: z
+		.string()
+		.max(512)
+		.refine(isValidMatchPattern, {
+			message: "match_pattern is not a valid RE2 pattern",
+		})
+		.optional(),
+});
+
+const INTRUDER_RESULTS_QUERY = z.object({
+	limit: z.coerce.number().int().min(1).max(10000).default(100),
+	offset: z.coerce.number().int().min(0).default(0),
+	sort: z
+		.enum([
+			"seq",
+			"position",
+			"payload",
+			"status",
+			"res_len",
+			"diff",
+			"matched",
+			"ts_ms",
+		])
+		.default("seq"),
+	order: z.enum(["asc", "desc"]).default("asc"),
+	matched_only: z
+		.enum(["0", "1"])
+		.transform((v) => v === "1")
+		.optional(),
+});
+
 /** Default POST body cap — a full Juice Shop session export fits below it. */
 const DEFAULT_BODY_LIMIT = 64 * 1024 * 1024;
 
@@ -163,6 +239,9 @@ function serializeFlow(row, opts = {}) {
  *   session (empty when no browser with CDP is running)
  * @property {import("../pipeline/intercept.js").InterceptQueue} [intercept]
  *   shared with the proxy; present = intercept endpoints exist (bc serve)
+ * @property {import("../tools/intruder/manager.js").IntruderManager} [intruder]
+ *   an existing manager; when absent one is created from `db`/`blobStore`
+ * @property {string} [payloadDir] - directory payload files are read from
  */
 
 /**
@@ -177,6 +256,13 @@ function serializeFlow(row, opts = {}) {
  */
 export function createApiApp(opts) {
 	const app = Fastify({ bodyLimit: opts.bodyLimit ?? DEFAULT_BODY_LIMIT });
+	const intruder =
+		opts.intruder ??
+		new IntruderManager({
+			db: opts.db,
+			blobStore: opts.blobStore ?? null,
+			payloadDir: opts.payloadDir ?? "data/payloads",
+		});
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
 	// plugin. Routes registered directly on `app` would silently miss the
@@ -552,6 +638,110 @@ export function createApiApp(opts) {
 			}
 		});
 
+		app.post("/v1/intruder/jobs", async (request, reply) => {
+			const parsed = INTRUDER_JOB.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			try {
+				const jobId = intruder.start({
+					raw: Buffer.from(parsed.data.raw_b64, "base64"),
+					mode: parsed.data.mode,
+					payload_sets: parsed.data.payload_sets,
+					processors: parsed.data.processors ?? {},
+					config: parsed.data.config ?? {},
+					match_pattern: parsed.data.match_pattern ?? "",
+				});
+				const job = intruder.getJob(jobId);
+				return reply.code(201).send({ job });
+			} catch (err) {
+				if (err instanceof IntruderError) {
+					const code = err.code === "out-of-scope" ? 403 : 422;
+					return reply
+						.code(code)
+						.send({ error: err.code, message: err.message });
+				}
+				return reply.code(422).send({
+					error: "job-failed",
+					message: err instanceof Error ? err.message : String(err),
+				});
+			}
+		});
+
+		app.get("/v1/intruder/jobs", async (request) => {
+			const parsed = z
+				.object({
+					limit: z.coerce.number().int().min(1).max(1000).default(50),
+					offset: z.coerce.number().int().min(0).default(0),
+				})
+				.safeParse(request.query);
+			const { limit, offset } = parsed.success
+				? parsed.data
+				: { limit: 50, offset: 0 };
+			return { jobs: intruder.listJobs({ limit, offset }) };
+		});
+
+		app.get("/v1/intruder/jobs/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const job = intruder.getJob(id);
+			if (job === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return { job };
+		});
+
+		app.get("/v1/intruder/jobs/:id/results", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			const parsed = INTRUDER_RESULTS_QUERY.safeParse(request.query);
+			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			return {
+				results: intruder.listResults(id, {
+					limit: parsed.data.limit,
+					offset: parsed.data.offset,
+					sort: parsed.data.sort,
+					order: parsed.data.order,
+					matchedOnly: parsed.data.matched_only,
+				}),
+			};
+		});
+
+		app.post("/v1/intruder/jobs/:id/pause", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const ok = intruder.pause(id);
+			if (!ok) return reply.code(404).send({ error: "not-running" });
+			return { job: intruder.getJob(id) };
+		});
+
+		app.post("/v1/intruder/jobs/:id/resume", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const ok = intruder.resume(id);
+			if (!ok) return reply.code(404).send({ error: "not-running" });
+			return { job: intruder.getJob(id) };
+		});
+
+		app.post("/v1/intruder/jobs/:id/cancel", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const ok = intruder.cancel(id);
+			if (!ok) return reply.code(404).send({ error: "not-running" });
+			return { job: intruder.getJob(id) };
+		});
+
 		app.get("/v1/events", { websocket: true }, (socket) => {
 			/** @param {unknown} payload */
 			const forward = (payload) => {
@@ -565,14 +755,18 @@ export function createApiApp(opts) {
 			/** @param {Record<string, unknown>} payload */
 			const onIntercept = (payload) =>
 				forward({ type: "intercept", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onIntruder = (payload) => forward({ type: "intruder", ...payload });
 			bus.on("flow", onFlow);
 			bus.on("conn_event", onConn);
 			bus.on("intercept", onIntercept);
+			bus.on("intruder", onIntruder);
 			// detach when the socket goes away — otherwise dead sockets pile up
 			socket.on("close", () => {
 				bus.off("flow", onFlow);
 				bus.off("conn_event", onConn);
 				bus.off("intercept", onIntercept);
+				bus.off("intruder", onIntruder);
 			});
 		});
 	});

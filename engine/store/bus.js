@@ -67,3 +67,20 @@ export function emitConnEvent(payload) {
 export function emitInterceptEvent(payload) {
 	bus.emit("intercept", payload);
 }
+
+/**
+ * @typedef {Object} IntruderEvent
+ * @property {"progress" | "finished" | "state"} event
+ * @property {number} job_id
+ * @property {number} [completed]
+ * @property {number} [total]
+ * @property {number} [matched]
+ * @property {"running" | "paused" | "done" | "cancelled" | "error"} [state]
+ */
+
+/**
+ * @param {IntruderEvent} payload
+ */
+export function emitIntruderEvent(payload) {
+	bus.emit("intruder", payload);
+}

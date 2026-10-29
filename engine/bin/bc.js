@@ -12,6 +12,7 @@ import { startProxyListener } from "../proxy/listener.js";
 import { loadOrCreateCa } from "../proxy/tls/ca.js";
 import { BlobStore } from "../store/blobs.js";
 import { openDb } from "../store/repo.js";
+import { IntruderManager } from "../tools/intruder/manager.js";
 
 // bc — burpclone command line.
 //
@@ -130,6 +131,11 @@ async function serve() {
 	const db = openDb(dbPath);
 	const blobStore = new BlobStore("data/blobs");
 	const intercept = new InterceptQueue();
+	const intruder = new IntruderManager({
+		db,
+		blobStore,
+		payloadDir: "data/payloads",
+	});
 	const proxy = await startProxyListener({
 		port: proxyPort,
 		db,
@@ -145,6 +151,7 @@ async function serve() {
 		db,
 		blobStore,
 		intercept,
+		intruder,
 		browser: {
 			open: async (openUrl) => {
 				const { executablePath } = await ensureChromeExecutable({
@@ -188,6 +195,7 @@ async function serve() {
 	console.log(`proxy : 127.0.0.1:${proxy.port}`);
 	console.log(`api   : http://127.0.0.1:${apiBound} (REST + /v1/events)`);
 	console.log(`CA SPKI: ${spkiPin}`);
+	console.log("payloads: data/payloads");
 	console.log("UI: pnpm ui  (dev server proxies /v1 here)");
 }
 
