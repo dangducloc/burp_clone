@@ -309,6 +309,29 @@ describe("intruder manager (M9)", () => {
 		expect(results.find((r) => r.matched === 1)?.payload).toBe("root");
 	});
 
+	it("matches the response head as well as the body", async () => {
+		const port = await origin((_s, res) => {
+			// a login form that signals success in a header, with an empty body
+			res(
+				"HTTP/1.1 302 Found\r\nLocation: /index.php\r\nContent-Length: 0\r\n\r\n",
+			);
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		const manager = new IntruderManager({ db, payloadDir: tmpdir() });
+
+		const jobId = manager.start({
+			raw: templateFor(port),
+			mode: "sniper",
+			payload_sets: [{ type: "manual", values: ["x"] }],
+			match_pattern: "Location: /index\\.php",
+		});
+		await manager.wait(jobId);
+
+		const results = manager.listResults(jobId);
+		expect(results[0]?.matched).toBe(1);
+	});
+
 	it("extracts the first capture group of the match", async () => {
 		const port = await origin((_s, res) => {
 			res("HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nuid=42\n");

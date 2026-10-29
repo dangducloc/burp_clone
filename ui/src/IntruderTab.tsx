@@ -264,7 +264,7 @@ export function IntruderTab({ run, version }: Props) {
 				<label className="muted">
 					grep
 					<input
-						placeholder="RE2 pattern"
+						placeholder="RE2 pattern (head + body)"
 						value={matchPattern}
 						onChange={(e) => setMatchPattern(e.target.value)}
 						style={{ width: 160, marginLeft: 4 }}

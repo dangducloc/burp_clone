@@ -322,7 +322,7 @@ export class IntruderManager {
 					signal: controller.signal,
 				});
 				const { body } = splitResponse(result.resRaw);
-				const hit = matchResponse(re, body);
+				const hit = matchResponse(re, result.resRaw);
 				addIntruderResult(this.db, {
 					jobId,
 					seq,

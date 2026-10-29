@@ -57,18 +57,24 @@ export function splitResponse(resRaw) {
 }
 
 /**
- * Runs the match pattern over a response body.
+ * Runs the match pattern over a response.
  *
- * The body is decoded as UTF-8 with replacement — binary payloads become
+ * The pattern is applied to the **whole** raw response — status line, headers
+ * and body — the same scope as Burp's "Grep - Match". Matching the head too
+ * matters: a login form that answers "302 → /index.php" on success and
+ * "302 → /login.php" on failure carries the signal in a header, and the body
+ * is empty.
+ *
+ * The response is decoded as UTF-8 with replacement — binary payloads become
  * noise but stay searchable on ASCII substrings, the same convention the
  * flow text index uses.
  * @param {InstanceType<typeof RE2> | null} re - compiled pattern, null = no filter
- * @param {Buffer} body
+ * @param {Buffer} resRaw - the complete response bytes
  * @returns {MatchResult}
  */
-export function matchResponse(re, body) {
+export function matchResponse(re, resRaw) {
 	if (re === null) return { matched: false, extracted: null };
-	const text = body.toString("utf8");
+	const text = resRaw.toString("utf8");
 	re.lastIndex = 0;
 	const m = re.exec(text);
 	if (m === null) return { matched: false, extracted: null };

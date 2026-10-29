@@ -60,6 +60,12 @@ Rendering a template re-frames the request: `syncContentLength()`
 payload almost always changes the body length and a stale length makes the
 origin server wait for bytes that never arrive.
 
+The grep filter is applied to the **whole** raw response — status line,
+headers and body — the same scope as Burp's "Grep - Match". The body alone
+is not enough: DVWA's login form answers a good login with "302 → index.php"
+and a bad one with "302 → login.php", with an empty body either way, so a
+body-only grep cannot tell the two apart.
+
 ## Consequences
 
 - Every Intruder request is a first-class flow: History, FTS search and the
