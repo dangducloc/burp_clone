@@ -51,6 +51,45 @@ describe("rules engine (RE2)", () => {
 		expect(out.toString("latin1")).toContain("Host: lab.local");
 	});
 
+	it("keeps the CRLF framing when a rule swallows the CR of a terminator", () => {
+		// RE2's "." matches the CR too, so "User-Agent: .*" used to eat it and
+		// leave a bare LF — strict servers answer 400 to such a request
+		const out = applyRules(
+			[rule("header", "User-Agent: .*", "User-Agent: burpclone-lab")],
+			"request",
+			REQ,
+		);
+		const text = out.toString("latin1");
+		expect(text).toContain("User-Agent: burpclone-lab\r\n");
+		expect(text).toContain("\r\n\r\n");
+		expect(text).not.toMatch(/[^\r]\n/);
+	});
+
+	it("keeps the CRLF framing for whole-request rules too", () => {
+		const out = applyRules(
+			[rule("request", "Host: .*", "Host: lab.local")],
+			"request",
+			REQ,
+		);
+		const text = out.toString("latin1");
+		expect(text).toContain("Host: lab.local\r\n");
+		expect(text).not.toMatch(/[^\r]\n/);
+	});
+
+	it("leaves LF-only messages alone", () => {
+		const lfReq = Buffer.from(
+			"GET /x HTTP/1.1\nHost: lab.local\nUser-Agent: bc-test\n\n",
+			"latin1",
+		);
+		const out = applyRules(
+			[rule("header", "User-Agent: .*", "User-Agent: other")],
+			"request",
+			lfReq,
+		);
+		expect(out.toString("latin1")).toContain("User-Agent: other\n");
+		expect(out.toString("latin1")).not.toContain("\r\n");
+	});
+
 	it("applies rules in order_index order", () => {
 		const rules = [
 			{ ...rule("request", "ZZTEST", "AAFINAL"), order_index: 2 },

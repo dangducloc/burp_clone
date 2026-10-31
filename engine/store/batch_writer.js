@@ -52,7 +52,14 @@ export class BatchWriter {
 		this.queue = [];
 		this.db.transaction(() => {
 			for (const op of ops) {
-				op();
+				try {
+					op();
+				} catch (error) {
+					// one failed write must neither roll back the whole batch
+					// nor take the engine down (e.g. a flow deleted while its
+					// text row was still queued)
+					console.error("BATCH WRITE FAILED:", error);
+				}
 			}
 		})();
 		return ops.length;

@@ -21,6 +21,7 @@ profiles/
 *.log
 .DS_Store
 
+.tmp/
 graphify-out/
 tests/fuzz/corpus/
 .playwright-mcp/

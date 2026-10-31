@@ -184,15 +184,15 @@ function check(name, ok, detail) {
 	results.push(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(46)} ${detail}`);
 }
 
-// 1. pitchfork: one username set, one password set, zipped by index — so
-//    both sets carry the same length
+// 1. pitchfork: one username set, one password set — the longest set decides
+//    the request count, the shorter one is cycled
 const pitchforkJob = manager.start({
 	raw: templateFor(target.body),
 	mode: "pitchfork",
 	payload_sets: [
 		{
 			type: "manual",
-			values: target.passwordList.map(() => target.correctUser),
+			values: [target.correctUser],
 		},
 		{ type: "manual", values: target.passwordList },
 	],

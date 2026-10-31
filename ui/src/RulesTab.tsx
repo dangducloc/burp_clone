@@ -48,7 +48,7 @@ export function RulesTab({ run }: Props) {
 					))}
 				</select>
 				<input
-					placeholder="regex (RE2), e.g. User-Agent: .*"
+					placeholder="regex (RE2), e.g. User-Agent: [^\r\n]*"
 					value={regex}
 					onChange={(e) => setRegex(e.target.value)}
 					style={{ flex: 1 }}

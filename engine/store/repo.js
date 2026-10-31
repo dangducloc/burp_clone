@@ -343,18 +343,30 @@ export function listFlows(db, opts = {}) {
  * @param {FlowText} text
  */
 export function recordFlowText(db, flowId, text) {
-	db.prepare(
-		`INSERT INTO flow_text (flow_id, host, target, req_headers, res_headers, req_body, res_body)
-		 VALUES (@flowId, @host, @target, @reqHeaders, @resHeaders, @reqBody, @resBody)`,
-	).run({
-		flowId,
-		host: text.host,
-		target: text.target,
-		reqHeaders: text.reqHeaders ?? null,
-		resHeaders: text.resHeaders ?? null,
-		reqBody: text.reqBody ?? null,
-		resBody: text.resBody ?? null,
-	});
+	try {
+		db.prepare(
+			`INSERT INTO flow_text (flow_id, host, target, req_headers, res_headers, req_body, res_body)
+			 VALUES (@flowId, @host, @target, @reqHeaders, @resHeaders, @reqBody, @resBody)`,
+		).run({
+			flowId,
+			host: text.host,
+			target: text.target,
+			reqHeaders: text.reqHeaders ?? null,
+			resHeaders: text.resHeaders ?? null,
+			reqBody: text.reqBody ?? null,
+			resBody: text.resBody ?? null,
+		});
+	} catch (error) {
+		// the flow can be deleted while this text row is still queued in the
+		// batch writer — the foreign key then fails and there is nothing left
+		// to index
+		if (
+			/** @type {{ code?: string }} */ (error).code !==
+			"SQLITE_CONSTRAINT_FOREIGNKEY"
+		) {
+			throw error;
+		}
+	}
 }
 
 /**

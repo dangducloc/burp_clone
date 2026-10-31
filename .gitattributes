@@ -1,0 +1,4 @@
+# Working tree always uses LF.
+# Biome formats with LF, so a Windows checkout with core.autocrlf=true would
+# rewrite text files with CRLF and make `pnpm lint` fail with format errors.
+* text=auto eol=lf

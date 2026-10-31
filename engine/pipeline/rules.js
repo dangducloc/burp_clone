@@ -14,6 +14,10 @@ import { findHeadEnd } from "../http/parser.js";
  *
  * When a replacement changes the body length, the Content-Length header is
  * recalculated so framing stays valid for the receiver.
+ *
+ * A rule can never break the head framing: RE2's "." matches the CR of a
+ * CRLF terminator, so a pattern like `User-Agent: .*` would otherwise leave
+ * bare LFs behind and strict servers would answer 400.
  */
 
 /** Buffers bigger than this skip the rule engine (size cap before regex). */
@@ -74,6 +78,32 @@ function fixContentLength(buf) {
 }
 
 /**
+ * Length of the head part of a message text: everything up to and including
+ * the first blank line. A blank line can be written with any mix of CR/LF,
+ * because a rule may have eaten a CR.
+ * @param {string} text
+ * @returns {number}
+ */
+function headLengthOf(text) {
+	const m = /\r?\n\r?\n/.exec(text);
+	return m === null ? text.length : m.index + m[0].length;
+}
+
+/**
+ * Restores CRLF framing in a head.
+ *
+ * RE2's "." excludes only LF, so a pattern like `User-Agent: .*` also matches
+ * the CR of the CRLF terminator: the replacement drops it and leaves a bare
+ * LF, which strict servers answer with 400. Every lone LF in the head becomes
+ * CRLF again, so a rule can never break the framing.
+ * @param {string} head
+ * @returns {string}
+ */
+function repairHeadFraming(head) {
+	return head.replace(/\r?\n/g, "\r\n");
+}
+
+/**
  * Applies one rule to the buffer; returns the (possibly) modified buffer.
  * @param {MrrRule} rule
  * @param {Buffer} buf
@@ -103,9 +133,19 @@ function applyOne(rule, buf) {
 	const replaced = slice.replace(re, rule.replacement);
 	if (replaced === slice) return buf;
 
+	let fixed = replaced;
+	if (rule.target === "header" || rule.target === "request") {
+		// a rule may have eaten the CR of a CRLF terminator — put it back
+		const head = slice.slice(0, headLengthOf(slice));
+		if (head.includes("\r\n")) {
+			const headEnd = headLengthOf(fixed);
+			fixed = repairHeadFraming(fixed.slice(0, headEnd)) + fixed.slice(headEnd);
+		}
+	}
+
 	const out = Buffer.concat([
 		buf.subarray(0, start),
-		Buffer.from(replaced, "latin1"),
+		Buffer.from(fixed, "latin1"),
 		buf.subarray(end),
 	]);
 	return start === 0 && end === buf.length ? out : fixContentLength(out);

@@ -23,10 +23,24 @@ function metaStr(item: InterceptItem, key: string): string {
 	return v === undefined || v === null ? "" : String(v);
 }
 
+/**
+ * The DOM textarea API strips \r (HTML spec), so anything typed or pasted
+ * ends up LF-only — most servers reject that. Normalize the head back to
+ * CRLF on send; the body is left untouched (binary-safe).
+ * @param {string} text
+ * @returns {string}
+ */
+function crlfHead(text: string): string {
+	const m = /\r?\n\r?\n/.exec(text);
+	const headEnd = m === null ? text.length : (m.index ?? 0) + m[0].length;
+	return text.slice(0, headEnd).replace(/\r?\n/g, "\r\n") + text.slice(headEnd);
+}
+
 /** Intercept queue (M5): each held request/response waits here until the
  * user forwards it (optionally edited), drops it, or the 30s timeout
  * auto-forwards the original bytes. Bytes are edited as latin1 — invalid
- * UTF-8 shows as mojibake but round-trips byte-exactly. */
+ * UTF-8 shows as mojibake. The browser editor cannot hold a CR, so an edited
+ * head is sent with CRLF line endings again (see {@link crlfHead}). */
 export function InterceptTab({ version, run }: Props) {
 	const [enabled, setEnabled] = useState(false);
 	const [items, setItems] = useState<InterceptItem[]>([]);
@@ -210,7 +224,7 @@ export function InterceptTab({ version, run }: Props) {
 								type="button"
 								disabled={!sel.dirty}
 								onClick={() =>
-									act(api.forwardIntercept(sel.id, btoa(sel.text)))
+									act(api.forwardIntercept(sel.id, btoa(crlfHead(sel.text))))
 								}
 							>
 								Forward edited
@@ -243,8 +257,9 @@ export function InterceptTab({ version, run }: Props) {
 							}}
 						/>
 						<p className="muted" style={{ padding: "0 8px 8px" }}>
-							edited as raw bytes (latin1) — non-UTF-8 shows mojibake but
-							round-trips exactly; editing is byte-exact
+							edited as raw bytes (latin1) — non-UTF-8 shows mojibake; the head
+							is sent with CRLF line endings again, because the browser editor
+							cannot hold a CR
 						</p>
 					</>
 				)}

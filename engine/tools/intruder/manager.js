@@ -89,7 +89,9 @@ export class IntruderError extends Error {
  *
  * Pitchfork: with a single payload set, that set is injected into every
  * position at once. With several sets, set *i* feeds position *i* and the
- * sets are zipped (the shortest set decides the request count, like Burp).
+ * sets are zipped — the longest set decides the request count and shorter
+ * sets are cycled (like Burp), so one username with a password list still
+ * tries every password.
  * @param {"sniper" | "pitchfork"} mode
  * @param {string[][]} sets - expanded payload sets
  * @param {number} positions - number of template positions
@@ -130,14 +132,15 @@ export function planRequests(mode, sets, positions) {
 		}
 		return planned;
 	}
-	const count = Math.min(...sets.map((s) => s.length));
+	const count = Math.max(...sets.map((s) => s.length));
 	for (let i = 0; i < count; i++) {
 		/** @type {Array<string | undefined>} */
 		const values = [];
 		/** @type {string[]} */
 		const labels = [];
 		for (let p = 0; p < positions; p++) {
-			const value = sets[p]?.[i] ?? "";
+			const set = sets[p] ?? [];
+			const value = set.length === 0 ? "" : set[i % set.length];
 			values.push(value);
 			labels.push(value);
 		}

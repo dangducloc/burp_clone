@@ -266,6 +266,21 @@ describe("flow text and search", () => {
 		expect(getFlow(db, id)).toBeUndefined();
 		expect(searchFlows(db, "deletemarker")).toHaveLength(0);
 	});
+
+	it("records text for a flow that was deleted while the row was queued", () => {
+		// the batch writer can still hold a text row for a flow the user just
+		// deleted — the foreign key then fails and must not take the engine down
+		const db = memoryDb();
+		const id = createFlow(db, flowInput());
+		deleteFlows(db, [id]);
+		expect(() =>
+			recordFlowText(db, id, {
+				host: "localhost",
+				target: "/",
+				reqHeaders: "late-marker",
+			}),
+		).not.toThrow();
+	});
 });
 
 describe("audit log and conn events", () => {
@@ -375,6 +390,17 @@ describe("BatchWriter", () => {
 		const writer = new BatchWriter(db, { maxBatch: 1000, flushMs: 60_000 });
 		writer.enqueue(() => createFlow(db, flowInput()));
 		writer.stop();
+		expect(listFlows(db, { limit: 10 })).toHaveLength(1);
+	});
+
+	it("keeps the batch alive when one write fails", () => {
+		const db = memoryDb();
+		const writer = new BatchWriter(db, { maxBatch: 1000, flushMs: 60_000 });
+		writer.enqueue(() => {
+			throw new Error("write failed");
+		});
+		writer.enqueue(() => createFlow(db, flowInput()));
+		expect(() => writer.stop()).not.toThrow();
 		expect(listFlows(db, { limit: 10 })).toHaveLength(1);
 	});
 });

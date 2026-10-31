@@ -244,6 +244,18 @@ describe("intruder request planning (M9)", () => {
 		expect(planned[0]?.values).toEqual(["u1", "p1"]);
 		expect(planned[1]?.values).toEqual(["u2", "p2"]);
 	});
+
+	it("pitchfork cycles the shorter set so one username tries every password", () => {
+		const planned = planRequests(
+			"pitchfork",
+			[["admin"], ["p1", "p2", "p3"]],
+			2,
+		);
+		expect(planned).toHaveLength(3);
+		expect(planned[0]?.values).toEqual(["admin", "p1"]);
+		expect(planned[1]?.values).toEqual(["admin", "p2"]);
+		expect(planned[2]?.values).toEqual(["admin", "p3"]);
+	});
 });
 
 describe("intruder manager (M9)", () => {
