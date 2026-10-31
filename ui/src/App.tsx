@@ -1,11 +1,14 @@
 ﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { BrowserTab } from "./BrowserTab";
+import { ComparerTab } from "./ComparerTab";
 import { DecoderTab } from "./DecoderTab";
 import { InterceptTab } from "./InterceptTab";
 import { IntruderTab } from "./IntruderTab";
+import { MacrosTab } from "./MacrosTab";
 import { RepeaterTab } from "./RepeaterTab";
 import { RulesTab } from "./RulesTab";
+import { SitemapTab } from "./SitemapTab";
 import { escapeControl } from "./text";
 import type { BrowserEvent, FlowDetail, FlowRow, ScopeRule } from "./types";
 
@@ -64,6 +67,9 @@ export function App() {
 		| "intruder"
 		| "decoder"
 		| "browser"
+		| "macros"
+		| "sitemap"
+		| "comparer"
 	>("history");
 	const [selectedBrowserEvent, setSelectedBrowserEvent] =
 		useState<BrowserEvent | null>(null);
@@ -319,6 +325,15 @@ export function App() {
 				<button type="button" onClick={() => setTab("browser")}>
 					Browser
 				</button>
+				<button type="button" onClick={() => setTab("macros")}>
+					Macros
+				</button>
+				<button type="button" onClick={() => setTab("sitemap")}>
+					Sitemap
+				</button>
+				<button type="button" onClick={() => setTab("comparer")}>
+					Comparer
+				</button>
 				{tab === "history" && (
 					<>
 						<input
@@ -338,6 +353,7 @@ export function App() {
 							<option value="import">import</option>
 							<option value="repeater">repeater</option>
 							<option value="intruder">intruder</option>
+							<option value="macro">macro</option>
 						</select>
 						<select
 							value={filters.inScope}
@@ -655,6 +671,12 @@ export function App() {
 				<DecoderTab run={run} />
 			) : tab === "browser" ? (
 				<BrowserTab run={run} />
+			) : tab === "macros" ? (
+				<MacrosTab run={run} />
+			) : tab === "sitemap" ? (
+				<SitemapTab run={run} />
+			) : tab === "comparer" ? (
+				<ComparerTab run={run} />
 			) : (
 				<InterceptTab version={interceptVersion} run={run} />
 			)}

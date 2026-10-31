@@ -154,3 +154,100 @@ export interface FlowEvent {
 	job_id?: number;
 	state?: string;
 }
+
+export interface MacroExtraction {
+	name: string;
+	pattern: string;
+}
+
+export interface Macro {
+	id: number;
+	ts_ms: number;
+	name: string;
+	request_b64: string;
+	extractions: MacroExtraction[];
+	tokens: Record<string, string>;
+	last_run_ms: number | null;
+	last_status: number | null;
+	last_error: string | null;
+	notes: string;
+}
+
+export interface MacroRunResult {
+	macro: Macro;
+	tokens: Record<string, string>;
+	missing: string[];
+	flow_id: number;
+	status: number | null;
+}
+
+export interface MacroResolveResult {
+	raw_b64: string;
+	tokens: Record<string, string>;
+	missing: string[];
+	used: string[];
+	runs: {
+		macro_id: number;
+		flow_id: number;
+		status: number | null;
+		tokens: Record<string, string>;
+		missing: string[];
+	}[];
+}
+
+export interface SitemapFile {
+	method: string;
+	target: string;
+	path: string;
+	query: string;
+	params: string[];
+	count: number;
+	last_ts: number;
+	statuses: number[];
+}
+
+export interface SitemapNode {
+	segment: string;
+	path: string;
+	children: SitemapNode[];
+	files: SitemapFile[];
+}
+
+export interface SitemapHost {
+	scheme: string;
+	host: string;
+	port: number;
+	count: number;
+	last_ts: number;
+	files: SitemapFile[];
+	nodes: SitemapNode[];
+}
+
+export interface Sitemap {
+	hosts: SitemapHost[];
+	flows: number;
+}
+
+export interface CompareRow {
+	type: "same" | "changed" | "only-a" | "only-b";
+	a: string | null;
+	b: string | null;
+	a_index: number | null;
+	b_index: number | null;
+}
+
+export interface CompareSummary {
+	equal: boolean;
+	a_lines: number;
+	b_lines: number;
+	same: number;
+	changed: number;
+	only_a: number;
+	only_b: number;
+	truncated: boolean;
+}
+
+export interface CompareResult {
+	rows: CompareRow[];
+	summary: CompareSummary;
+}

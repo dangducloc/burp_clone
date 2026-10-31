@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { escapeControl } from "./text";
-import type { RepeaterSendResult } from "./types";
+import type { Macro, RepeaterSendResult } from "./types";
 
 interface Props {
 	/** Set by "Send to Repeater" in History; applies to the active tab. */
@@ -106,6 +106,8 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	const [tabs, setTabs] = useState<RTab[]>(initial.tabs);
 	const [activeId, setActiveId] = useState(initial.activeId);
 	const [showEsc, setShowEsc] = useState(false);
+	const [macros, setMacros] = useState<Macro[]>([]);
+	const [macroIds, setMacroIds] = useState<number[]>([]);
 	const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
 	const lastSeq = useRef(0);
 
@@ -113,6 +115,14 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	useEffect(() => {
 		saveState(tabs, activeId);
 	}, [tabs, activeId]);
+
+	const refreshMacros = useCallback(async () => {
+		setMacros((await api.listMacros()).macros);
+	}, []);
+
+	useEffect(() => {
+		run(refreshMacros());
+	}, [refreshMacros, run]);
 
 	/** apply an incoming "Send to Repeater" once per seq bump */
 	useEffect(() => {
@@ -140,10 +150,23 @@ export function RepeaterTab({ importPayload, run }: Props) {
 				(async () => {
 					let result: RepeaterSendResult;
 					try {
-						result = await api.repeaterSend(
-							btoa(crlfHead(tab.reqText)),
-							tab.follow,
-						);
+						let rawB64 = btoa(crlfHead(tab.reqText));
+						if (macroIds.length > 0) {
+							// the macros run in the engine and their tokens are
+							// substituted before the request is sent — the editor
+							// shows the bytes that actually went out
+							const resolved = await api.resolveMacros(rawB64, macroIds);
+							if (resolved.missing.length > 0) {
+								throw new Error(
+									`unresolved macro tokens: ${resolved.missing.join(", ")}`,
+								);
+							}
+							rawB64 = resolved.raw_b64;
+							patch(tab.id, {
+								reqText: crlfHead(atob(resolved.raw_b64)),
+							});
+						}
+						result = await api.repeaterSend(rawB64, tab.follow);
 					} finally {
 						patch(tab.id, { sending: false });
 					}
@@ -165,7 +188,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 				})(),
 			);
 		},
-		[patch, run],
+		[patch, run, macroIds],
 	);
 
 	return (
@@ -238,6 +261,35 @@ export function RepeaterTab({ importPayload, run }: Props) {
 						borderRight: "1px solid #2c313a",
 					}}
 				>
+					{macros.length > 0 && (
+						<div
+							style={{
+								display: "flex",
+								gap: 8,
+								padding: "4px 8px",
+								flexWrap: "wrap",
+								borderBottom: "1px solid #2c313a",
+							}}
+						>
+							<span className="muted">macros:</span>
+							{macros.map((macro) => (
+								<label key={macro.id} className="muted">
+									<input
+										type="checkbox"
+										checked={macroIds.includes(macro.id)}
+										onChange={(e) =>
+											setMacroIds(
+												e.currentTarget.checked
+													? [...macroIds, macro.id]
+													: macroIds.filter((id) => id !== macro.id),
+											)
+										}
+									/>
+									{macro.name}
+								</label>
+							))}
+						</div>
+					)}
 					<textarea
 						value={active.reqText}
 						spellCheck={false}

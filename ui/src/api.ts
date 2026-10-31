@@ -1,6 +1,7 @@
 import type {
 	BrowserEvent,
 	BrowserTab,
+	CompareResult,
 	DecodeResult,
 	FlowDetail,
 	FlowRow,
@@ -9,9 +10,14 @@ import type {
 	IntruderJob,
 	IntruderMode,
 	IntruderResult,
+	Macro,
+	MacroExtraction,
+	MacroResolveResult,
+	MacroRunResult,
 	MrrRule,
 	RepeaterSendResult,
 	ScopeRule,
+	Sitemap,
 } from "./types";
 
 export type PayloadSource =
@@ -135,10 +141,15 @@ export const api = {
 		),
 	dropIntercept: (id: number) =>
 		send<{ dropped: number }>("POST", `/v1/intercept/${id}/drop`),
-	repeaterSend: (rawB64: string, followRedirects: boolean) =>
+	repeaterSend: (
+		rawB64: string,
+		followRedirects: boolean,
+		macroIds: number[] = [],
+	) =>
 		send<RepeaterSendResult>("POST", "/v1/repeater/send", {
 			raw_b64: rawB64,
 			follow_redirects: followRedirects,
+			...(macroIds.length > 0 ? { macro_ids: macroIds } : {}),
 		}),
 	decode: (
 		op: "base64" | "hex" | "url" | "html" | "gzip" | "jwt",
@@ -160,6 +171,7 @@ export const api = {
 		processors?: IntruderProcessors;
 		config?: IntruderJobOptions;
 		match_pattern?: string;
+		macro_ids?: number[];
 	}) => send<{ job: IntruderJob }>("POST", "/v1/intruder/jobs", body),
 	listIntruderJobs: () => get<{ jobs: IntruderJob[] }>("/v1/intruder/jobs"),
 	getIntruderJob: (id: number) =>
@@ -191,6 +203,36 @@ export const api = {
 				Object.entries(params).map(([k, v]) => [k, String(v)]),
 			)}`,
 		),
+	listMacros: () => get<{ macros: Macro[] }>("/v1/macros"),
+	createMacro: (body: {
+		name: string;
+		raw_b64: string;
+		extractions?: MacroExtraction[];
+		notes?: string;
+	}) => send<{ macro: Macro }>("POST", "/v1/macros", body),
+	updateMacro: (
+		id: number,
+		patch: {
+			name?: string;
+			raw_b64?: string;
+			extractions?: MacroExtraction[];
+			notes?: string;
+		},
+	) => send<{ macro: Macro }>("PATCH", `/v1/macros/${id}`, patch),
+	deleteMacro: (id: number) =>
+		send<{ deleted: number }>("DELETE", `/v1/macros/${id}`),
+	runMacro: (id: number) =>
+		send<MacroRunResult>("POST", `/v1/macros/${id}/run`, {}),
+	resolveMacros: (rawB64: string, macroIds: number[]) =>
+		send<MacroResolveResult>("POST", "/v1/macros/resolve", {
+			raw_b64: rawB64,
+			macro_ids: macroIds,
+		}),
+	sitemap: () => get<Sitemap>("/v1/sitemap"),
+	compare: (
+		a: { flow_id: number; side: "req" | "res" },
+		b: { flow_id: number; side: "req" | "res" },
+	) => send<CompareResult>("POST", "/v1/compare", { a, b }),
 	eventsUrl: () =>
 		`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1/events`,
 };

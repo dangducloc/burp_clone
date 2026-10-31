@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PayloadSource } from "./api";
 import { api } from "./api";
-import type { IntruderJob, IntruderResult } from "./types";
+import type { IntruderJob, IntruderResult, Macro } from "./types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */
@@ -111,11 +111,21 @@ export function IntruderTab({ run, version }: Props) {
 	const [order, setOrder] = useState<"asc" | "desc">("asc");
 	const [matchedOnly, setMatchedOnly] = useState(false);
 	const [starting, setStarting] = useState(false);
+	const [macros, setMacros] = useState<Macro[]>([]);
+	const [macroIds, setMacroIds] = useState<number[]>([]);
 
 	const refreshJobs = useCallback(async () => {
 		const { jobs: list } = await api.listIntruderJobs();
 		setJobs(list);
 	}, []);
+
+	const refreshMacros = useCallback(async () => {
+		setMacros((await api.listMacros()).macros);
+	}, []);
+
+	useEffect(() => {
+		run(refreshMacros());
+	}, [refreshMacros, run]);
 
 	useEffect(() => {
 		// `version` bumps whenever the engine reports Intruder progress
@@ -175,6 +185,7 @@ export function IntruderTab({ run, version }: Props) {
 							rate_per_sec: Number(ratePerSec) || 0,
 						},
 						...(matchPattern === "" ? {} : { match_pattern: matchPattern }),
+						...(macroIds.length > 0 ? { macro_ids: macroIds } : {}),
 					});
 					setActiveId(job.id);
 					await refreshJobs();
@@ -195,6 +206,7 @@ export function IntruderTab({ run, version }: Props) {
 		delayMs,
 		ratePerSec,
 		matchPattern,
+		macroIds,
 		refreshJobs,
 		run,
 	]);
@@ -307,6 +319,31 @@ export function IntruderTab({ run, version }: Props) {
 					</span>
 				)}
 			</div>
+
+			{macros.length > 0 && (
+				<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+					<span className="muted">macros:</span>
+					{macros.map((macro) => (
+						<label key={macro.id} className="muted">
+							<input
+								type="checkbox"
+								checked={macroIds.includes(macro.id)}
+								onChange={(e) =>
+									setMacroIds(
+										e.currentTarget.checked
+											? [...macroIds, macro.id]
+											: macroIds.filter((id) => id !== macro.id),
+									)
+								}
+							/>
+							{macro.name}
+						</label>
+					))}
+					<span className="muted">
+						the tokens are substituted into the template before the attack
+					</span>
+				</div>
+			)}
 
 			<div style={{ display: "flex", flex: 1, minHeight: 0, gap: 8 }}>
 				<div

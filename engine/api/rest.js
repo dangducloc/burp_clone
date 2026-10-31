@@ -25,11 +25,13 @@ import {
 	listFlows,
 	listRules,
 	listScopeRules,
+	listSitemapRows,
 	searchFlows,
 	setRuleEnabled,
 	setScopeRuleEnabled,
 	updateFlowAnnotations,
 } from "../store/repo.js";
+import { compareMessages } from "../tools/comparer.js";
 import {
 	DECODER_DIRECTIONS,
 	DECODER_OPS,
@@ -38,6 +40,13 @@ import {
 import { isValidMatchPattern } from "../tools/intruder/diff.js";
 import { IntruderError } from "../tools/intruder/index.js";
 import { IntruderManager } from "../tools/intruder/manager.js";
+import { isValidExtractionPattern } from "../tools/macro/extract.js";
+import {
+	MacroError,
+	MacroManager,
+	serializeMacro,
+} from "../tools/macro/manager.js";
+import { buildSitemap } from "../tools/sitemap.js";
 
 /** Only the shape the import consumes is validated; entries are lenient. */
 const HAR_SCHEMA = z.object({
@@ -50,9 +59,18 @@ const LIST_QUERY = z.object({
 	limit: z.coerce.number().int().min(1).max(10000).default(100),
 	offset: z.coerce.number().int().min(0).default(0),
 	source: z
-		.enum(["proxy", "repeater", "intruder", "agent", "browser", "import"])
+		.enum([
+			"proxy",
+			"repeater",
+			"intruder",
+			"macro",
+			"agent",
+			"browser",
+			"import",
+		])
 		.optional(),
 	host: z.string().min(1).max(253).optional(),
+	target: z.string().min(1).max(2048).optional(),
 	in_scope: z
 		.enum(["0", "1"])
 		.transform((v) => v === "1")
@@ -120,7 +138,58 @@ const REPEATER_SEND = z.object({
 		.min(1)
 		.max(4 * 1024 * 1024),
 	follow_redirects: z.boolean().optional(),
+	macro_ids: z.array(z.number().int().positive()).max(16).optional(),
 });
+
+/** One extraction rule of a macro (M10). */
+const MACRO_EXTRACTION = z.object({
+	name: z
+		.string()
+		.min(1)
+		.max(64)
+		.regex(/^[A-Za-z0-9_.-]+$/, "token names use letters, digits, _ - ."),
+	pattern: z.string().min(1).max(512).refine(isValidExtractionPattern, {
+		message: "pattern is not a valid RE2 pattern",
+	}),
+});
+
+const MACRO_INPUT = z.object({
+	name: z.string().min(1).max(128),
+	raw_b64: z
+		.string()
+		.min(1)
+		.max(4 * 1024 * 1024),
+	extractions: z.array(MACRO_EXTRACTION).max(16).optional(),
+	notes: z.string().max(4096).optional(),
+});
+
+const MACRO_PATCH = z
+	.object({
+		name: z.string().min(1).max(128).optional(),
+		raw_b64: z
+			.string()
+			.min(1)
+			.max(4 * 1024 * 1024)
+			.optional(),
+		extractions: z.array(MACRO_EXTRACTION).max(16).optional(),
+		notes: z.string().max(4096).optional(),
+	})
+	.strict();
+
+const MACRO_RESOLVE = z.object({
+	raw_b64: z
+		.string()
+		.min(1)
+		.max(4 * 1024 * 1024),
+	macro_ids: z.array(z.number().int().positive()).max(16).default([]),
+});
+
+const COMPARE_SIDE = z.object({
+	flow_id: z.number().int().positive(),
+	side: z.enum(["req", "res"]).default("res"),
+});
+
+const COMPARE_INPUT = z.object({ a: COMPARE_SIDE, b: COMPARE_SIDE }).strict();
 
 const DECODE_INPUT = z.object({
 	op: z.enum(DECODER_OPS),
@@ -184,6 +253,7 @@ const INTRUDER_JOB = z.object({
 			message: "match_pattern is not a valid RE2 pattern",
 		})
 		.optional(),
+	macro_ids: z.array(z.number().int().positive()).max(16).optional(),
 });
 
 const INTRUDER_RESULTS_QUERY = z.object({
@@ -229,6 +299,58 @@ function serializeFlow(row, opts = {}) {
 }
 
 /**
+ * Rebuilds one side of a flow as the raw message bytes (head + body), the
+ * way the wire carried it.
+ * @param {import("better-sqlite3").Database} db
+ * @param {import("../store/blobs.js").BlobStore | null} blobStore
+ * @param {number} flowId
+ * @param {"req" | "res"} side
+ * @returns {Buffer | null} null when the flow does not exist
+ */
+function flowMessage(db, blobStore, flowId, side) {
+	const flow = getFlow(db, flowId);
+	if (flow === undefined) return null;
+	if (side === "req") {
+		const body = getFlowBody(db, blobStore, flowId, "req") ?? Buffer.alloc(0);
+		return Buffer.concat([flow.req_head, body]);
+	}
+	const head = flow.res_head ?? Buffer.alloc(0);
+	const body = getFlowBody(db, blobStore, flowId, "res") ?? Buffer.alloc(0);
+	return Buffer.concat([head, body]);
+}
+
+/**
+ * Maps a macro or send failure to an HTTP reply.
+ * @param {import("fastify").FastifyReply} reply
+ * @param {unknown} err
+ * @returns {import("fastify").FastifyReply}
+ */
+function sendFailure(reply, err) {
+	if (err instanceof MacroError) {
+		const code =
+			err.code === "not-found" ? 404 : err.code === "out-of-scope" ? 403 : 422;
+		return reply.code(code).send({ error: err.code, message: err.message });
+	}
+	if (err instanceof OutOfScopeError) {
+		return reply.code(403).send({
+			error: "out-of-scope",
+			host: err.target.host,
+			port: err.target.port,
+			path: err.target.path,
+		});
+	}
+	if (err instanceof InvalidRequestError) {
+		return reply
+			.code(400)
+			.send({ error: "invalid-request", message: err.message });
+	}
+	return reply.code(502).send({
+		error: "send-failed",
+		message: err instanceof Error ? err.message : String(err),
+	});
+}
+
+/**
  * @typedef {Object} ApiAppOptions
  * @property {import("better-sqlite3").Database} db
  * @property {import("../store/blobs.js").BlobStore | null | undefined} [blobStore]
@@ -240,6 +362,8 @@ function serializeFlow(row, opts = {}) {
  * @property {import("../pipeline/intercept.js").InterceptQueue} [intercept]
  *   shared with the proxy; present = intercept endpoints exist (bc serve)
  * @property {import("../tools/intruder/manager.js").IntruderManager} [intruder]
+ *   an existing manager; when absent one is created from `db`/`blobStore`
+ * @property {import("../tools/macro/manager.js").MacroManager} [macros]
  *   an existing manager; when absent one is created from `db`/`blobStore`
  * @property {string} [payloadDir] - directory payload files are read from
  */
@@ -263,6 +387,9 @@ export function createApiApp(opts) {
 			blobStore: opts.blobStore ?? null,
 			payloadDir: opts.payloadDir ?? "data/payloads",
 		});
+	const macros =
+		opts.macros ??
+		new MacroManager({ db: opts.db, blobStore: opts.blobStore ?? null });
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
 	// plugin. Routes registered directly on `app` would silently miss the
@@ -288,7 +415,7 @@ export function createApiApp(opts) {
 					.code(400)
 					.send({ error: "invalid-query", message: parsed.error.message });
 			}
-			const { q, limit, offset, source, host, in_scope } = parsed.data;
+			const { q, limit, offset, source, host, target, in_scope } = parsed.data;
 			if (q !== undefined) {
 				const flows = searchFlows(opts.db, q, { limit, offset });
 				return {
@@ -301,6 +428,7 @@ export function createApiApp(opts) {
 				offset,
 				...(source !== undefined ? { source } : {}),
 				...(host !== undefined ? { host } : {}),
+				...(target !== undefined ? { target } : {}),
 				...(in_scope !== undefined ? { inScope: in_scope } : {}),
 			};
 			const flows = listFlows(opts.db, filters);
@@ -580,11 +708,27 @@ export function createApiApp(opts) {
 					.send({ error: "invalid-request", message: parsed.error.message });
 			}
 			const raw = Buffer.from(parsed.data.raw_b64, "base64");
+			/** @type {Buffer} */
+			let sendBytes = raw;
+			const macroIds = parsed.data.macro_ids ?? [];
+			if (macroIds.length > 0) {
+				try {
+					const resolved = await macros.resolve({ raw, macroIds });
+					if (resolved.missing.length > 0) {
+						return reply
+							.code(422)
+							.send({ error: "missing-tokens", missing: resolved.missing });
+					}
+					sendBytes = resolved.raw;
+				} catch (err) {
+					return sendFailure(reply, err);
+				}
+			}
 			try {
 				const result = await sendRaw({
 					db: opts.db,
 					blobStore: opts.blobStore,
-					raw,
+					raw: sendBytes,
 					source: "repeater",
 					followRedirects: parsed.data.follow_redirects,
 				});
@@ -645,9 +789,25 @@ export function createApiApp(opts) {
 					.code(400)
 					.send({ error: "invalid-request", message: parsed.error.message });
 			}
+			/** @type {Buffer} */
+			let raw = Buffer.from(parsed.data.raw_b64, "base64");
+			const macroIds = parsed.data.macro_ids ?? [];
+			if (macroIds.length > 0) {
+				try {
+					const resolved = await macros.resolve({ raw, macroIds });
+					if (resolved.missing.length > 0) {
+						return reply
+							.code(422)
+							.send({ error: "missing-tokens", missing: resolved.missing });
+					}
+					raw = resolved.raw;
+				} catch (err) {
+					return sendFailure(reply, err);
+				}
+			}
 			try {
 				const jobId = intruder.start({
-					raw: Buffer.from(parsed.data.raw_b64, "base64"),
+					raw,
 					mode: parsed.data.mode,
 					payload_sets: parsed.data.payload_sets,
 					processors: parsed.data.processors ?? {},
@@ -740,6 +900,180 @@ export function createApiApp(opts) {
 			const ok = intruder.cancel(id);
 			if (!ok) return reply.code(404).send({ error: "not-running" });
 			return { job: intruder.getJob(id) };
+		});
+
+		// --- M10: macros, sitemap, comparer --------------------------------
+
+		app.get("/v1/macros", async () => ({
+			macros: macros.list().map(serializeMacro),
+		}));
+
+		app.post("/v1/macros", async (request, reply) => {
+			const parsed = MACRO_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-macro", message: parsed.error.message });
+			}
+			try {
+				const id = macros.create({
+					name: parsed.data.name,
+					raw: Buffer.from(parsed.data.raw_b64, "base64"),
+					extractions: parsed.data.extractions ?? [],
+					notes: parsed.data.notes,
+				});
+				const macro = macros.get(id);
+				return reply.code(201).send({
+					macro: serializeMacro(
+						/** @type {import("../store/repo.js").MacroRow} */ (macro),
+					),
+				});
+			} catch (err) {
+				return sendFailure(reply, err);
+			}
+		});
+
+		app.post("/v1/macros/resolve", async (request, reply) => {
+			const parsed = MACRO_RESOLVE.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			try {
+				const resolved = await macros.resolve({
+					raw: Buffer.from(parsed.data.raw_b64, "base64"),
+					macroIds: parsed.data.macro_ids,
+				});
+				return {
+					raw_b64: resolved.raw.toString("base64"),
+					tokens: resolved.tokens,
+					missing: resolved.missing,
+					used: resolved.used,
+					runs: resolved.runs,
+				};
+			} catch (err) {
+				return sendFailure(reply, err);
+			}
+		});
+
+		app.get("/v1/macros/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const macro = macros.get(id);
+			if (macro === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return { macro: serializeMacro(macro) };
+		});
+
+		app.patch("/v1/macros/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			const parsed = MACRO_PATCH.safeParse(request.body);
+			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error?.message });
+			}
+			try {
+				const macro = macros.update(id, {
+					...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+					...(parsed.data.raw_b64 !== undefined
+						? { raw: Buffer.from(parsed.data.raw_b64, "base64") }
+						: {}),
+					...(parsed.data.extractions !== undefined
+						? { extractions: parsed.data.extractions }
+						: {}),
+					...(parsed.data.notes !== undefined
+						? { notes: parsed.data.notes }
+						: {}),
+				});
+				if (macro === undefined) {
+					return reply.code(404).send({ error: "not-found" });
+				}
+				return { macro: serializeMacro(macro) };
+			} catch (err) {
+				return sendFailure(reply, err);
+			}
+		});
+
+		app.delete("/v1/macros/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const ok = macros.remove(id);
+			if (!ok) return reply.code(404).send({ error: "not-found" });
+			return { deleted: 1 };
+		});
+
+		app.post("/v1/macros/:id/run", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			try {
+				const result = await macros.run(id);
+				return {
+					macro: serializeMacro(result.macro),
+					tokens: result.tokens,
+					missing: result.missing,
+					flow_id: result.flowId,
+					status: result.status,
+				};
+			} catch (err) {
+				return sendFailure(reply, err);
+			}
+		});
+
+		app.get("/v1/sitemap", async (request) => {
+			const parsed = z
+				.object({
+					host: z.string().min(1).max(253).optional(),
+					in_scope: z
+						.enum(["0", "1"])
+						.transform((v) => v === "1")
+						.optional(),
+				})
+				.safeParse(request.query);
+			const filters = parsed.success
+				? {
+						...(parsed.data.host !== undefined
+							? { host: parsed.data.host }
+							: {}),
+						...(parsed.data.in_scope !== undefined
+							? { inScope: parsed.data.in_scope }
+							: {}),
+					}
+				: {};
+			return buildSitemap(listSitemapRows(opts.db, filters));
+		});
+
+		app.post("/v1/compare", async (request, reply) => {
+			const parsed = COMPARE_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const a = flowMessage(
+				opts.db,
+				opts.blobStore ?? null,
+				parsed.data.a.flow_id,
+				parsed.data.a.side,
+			);
+			const b = flowMessage(
+				opts.db,
+				opts.blobStore ?? null,
+				parsed.data.b.flow_id,
+				parsed.data.b.side,
+			);
+			if (a === null || b === null) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return compareMessages(a, b);
 		});
 
 		app.get("/v1/events", { websocket: true }, (socket) => {
