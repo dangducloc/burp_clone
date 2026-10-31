@@ -79,6 +79,9 @@ export function App() {
 	const [repeaterImport, setRepeaterImport] = useState<{
 		text: string;
 		seq: number;
+		name?: string;
+		scheme?: "http" | "https";
+		port?: number;
 	} | null>(null);
 	const [live, setLive] = useState(false);
 	const [err, setErr] = useState<string | null>(null);
@@ -222,7 +225,10 @@ export function App() {
 		};
 	}, [refresh, openFlow]);
 
-	/** Loads a flow's exact request bytes into the Repeater tab. */
+	/** Loads a flow's exact request bytes into the Repeater tab. Each import
+	 * opens a NEW tab named after the flow (Burp-style) instead of
+	 * overwriting the active tab, and carries the flow's scheme/port so an
+	 * https flow does not leave the sender as plaintext http. */
 	const sendToRepeater = useCallback((flow: FlowDetail) => {
 		const head = atob(flow.req_head_b64); // latin1 — byte-exact
 		const rest =
@@ -235,6 +241,9 @@ export function App() {
 				setRepeaterImport({
 					text: `${head}${body === null ? "" : body}`,
 					seq: Date.now(),
+					name: `#${flow.id} ${flow.method} ${flow.target}`.slice(0, 40),
+					scheme: flow.scheme === "https" ? "https" : "http",
+					port: flow.port === 0 ? undefined : flow.port,
 				});
 				setTab("repeater");
 			})(),

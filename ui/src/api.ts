@@ -145,11 +145,15 @@ export const api = {
 		rawB64: string,
 		followRedirects: boolean,
 		macroIds: number[] = [],
+		scheme?: "http" | "https",
+		port?: number,
 	) =>
 		send<RepeaterSendResult>("POST", "/v1/repeater/send", {
 			raw_b64: rawB64,
 			follow_redirects: followRedirects,
 			...(macroIds.length > 0 ? { macro_ids: macroIds } : {}),
+			...(scheme !== undefined ? { scheme } : {}),
+			...(port !== undefined ? { port } : {}),
 		}),
 	decode: (
 		op: "base64" | "hex" | "url" | "html" | "gzip" | "jwt",

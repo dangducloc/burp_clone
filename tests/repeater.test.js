@@ -1,7 +1,13 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import tls from "node:tls";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiApp } from "../engine/api/rest.js";
 import { OutOfScopeError, sendRaw } from "../engine/pipeline/sender.js";
+import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
+import { LeafCertCache } from "../engine/proxy/tls/certs.js";
 import {
 	addScopeRule,
 	listAuditEntries,
@@ -11,9 +17,15 @@ import {
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
+/** @type {string[]} */
+const tempDirs = [];
 afterEach(async () => {
 	for (const c of cleanups.reverse()) await c();
 	cleanups.length = 0;
+});
+afterEach(() => {
+	for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+	tempDirs.length = 0;
 });
 
 /**
@@ -295,5 +307,136 @@ describe("repeater + decoder over REST", () => {
 		});
 		expect(bad.statusCode).toBe(422);
 		expect(bad.json().error).toBe("decode-failed");
+	});
+});
+
+/**
+ * HTTPS origin with its own CA + leaf (independent from the proxy CA) that
+ * answers every request with a scripted response.
+ * @param {string} host
+ * @param {(seen: string) => string} respond - returns the raw response bytes
+ * @returns {Promise<number>} port
+ */
+async function tlsOrigin(host, respond) {
+	const caDir = mkdtempSync(join(tmpdir(), "bc-rep-ca-"));
+	tempDirs.push(caDir);
+	const ca = await loadOrCreateCa(caDir);
+	const leaf = await new LeafCertCache(ca).forHost(host);
+	/** @type {Set<tls.TLSSocket>} */
+	const sockets = new Set();
+	const server = tls.createServer(
+		{ key: leaf.key, cert: leaf.cert },
+		(sock) => {
+			sockets.add(sock);
+			/** @type {Buffer[]} */
+			const chunks = [];
+			sock.on("data", (/** @type {Buffer} */ d) => {
+				chunks.push(d);
+				const seen = Buffer.concat(chunks).toString("latin1");
+				if (seen.includes("\r\n\r\n")) {
+					sock.write(Buffer.from(respond(seen), "latin1"));
+				}
+			});
+		},
+	);
+	await new Promise((resolve) =>
+		server.listen(0, "127.0.0.1", () => resolve(undefined)),
+	);
+	cleanups.push(async () => {
+		for (const s of sockets) s.destroy();
+		await new Promise((resolve) => server.close(() => resolve(undefined)));
+	});
+	return /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+}
+
+describe("scheme and port hints (Send to Repeater on a captured flow)", () => {
+	it("sends a captured https flow as https when the caller says so", {
+		timeout: 20000,
+	}, async () => {
+		// an https flow is captured origin-form with a bare Host header —
+		// without the hint the sender would infer plaintext http:80
+		const port = await tlsOrigin(
+			"127.0.0.1",
+			() => "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nOKAY",
+		);
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			"GET /login.jsp HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+			"latin1",
+		);
+		const result = await sendRaw({ db, raw, scheme: "https", port });
+		expect(result.status).toBe(200);
+
+		const flows = listFlows(db, { source: "repeater" });
+		expect(flows).toHaveLength(1);
+		expect(flows[0]?.scheme).toBe("https");
+		expect(flows[0]?.port).toBe(port);
+	});
+
+	it("lets an explicit port in the request win over the port hint", {
+		timeout: 20000,
+	}, async () => {
+		let originSawAnything = false;
+		const port = await origin((_seen, res) => {
+			originSawAnything = true;
+			res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		// Host states the origin's real port — the hint (a different port)
+		// must not override the bytes the user sent
+		const raw = Buffer.from(
+			`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		const result = await sendRaw({ db, raw, scheme: "http", port: 59999 });
+		expect(result.status).toBe(200);
+		expect(originSawAnything).toBe(true);
+
+		const flows = listFlows(db, { source: "repeater" });
+		expect(flows[0]?.port).toBe(port);
+	});
+
+	it("applies the hint to the first hop only, redirects route themselves", {
+		timeout: 20000,
+	}, async () => {
+		let plainSeen = false;
+		const plainPort = await origin((_seen, res) => {
+			plainSeen = true;
+			res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+		});
+		const tlsPort = await tlsOrigin("127.0.0.1", (seen) =>
+			seen.includes("GET /first")
+				? `HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:${plainPort}/second\r\nContent-Length: 0\r\n\r\n`
+				: "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+		);
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			"GET /first HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+			"latin1",
+		);
+		const result = await sendRaw({
+			db,
+			raw,
+			scheme: "https",
+			port: tlsPort,
+			followRedirects: true,
+		});
+		expect(result.status).toBe(200);
+		expect(plainSeen).toBe(true);
+
+		const flows = listFlows(db, { source: "repeater" });
+		expect(flows).toHaveLength(2);
+		const [second, first] = [flows[0], flows[1]];
+		// hop 1: https with the hint; hop 2: plaintext http from Location,
+		// NOT the https hint
+		expect(first?.scheme).toBe("https");
+		expect(second?.scheme).toBe("http");
+		expect(second?.port).toBe(plainPort);
 	});
 });

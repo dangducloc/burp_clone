@@ -160,6 +160,28 @@ function statusOfBuffer(resRaw) {
 }
 
 /**
+ * The port the request states explicitly, null when it does not. An
+ * absolute-form target or a `Host: host:port` header pins the port; a bare
+ * `Host: host` does not (the 80 is an inference, not a statement).
+ * @param {import("../http/model.js").HttpHead} req
+ * @returns {number | null}
+ */
+function explicitPort(req) {
+	if (req.target !== undefined && /^https?:\/\//i.test(req.target)) {
+		try {
+			const u = new URL(req.target);
+			return u.port === "" ? null : Number(u.port);
+		} catch {
+			return null;
+		}
+	}
+	const host = findHeader(req.headers, "host");
+	if (host === null) return null;
+	const m = /:(\d+)$/.exec(host.trim());
+	return m === null ? null : Number(m[1]);
+}
+
+/**
  * Routes + sends one request and records the flow.
  * @param {object} opts
  * @param {import("better-sqlite3").Database} opts.db
@@ -169,6 +191,10 @@ function statusOfBuffer(resRaw) {
  * @param {number | null} [opts.parentFlowId] - redirect chain linking
  * @param {number} [opts.timeoutMs]
  * @param {AbortSignal} [opts.signal] - aborts the send; the flow ends `aborted`
+ * @param {"http" | "https"} [opts.scheme] - caller's scheme hint (e.g. from a
+ *   captured flow); the request's own bytes always win when they state one
+ * @param {number} [opts.port] - caller's port hint, used only when the
+ *   request does not state a port itself
  * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer }>}
  */
 async function sendOne(opts) {
@@ -188,23 +214,44 @@ async function sendOne(opts) {
 			"cannot route request: no absolute-form target or Host header",
 		);
 	}
-	const scheme = req.target?.startsWith("https://") ? "https" : "http";
+	// scheme: an absolute-form target states its own; otherwise the caller's
+	// hint (a captured flow's scheme) beats the http default
+	const absoluteForm =
+		req.target !== undefined && /^https?:\/\//i.test(req.target);
+	const scheme =
+		!absoluteForm && opts.scheme !== undefined
+			? opts.scheme
+			: req.target?.startsWith("https://")
+				? "https"
+				: "http";
+	// port: an explicit port in the request always wins; the hint fills the
+	// gap the bare Host header leaves (defaulting to 80 would turn a captured
+	// https flow into a plaintext request)
+	const port =
+		opts.port !== undefined && explicitPort(req) === null
+			? opts.port
+			: target.port;
+	const routedTarget = { ...target, port };
 
 	// ADR-9 tier 2: tool-initiated traffic only ever touches in-scope targets
-	const inScope = matchScope(listScopeRules(db), target.host, target.path);
+	const inScope = matchScope(
+		listScopeRules(db),
+		routedTarget.host,
+		routedTarget.path,
+	);
 	if (!inScope) {
 		addAuditEntry(db, {
 			actor: "system",
 			action: "send-blocked-out-of-scope",
 			params: JSON.stringify({
 				source,
-				host: target.host,
-				port: target.port,
-				path: target.path,
+				host: routedTarget.host,
+				port: routedTarget.port,
+				path: routedTarget.path,
 			}),
-			resultSummary: `blocked ${source} send to ${target.host}:${target.port}`,
+			resultSummary: `blocked ${source} send to ${routedTarget.host}:${routedTarget.port}`,
 		});
-		throw new OutOfScopeError(target);
+		throw new OutOfScopeError(routedTarget);
 	}
 
 	// already aborted before anything was opened — no flow, no connection
@@ -222,10 +269,10 @@ async function sendOne(opts) {
 	const flowId = createFlow(db, {
 		source,
 		scheme,
-		host: target.host,
-		port: target.port,
+		host: routedTarget.host,
+		port: routedTarget.port,
 		method: req.method ?? "GET",
-		target: target.path,
+		target: routedTarget.path,
 		httpVersion: req.version ?? null,
 		reqHead,
 		reqBody: storedReq,
@@ -236,10 +283,10 @@ async function sendOne(opts) {
 		kind: "new",
 		id: flowId,
 		scheme,
-		host: target.host,
-		port: target.port,
+		host: routedTarget.host,
+		port: routedTarget.port,
 		method: req.method ?? "GET",
-		target: target.path,
+		target: routedTarget.path,
 	});
 
 	/** @type {net.Socket | null} */
@@ -248,13 +295,15 @@ async function sendOne(opts) {
 		sock =
 			scheme === "https"
 				? tls.connect({
-						host: target.host,
-						port: target.port,
-						servername: net.isIP(target.host) ? undefined : target.host,
+						host: routedTarget.host,
+						port: routedTarget.port,
+						servername: net.isIP(routedTarget.host)
+							? undefined
+							: routedTarget.host,
 						ALPNProtocols: ["http/1.1"],
 						rejectUnauthorized: false,
 					})
-				: net.connect(target.port, target.host);
+				: net.connect(routedTarget.port, routedTarget.host);
 		sock.setNoDelay(true);
 		await new Promise((resolve, reject) => {
 			/** @param {Error} err */
@@ -306,8 +355,8 @@ async function sendOne(opts) {
 			resBody: storedRes,
 		});
 		recordFlowText(db, flowId, {
-			host: target.host,
-			target: target.path,
+			host: routedTarget.host,
+			target: routedTarget.path,
 			reqHeaders: decodeText(reqHead),
 			resHeaders: decodeText(
 				headEnd === -1 ? resRaw : resRaw.subarray(0, headEnd),
@@ -321,7 +370,12 @@ async function sendOne(opts) {
 					: resRaw.subarray(headEnd, headEnd + storedRes.len),
 			),
 		});
-		emitFlowEvent({ kind: "done", id: flowId, host: target.host, status });
+		emitFlowEvent({
+			kind: "done",
+			id: flowId,
+			host: routedTarget.host,
+			status,
+		});
 		return { flowId, status, resRaw };
 	} catch (err) {
 		sock?.destroy();
@@ -335,7 +389,7 @@ async function sendOne(opts) {
 		emitFlowEvent({
 			kind: "done",
 			id: flowId,
-			host: target.host,
+			host: routedTarget.host,
 			status: null,
 		});
 		throw err;
@@ -406,6 +460,10 @@ function resolveLocation(location, current) {
  * Sends one request (optionally following redirects, each hop recorded as
  * its own flow linked via parent_flow_id). Scope is re-checked per hop — a
  * redirect to an out-of-scope host is blocked exactly like a direct send.
+ *
+ * The caller's scheme/port hints (e.g. a captured flow's https:443) apply to
+ * the first hop only; each redirect hop derives its own scheme and port from
+ * the Location header.
  * @param {object} opts
  * @param {import("better-sqlite3").Database} opts.db
  * @param {Buffer} opts.raw
@@ -415,6 +473,10 @@ function resolveLocation(location, current) {
  * @param {number} [opts.maxRedirects]
  * @param {number} [opts.timeoutMs]
  * @param {AbortSignal} [opts.signal] - aborts the send (and any follow-up hop)
+ * @param {"http" | "https"} [opts.scheme] - first-hop scheme hint; the
+ *   request's own bytes win when they state a scheme
+ * @param {number} [opts.port] - first-hop port hint, used only when the
+ *   request does not state a port itself
  * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer, hops: number[] }>}
  */
 export async function sendRaw(opts) {
@@ -438,6 +500,11 @@ export async function sendRaw(opts) {
 			parentFlowId,
 			signal: opts.signal,
 			timeoutMs: opts.timeoutMs,
+			// the hints describe the flow the caller captured — redirect hops
+			// route themselves from the Location header
+			...(parentFlowId === null
+				? { scheme: opts.scheme, port: opts.port }
+				: {}),
 		});
 		hops.push(last.flowId);
 		if (!(opts.followRedirects ?? false)) break;

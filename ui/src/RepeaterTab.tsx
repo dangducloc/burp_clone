@@ -4,8 +4,14 @@ import { escapeControl } from "./text";
 import type { Macro, RepeaterSendResult } from "./types";
 
 interface Props {
-	/** Set by "Send to Repeater" in History; applies to the active tab. */
-	importPayload: { text: string; seq: number } | null;
+	/** Set by "Send to Repeater" in History; opens a NEW tab per import. */
+	importPayload: {
+		text: string;
+		seq: number;
+		name?: string;
+		scheme?: "http" | "https";
+		port?: number;
+	} | null;
 	/** Surfaces async failures to the app-wide error banner. */
 	run: (p: Promise<unknown>) => void;
 }
@@ -22,6 +28,11 @@ interface RTab {
 	name: string;
 	reqText: string;
 	follow: boolean;
+	/** The captured flow's scheme — sent as a hint so an https flow does not
+	 * leave as plaintext http. */
+	scheme?: "http" | "https";
+	/** The captured flow's port — used only when the request states none. */
+	port?: number;
 	res: { status: number | null; text: string; flowId: number } | null;
 	history: SendRecord[];
 	sending: boolean;
@@ -124,18 +135,25 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		run(refreshMacros());
 	}, [refreshMacros, run]);
 
-	/** apply an incoming "Send to Repeater" once per seq bump */
+	/** Apply an incoming "Send to Repeater" once per seq bump: it opens a NEW
+	 * tab for the flow (named after it) instead of overwriting whatever the
+	 * active tab holds — two flows of the same host must not clobber each
+	 * other, and an edited request must never be silently replaced. */
 	useEffect(() => {
 		if (importPayload === null || importPayload.seq === lastSeq.current) return;
 		lastSeq.current = importPayload.seq;
-		setTabs((prev) =>
-			prev.map((t) =>
-				t.id === activeId
-					? { ...t, reqText: importPayload.text, res: null }
-					: t,
-			),
-		);
-	}, [importPayload, activeId]);
+		const created = {
+			...newTab(),
+			...(importPayload.name !== undefined && importPayload.name !== ""
+				? { name: importPayload.name }
+				: {}),
+			reqText: importPayload.text,
+			scheme: importPayload.scheme,
+			port: importPayload.port,
+		};
+		setTabs((prev) => [...prev, created]);
+		setActiveId(created.id);
+	}, [importPayload]);
 
 	const patch = useCallback((id: number, changes: Partial<RTab>) => {
 		setTabs((prev) =>
@@ -166,7 +184,13 @@ export function RepeaterTab({ importPayload, run }: Props) {
 								reqText: crlfHead(atob(resolved.raw_b64)),
 							});
 						}
-						result = await api.repeaterSend(rawB64, tab.follow);
+						result = await api.repeaterSend(
+							rawB64,
+							tab.follow,
+							macroIds,
+							tab.scheme,
+							tab.port,
+						);
 					} finally {
 						patch(tab.id, { sending: false });
 					}
