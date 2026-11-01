@@ -45,6 +45,8 @@ import { isWebSocketUpgrade } from "./ws_passthrough.js";
  * @property {number} [timeoutMs] - idle socket timeout, default 30000
  * @property {import("../pipeline/intercept.js").InterceptQueue} [intercept] - shared
  *   queue; when enabled, requests/responses are held for user action (M5)
+ * @property {import("../pipeline/hooks.js").HookRegistry} [hooks] - observe-only
+ *   on_request/on_response hooks (M12); fire-and-forget, never mutates traffic
  */
 
 /**
@@ -77,6 +79,7 @@ export async function startProxyListener(opts) {
 	const ca = opts.ca ?? null;
 	const noMitmHosts = opts.noMitmHosts ?? [];
 	const intercept = opts.intercept ?? null;
+	const hooks = opts.hooks ?? null;
 	const leafCache = ca !== null ? new LeafCertCache(ca) : null;
 	/** @type {Set<net.Socket>} */
 	const sockets = new Set();
@@ -232,6 +235,7 @@ export async function startProxyListener(opts) {
 				connectTarget: meta.connectTarget ?? null,
 				isSelfTarget,
 				intercept,
+				hooks: hooks ?? undefined,
 				idleTimeoutMs: timeoutMs,
 				onSettled: (keepAlive) => {
 					exchange = null;
@@ -442,7 +446,7 @@ class Exchange {
 	 * @param {net.Socket} client
 	 * @param {import("../http/model.js").HttpHead} req
 	 * @param {Buffer} rawRequest - exact client bytes for this message
-	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, idleTimeoutMs: number, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null) => void }} ctx
+	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, idleTimeoutMs: number, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null) => void, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx
 	 */
 	constructor(client, req, rawRequest, ctx) {
 		this.client = client;
@@ -460,6 +464,7 @@ class Exchange {
 		this.idleTimeoutMs = ctx.idleTimeoutMs;
 		this.registerUpstream = ctx.registerUpstream ?? null;
 		this.connEvent = ctx.connEvent ?? null;
+		this.hooks = ctx.hooks ?? null;
 		this.onSettled = ctx.onSettled;
 		this.maxHeadBytes = ctx.maxHeadBytes;
 		this.maxBodyBytes = ctx.maxBodyBytes;
@@ -561,6 +566,22 @@ class Exchange {
 				method: this.req.method ?? "GET",
 				target: target.path,
 			});
+			// M12 hooks: observe-only, fire-and-forget — the id is only known
+			// here, inside the queued write
+			this.hooks?.dispatch(
+				"on_request",
+				{
+					flowId: holder.id,
+					scheme: this.scheme,
+					host: target.host,
+					port: target.port,
+					method: this.req.method ?? "GET",
+					target: target.path,
+					reqHead: this.reqHead,
+					reqBody: this.reqBodyRaw,
+				},
+				this.connEvent ?? undefined,
+			);
 		});
 
 		// outgoing bytes: M&R first, then the intercept gate
@@ -763,6 +784,22 @@ class Exchange {
 				status: Number.isFinite(status) ? status : null,
 				length: storedRes.len,
 			});
+			this.hooks?.dispatch(
+				"on_response",
+				{
+					flowId: this.holder.id,
+					scheme: this.scheme,
+					host: this.targetHost,
+					port: this.targetPort ?? 0,
+					method: this.req.method ?? "GET",
+					target: this.targetPath,
+					status: Number.isFinite(status) ? status : null,
+					reqHead: this.reqHead,
+					resHead,
+					resBody: resBodyRaw,
+				},
+				this.connEvent ?? undefined,
+			);
 		});
 		const closeRequested =
 			connectionWants(this.req.headers, "close") ||

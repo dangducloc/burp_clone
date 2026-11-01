@@ -1309,3 +1309,99 @@ export function listSitemapRows(db, opts = {}) {
 		ORDER BY host, port, target, method`;
 	return /** @type {SitemapRow[]} */ (db.prepare(sql).all(params));
 }
+
+/**
+ * @typedef {Object} PassiveFindingInput
+ * @property {string} id - check id
+ * @property {"low" | "medium" | "high"} severity
+ * @property {string} title
+ * @property {string} detail
+ */
+
+/**
+ * Replaces the passive findings of one flow with the given list. Scans are
+ * idempotent: rescanning the same response yields the same rows.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} flowId
+ * @param {PassiveFindingInput[]} findings
+ * @returns {number} number of stored findings
+ */
+export function savePassiveFindings(db, flowId, findings) {
+	const replace = db.transaction(
+		/**
+		 * @param {number} flowId
+		 * @param {PassiveFindingInput[]} findings
+		 */
+		(flowId, findings) => {
+			db.prepare("DELETE FROM passive_finding WHERE flow_id = @flowId").run({
+				flowId,
+			});
+			const insert = db.prepare(
+				`INSERT INTO passive_finding (flow_id, ts_ms, check_id, severity, title, detail)
+				 VALUES (@flowId, @tsMs, @checkId, @severity, @title, @detail)`,
+			);
+			const tsMs = Date.now();
+			for (const f of findings) {
+				insert.run({
+					flowId,
+					tsMs,
+					checkId: f.id,
+					severity: f.severity,
+					title: f.title,
+					detail: f.detail,
+				});
+			}
+		},
+	);
+	replace(flowId, findings);
+	return findings.length;
+}
+
+/**
+ * @typedef {Object} PassiveFindingRow
+ * @property {number} id
+ * @property {number} flow_id
+ * @property {number} ts_ms
+ * @property {string} check_id
+ * @property {"low" | "medium" | "high"} severity
+ * @property {string} title
+ * @property {string} detail
+ * @property {string} [host]
+ * @property {string} [target]
+ */
+
+/**
+ * @typedef {Object} ListPassiveOptions
+ * @property {number} [limit] - defaults to 200
+ * @property {number} [offset]
+ * @property {string} [checkId]
+ * @property {"low" | "medium" | "high"} [severity]
+ */
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {ListPassiveOptions} [opts]
+ * @returns {PassiveFindingRow[]}
+ */
+export function listPassiveFindings(db, opts = {}) {
+	const limit = opts.limit ?? 200;
+	const offset = opts.offset ?? 0;
+	/** @type {string[]} */
+	const where = [];
+	/** @type {Record<string, unknown>} */
+	const params = { limit, offset };
+	if (opts.checkId !== undefined) {
+		where.push("f.check_id = @checkId");
+		params.checkId = opts.checkId;
+	}
+	if (opts.severity !== undefined) {
+		where.push("f.severity = @severity");
+		params.severity = opts.severity;
+	}
+	const sql = `SELECT f.*, fl.host, fl.target
+		FROM passive_finding f JOIN flow fl ON fl.id = f.flow_id
+		${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""}
+		ORDER BY f.severity DESC, f.ts_ms DESC, f.id DESC
+		LIMIT @limit OFFSET @offset`;
+	return /** @type {PassiveFindingRow[]} */ (db.prepare(sql).all(params));
+}

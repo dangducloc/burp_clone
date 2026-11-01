@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { runMcpServer } from "../api/mcp_server.js";
 import { createApiApp } from "../api/rest.js";
 import {
 	computeSpkiPin,
@@ -7,6 +8,7 @@ import {
 	pickFreePort,
 } from "../browser/launcher.js";
 import { createBrowserRecorder } from "../browser/recorder.js";
+import { HookRegistry } from "../pipeline/hooks.js";
 import { InterceptQueue } from "../pipeline/intercept.js";
 import { startProxyListener } from "../proxy/listener.js";
 import { loadOrCreateCa } from "../proxy/tls/ca.js";
@@ -39,6 +41,8 @@ function usage() {
 commands:
   serve                     proxy + REST/WS API for the UI
       [--proxy-port 8080] [--api-port 8081] [--db data/proxy.sqlite]
+  mcp                       MCP server (stdio) over the same project database
+      [--db data/proxy.sqlite]
   browser open [url]        start the proxy + open an isolated Chrome for Testing
       [--proxy-port 8080]   proxy listen port (default 8080)
       [--db data/proxy.sqlite]  project database path
@@ -131,6 +135,7 @@ async function serve() {
 	const db = openDb(dbPath);
 	const blobStore = new BlobStore("data/blobs");
 	const intercept = new InterceptQueue();
+	const hooks = new HookRegistry();
 	const intruder = new IntruderManager({
 		db,
 		blobStore,
@@ -142,6 +147,7 @@ async function serve() {
 		ca,
 		blobStore,
 		intercept,
+		hooks,
 	});
 
 	const spkiPin = computeSpkiPin(ca.certPem);
@@ -151,6 +157,7 @@ async function serve() {
 		db,
 		blobStore,
 		intercept,
+		hooks,
 		intruder,
 		browser: {
 			open: async (openUrl) => {
@@ -200,6 +207,14 @@ async function serve() {
 }
 
 async function main() {
+	if (command === "mcp") {
+		const dbPath = flagValue("--db") ?? "data/proxy.sqlite";
+		await runMcpServer({
+			db: openDb(dbPath),
+			blobStore: new BlobStore("data/blobs"),
+		});
+		return;
+	}
 	if (command === "serve") {
 		await serve();
 		return;

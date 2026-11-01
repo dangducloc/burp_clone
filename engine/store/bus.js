@@ -84,3 +84,14 @@ export function emitInterceptEvent(payload) {
 export function emitIntruderEvent(payload) {
 	bus.emit("intruder", payload);
 }
+
+/**
+ * Hook dispatch snapshot, forwarded as `{ type: "hook", ...payload }` on
+ * /events. Fields: hook_id, hook_name, event ("on_request" | "on_response"),
+ * flow_id, scheme, host, port, method, target, status?, req_head_b64,
+ * res_head_b64?, req_body_b64?, res_body_b64?.
+ * @param {Record<string, unknown>} payload
+ */
+export function emitHookEvent(payload) {
+	bus.emit("hook", payload);
+}

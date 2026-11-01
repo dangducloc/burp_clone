@@ -1,7 +1,11 @@
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { z } from "zod";
+import { decodeContent, unchunk } from "../http/decode.js";
+import { findHeader } from "../http/model.js";
+import { parseResponse } from "../http/parser.js";
 import { importHar } from "../import/har.js";
+import { HookRegistry, isValidHookUrl } from "../pipeline/hooks.js";
 import { isValidRuleRegex } from "../pipeline/rules.js";
 import { isValidRegex } from "../pipeline/scope.js";
 import {
@@ -9,6 +13,7 @@ import {
 	OutOfScopeError,
 	sendRaw,
 } from "../pipeline/sender.js";
+import { decodeText } from "../store/blobs.js";
 import { bus } from "../store/bus.js";
 import {
 	addRule,
@@ -23,9 +28,11 @@ import {
 	listBrowserEvents,
 	listConnEvents,
 	listFlows,
+	listPassiveFindings,
 	listRules,
 	listScopeRules,
 	listSitemapRows,
+	savePassiveFindings,
 	searchFlows,
 	setRuleEnabled,
 	setScopeRuleEnabled,
@@ -37,6 +44,7 @@ import {
 	DECODER_OPS,
 	transform,
 } from "../tools/decoder.js";
+import { exportRequest } from "../tools/export/index.js";
 import { isValidMatchPattern } from "../tools/intruder/diff.js";
 import { IntruderError } from "../tools/intruder/index.js";
 import { IntruderManager } from "../tools/intruder/manager.js";
@@ -46,6 +54,7 @@ import {
 	MacroManager,
 	serializeMacro,
 } from "../tools/macro/manager.js";
+import { runPassiveChecks } from "../tools/passive/index.js";
 import { buildSitemap } from "../tools/sitemap.js";
 
 /** Only the shape the import consumes is validated; entries are lenient. */
@@ -283,6 +292,39 @@ const INTRUDER_RESULTS_QUERY = z.object({
 /** Default POST body cap — a full Juice Shop session export fits below it. */
 const DEFAULT_BODY_LIMIT = 64 * 1024 * 1024;
 
+const PASSIVE_SCAN = z.object({
+	ids: z.array(z.number().int().positive()).min(1).max(1000).optional(),
+	limit: z.coerce.number().int().min(1).max(1000).default(200),
+});
+
+const EXPORT_INPUT = z.object({
+	flow_id: z.number().int().positive(),
+	format: z.enum(["curl", "python"]),
+	scheme: z.enum(["http", "https"]).optional(),
+});
+
+const HOOK_INPUT = z
+	.object({
+		name: z.string().min(1).max(128),
+		event: z.enum(["on_request", "on_response"]),
+		url: z
+			.string()
+			.max(2048)
+			.refine(isValidHookUrl, { message: "url must be http(s)" }),
+		include_body: z.boolean().optional(),
+		max_bytes: z
+			.number()
+			.int()
+			.min(64)
+			.max(1024 * 1024)
+			.optional(),
+		timeout_ms: z.number().int().min(100).max(30000).optional(),
+		enabled: z.boolean().optional(),
+	})
+	.strict();
+
+const HOOK_PATCH = HOOK_INPUT.partial();
+
 /**
  * Strips wire bytes from a row for JSON; heads come back base64-encoded only
  * when asked for (they can still be tens of KB each).
@@ -363,6 +405,9 @@ function sendFailure(reply, err) {
  *   session (empty when no browser with CDP is running)
  * @property {import("../pipeline/intercept.js").InterceptQueue} [intercept]
  *   shared with the proxy; present = intercept endpoints exist (bc serve)
+ * @property {import("../pipeline/hooks.js").HookRegistry} [hooks]
+ *   shared with the proxy; when absent one is created locally so the CRUD
+ *   endpoints still work standalone
  * @property {import("../tools/intruder/manager.js").IntruderManager} [intruder]
  *   an existing manager; when absent one is created from `db`/`blobStore`
  * @property {import("../tools/macro/manager.js").MacroManager} [macros]
@@ -392,6 +437,7 @@ export function createApiApp(opts) {
 	const macros =
 		opts.macros ??
 		new MacroManager({ db: opts.db, blobStore: opts.blobStore ?? null });
+	const hooks = opts.hooks ?? new HookRegistry();
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
 	// plugin. Routes registered directly on `app` would silently miss the
@@ -1080,6 +1126,181 @@ export function createApiApp(opts) {
 			return compareMessages(a, b);
 		});
 
+		app.post("/v1/passive/scan", async (request, reply) => {
+			const parsed = PASSIVE_SCAN.safeParse(request.body ?? {});
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const { ids, limit } = parsed.data;
+			// newest flows first, complete responses only — passive checks are
+			// read-only and never send anything, so this is safe on any host
+			/** @type {import("../store/repo.js").FlowRow[]} */
+			const flows =
+				ids === undefined
+					? listFlows(opts.db, { limit }).filter((f) => f.res_head !== null)
+					: /** @type {import("../store/repo.js").FlowRow[]} */ (
+							ids
+								.map((id) => getFlow(opts.db, id))
+								.filter((f) => f !== undefined && f.res_head !== null)
+						);
+			/** @type {Array<{ flow_id: number, findings: unknown[] }>} */
+			const scanned = [];
+			for (const flow of /** @type {import("../store/repo.js").FlowRow[]} */ (
+				flows
+			)) {
+				if (flow.res_head === null) continue;
+				const res = parseResponse(flow.res_head);
+				let bodyText = "";
+				const body = getFlowBody(
+					opts.db,
+					opts.blobStore ?? null,
+					flow.id,
+					"res",
+				);
+				if (body !== null && body.length > 0) {
+					// deframe + decompress exactly like the proxy's text recording
+					let raw = body;
+					if (res.bodyKind === "chunked") raw = unchunk(raw).body;
+					const encoding = findHeader(res.headers, "content-encoding") ?? "";
+					const decoded = decodeContent(raw, encoding, {
+						maxOutputLength: 4 * 1024 * 1024,
+					});
+					const text = decodeText(decoded.body);
+					if (text !== null) bodyText = text;
+				}
+				const findings = runPassiveChecks(res, bodyText);
+				savePassiveFindings(opts.db, flow.id, findings);
+				scanned.push({ flow_id: flow.id, findings });
+			}
+			return { scanned: scanned.length, results: scanned };
+		});
+
+		app.get("/v1/passive/findings", async (request, reply) => {
+			const parsed = z
+				.object({
+					limit: z.coerce.number().int().min(1).max(10000).default(200),
+					offset: z.coerce.number().int().min(0).default(0),
+					check_id: z.string().min(1).max(64).optional(),
+					severity: z.enum(["low", "medium", "high"]).optional(),
+				})
+				.safeParse(request.query);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const { check_id, severity, ...paging } = parsed.data;
+			return {
+				findings: listPassiveFindings(opts.db, {
+					...paging,
+					...(check_id !== undefined ? { checkId: check_id } : {}),
+					...(severity !== undefined ? { severity } : {}),
+				}),
+			};
+		});
+
+		app.post("/v1/export", async (request, reply) => {
+			const parsed = EXPORT_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const { flow_id, format, scheme } = parsed.data;
+			const req = flowMessage(opts.db, opts.blobStore ?? null, flow_id, "req");
+			if (req === null) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return {
+				format,
+				code: exportRequest(
+					req,
+					format,
+					scheme !== undefined ? { scheme } : {},
+				),
+			};
+		});
+
+		/**
+		 * @param {ReturnType<HookRegistry["add"]>} h
+		 */
+		const serializeHook = (h) => ({
+			id: h.id,
+			name: h.name,
+			event: h.event,
+			url: h.url,
+			include_body: h.includeBody,
+			max_bytes: h.maxBytes,
+			timeout_ms: h.timeoutMs,
+			enabled: h.enabled,
+		});
+
+		app.get("/v1/hooks", async () => {
+			return { hooks: hooks.list().map(serializeHook) };
+		});
+
+		app.post("/v1/hooks", async (request, reply) => {
+			const parsed = HOOK_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const { name, event, url, include_body, max_bytes, timeout_ms, enabled } =
+				parsed.data;
+			const hook = hooks.add({
+				name,
+				event,
+				url,
+				...(include_body !== undefined ? { includeBody: include_body } : {}),
+				...(max_bytes !== undefined ? { maxBytes: max_bytes } : {}),
+				...(timeout_ms !== undefined ? { timeoutMs: timeout_ms } : {}),
+				...(enabled !== undefined ? { enabled } : {}),
+			});
+			return reply.code(201).send(serializeHook(hook));
+		});
+
+		app.patch("/v1/hooks/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const parsed = HOOK_PATCH.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const d = parsed.data;
+			const updated = hooks.update(id, {
+				...(d.name !== undefined ? { name: d.name } : {}),
+				...(d.event !== undefined ? { event: d.event } : {}),
+				...(d.url !== undefined ? { url: d.url } : {}),
+				...(d.include_body !== undefined
+					? { includeBody: d.include_body }
+					: {}),
+				...(d.max_bytes !== undefined ? { maxBytes: d.max_bytes } : {}),
+				...(d.timeout_ms !== undefined ? { timeoutMs: d.timeout_ms } : {}),
+				...(d.enabled !== undefined ? { enabled: d.enabled } : {}),
+			});
+			if (updated === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return serializeHook(updated);
+		});
+
+		app.delete("/v1/hooks/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			return hooks.remove(id)
+				? { ok: true }
+				: reply.code(404).send({ error: "not-found" });
+		});
+
 		app.get("/v1/events", { websocket: true }, (socket) => {
 			/** @param {unknown} payload */
 			const forward = (payload) => {
@@ -1095,16 +1316,20 @@ export function createApiApp(opts) {
 				forward({ type: "intercept", ...payload });
 			/** @param {Record<string, unknown>} payload */
 			const onIntruder = (payload) => forward({ type: "intruder", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onHook = (payload) => forward({ type: "hook", ...payload });
 			bus.on("flow", onFlow);
 			bus.on("conn_event", onConn);
 			bus.on("intercept", onIntercept);
 			bus.on("intruder", onIntruder);
+			bus.on("hook", onHook);
 			// detach when the socket goes away — otherwise dead sockets pile up
 			socket.on("close", () => {
 				bus.off("flow", onFlow);
 				bus.off("conn_event", onConn);
 				bus.off("intercept", onIntercept);
 				bus.off("intruder", onIntruder);
+				bus.off("hook", onHook);
 			});
 		});
 	});

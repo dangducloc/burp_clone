@@ -18,7 +18,7 @@ Full roadmap and architecture: [PLAN.md](./PLAN.md) (v5 — core clone first, AI
 ```bash
 pnpm install
 pnpm lab:up       # Juice Shop on :3000, DVWA on :4280
-pnpm test         # vitest (230 tests)
+pnpm test         # vitest
 pnpm lint         # biome
 pnpm typecheck    # tsc --noEmit (validates JSDoc types in engine/agent)
 pnpm fuzz         # jazzer.js coverage-guided fuzzing of the HTTP parser
@@ -34,6 +34,7 @@ Two ways to start the engine — both write to `data/proxy.sqlite` (created on f
 pnpm bc browser open                      # proxy :8080 + isolated Chrome for Testing + CDP
 pnpm bc browser open http://localhost:3000 # same, pointed at the Juice Shop
 pnpm bc serve                             # proxy :8080 + REST/WS API on :8081 (for the UI)
+pnpm bc mcp                               # MCP server (stdio) over the same project DB
 ```
 
 `bc browser open` prints the CA SPKI pin it launched Chrome with; the browser profile lives in a temp dir and is deleted when the window closes.
@@ -75,12 +76,11 @@ Not everything in that tree is implemented yet. These files are still empty `exp
 | Placeholder | Real implementation today | Planned |
 | --- | --- | --- |
 | `engine/tools/repeater.js` | `engine/pipeline/sender.js` + `POST /v1/repeater/send` | — (shipped in M6) |
-| `engine/tools/comparer.js` | — | M10 |
-| `engine/tools/passive/index.js` | — | M12 |
 | `engine/api/ws.js` | `GET /v1/events` in `engine/api/rest.js` | — (shipped in M4) |
-| `engine/api/mcp_server.js` | — | M12 |
 | `engine/proxy/upstream.js` | inline in `engine/proxy/connect.js` | — |
 | `agent/**` (`guard`, `loop`, `providers/`, `tools_schema`) | — | AI phase (S1/M8/M11) |
+
+CA install/remove (only needed for tools outside the pinned browser): [docs/ca.md](./docs/ca.md).
 
 ## Conventions
 

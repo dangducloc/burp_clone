@@ -37,5 +37,5 @@ These are not decided yet, so no file exists — the row is here to make the gap
 
 | Milestone | Likely ADR | Status |
 | --- | --- | --- |
-| M10 Macros/Sitemap/Comparer | Macro storage + token-extraction model | Not started |
-| M12 MCP/hooks/export | MCP transport + hook execution model | Not started |
+| M10 Macros/Sitemap/Comparer | Macro storage + token-extraction model | Shipped in M10 (no separate ADR needed — the model followed the plan) |
+| M12 MCP/hooks/export | MCP transport + hook execution model → ADR-14 (`adr-014-mcp-observe-only-hooks.md`) | ✅ written |
