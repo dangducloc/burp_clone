@@ -30,8 +30,20 @@ timeout, never block or modify the exchange, and never delay traffic: the
 closest analog, the M5 intercept queue, already covers "pause and edit".
 Modifying traffic is Match & Replace's job; merging the two models would make
 pipeline behaviour ambiguous (does a hook edit count for Content-Length
-re-framing? scope re-checks?). Hook dispatch happens inside the flow-writer
-callbacks so the hook payload carries the real `flow_id`.
+re-framing? scope re-checks?).
+
+Hook dispatch happens **after Match & Replace, before the request goes on the
+wire**, so the hook sees the bytes that are actually sent — not the bytes the
+client wrote. Dispatch is synchronous (the webhook call is not awaited) and
+never delays the exchange.
+
+The hook configuration lives in the database (`hook` table), not in memory:
+a restart must not silently drop the user's hooks.
+
+**Joining request and response events.** The flow row is written by the batch
+writer, so at `on_request` time the `flow_id` may still be `null`. Every
+exchange therefore gets an `exchange_id` (UUID) that the request and response
+hook events share; the `flow_id` shows up once the writer has flushed.
 
 ## Consequences
 
@@ -43,3 +55,7 @@ callbacks so the hook payload carries the real `flow_id`.
   check needs logic, it belongs in `engine/tools/passive/` (pure JS, tested).
 - The hook payload caps (`maxBytes`, default 64 KiB) apply to heads as well as
   bodies, so a large response head cannot defeat the cap.
+- Hook payloads redact credential headers by default
+  (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`,
+  `X-API-Key`, `X-Auth-Token`, `X-CSRF-Token`); `redact_secrets: false` opts
+  out per hook.

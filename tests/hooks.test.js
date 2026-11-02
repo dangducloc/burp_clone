@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApiApp } from "../engine/api/rest.js";
-import { HookRegistry, isValidHookUrl } from "../engine/pipeline/hooks.js";
+import {
+	HookRegistry,
+	isValidHookUrl,
+	redactHead,
+} from "../engine/pipeline/hooks.js";
 import { bus } from "../engine/store/bus.js";
+import { openDb } from "../engine/store/repo.js";
+
+/** @returns {HookRegistry} */
+function registry() {
+	return new HookRegistry({ db: openDb(":memory:") });
+}
 
 describe("hook registry", () => {
 	it("validates webhook urls", () => {
@@ -12,13 +22,15 @@ describe("hook registry", () => {
 	});
 
 	it("add/update/remove/list round-trip", () => {
-		const hooks = new HookRegistry();
+		const hooks = registry();
 		const hook = hooks.add({
 			name: "watch",
 			event: "on_request",
 			url: "http://localhost:9099/hook",
 		});
 		expect(hook.enabled).toBe(true);
+		// secrets are redacted by default
+		expect(hook.redactSecrets).toBe(true);
 		expect(hooks.list()).toHaveLength(1);
 		expect(hooks.update(hook.id, { enabled: false })?.enabled).toBe(false);
 		expect(hooks.update(999, { enabled: false })).toBeUndefined();
@@ -26,8 +38,43 @@ describe("hook registry", () => {
 		expect(hooks.list()).toHaveLength(0);
 	});
 
+	it("survives a restart because the config lives in the database", () => {
+		const db = openDb(":memory:");
+		const first = new HookRegistry({ db });
+		first.add({
+			name: "watch",
+			event: "on_request",
+			url: "http://localhost:9099/hook",
+		});
+		// a new registry over the same database sees the hook
+		const second = new HookRegistry({ db });
+		expect(second.list()).toHaveLength(1);
+		expect(second.list()[0].name).toBe("watch");
+	});
+
+	it("redacts credential headers but keeps the rest of the head", () => {
+		const head = Buffer.from(
+			[
+				"POST /login HTTP/1.1",
+				"Host: lab",
+				"Authorization: Bearer SECRET",
+				"Cookie: sid=abc",
+				"Content-Type: application/json",
+				"",
+				"",
+			].join("\r\n"),
+			"latin1",
+		);
+		const redacted = redactHead(head).toString("latin1");
+		expect(redacted).toContain("Authorization: [redacted]");
+		expect(redacted).toContain("Cookie: [redacted]");
+		expect(redacted).toContain("Content-Type: application/json");
+		expect(redacted).toContain("Host: lab");
+		expect(redacted).not.toContain("SECRET");
+	});
+
 	it("dispatch emits a bus hook event with capped heads", () => {
-		const hooks = new HookRegistry();
+		const hooks = registry();
 		hooks.add({
 			name: "watch",
 			event: "on_request",
@@ -40,6 +87,7 @@ describe("hook registry", () => {
 			"on_request",
 			{
 				flowId: 1,
+				exchangeId: "ex-1",
 				scheme: "http",
 				host: "lab",
 				port: 80,
@@ -54,13 +102,13 @@ describe("hook registry", () => {
 		const event = /** @type {Record<string, unknown>} */ (seen[0]);
 		expect(event.event).toBe("on_request");
 		expect(event.host).toBe("lab");
-		// 16 capped bytes = 22 b64 chars (with padding)
+		expect(event.exchange_id).toBe("ex-1");
+		// 16 capped bytes = 24 b64 chars (with padding)
 		expect(String(event.req_head_b64)).toHaveLength(24);
-		// no hook bound to on_response → no webhook hit attempted for it
 	});
 
 	it("dispatch skips disabled hooks", () => {
-		const hooks = new HookRegistry();
+		const hooks = registry();
 		const hook = hooks.add({
 			name: "off",
 			event: "on_response",
@@ -92,7 +140,7 @@ describe("hook registry", () => {
 			"fetch",
 			vi.fn(() => Promise.reject(new Error("ECONNREFUSED"))),
 		);
-		const hooks = new HookRegistry();
+		const hooks = registry();
 		hooks.add({
 			name: "dead",
 			event: "on_request",
@@ -119,13 +167,43 @@ describe("hook registry", () => {
 		});
 		vi.unstubAllGlobals();
 	});
+
+	it("a non-2xx webhook response is reported as an error", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(() => Promise.resolve(new Response("nope", { status: 500 }))),
+		);
+		const hooks = registry();
+		hooks.add({
+			name: "failing",
+			event: "on_request",
+			url: "http://localhost:9/hook",
+		});
+		const connEvents = /** @type {Array<[string, string]>} */ ([]);
+		hooks.dispatch(
+			"on_request",
+			{
+				flowId: 3,
+				scheme: "http",
+				host: "lab",
+				port: 80,
+				method: "GET",
+				target: "/",
+				reqHead: Buffer.alloc(0),
+			},
+			(kind, detail) => connEvents.push([kind, detail]),
+		);
+		await vi.waitFor(() => {
+			expect(connEvents).toHaveLength(1);
+			expect(connEvents[0][1]).toContain("HTTP 500");
+		});
+		vi.unstubAllGlobals();
+	});
 });
 
 describe("REST /v1/hooks", () => {
 	it("CRUD round-trip with validation", async () => {
-		const db = /** @type {any} */ (
-			await import("../engine/store/repo.js")
-		).openDb(":memory:");
+		const db = openDb(":memory:");
 		const app = createApiApp({ db });
 		const created = await app.inject({
 			method: "POST",
@@ -139,6 +217,7 @@ describe("REST /v1/hooks", () => {
 		});
 		expect(created.statusCode).toBe(201);
 		const { id } = created.json();
+		expect(created.json().redact_secrets).toBe(true);
 
 		const bad = await app.inject({
 			method: "POST",
@@ -150,9 +229,10 @@ describe("REST /v1/hooks", () => {
 		const patched = await app.inject({
 			method: "PATCH",
 			url: `/v1/hooks/${id}`,
-			payload: { enabled: false },
+			payload: { enabled: false, redact_secrets: false },
 		});
 		expect(patched.json().enabled).toBe(false);
+		expect(patched.json().redact_secrets).toBe(false);
 
 		const list = await app.inject({ method: "GET", url: "/v1/hooks" });
 		expect(list.json().hooks).toHaveLength(1);

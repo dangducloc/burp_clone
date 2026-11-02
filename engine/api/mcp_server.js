@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { decodeContent, unchunk } from "../http/decode.js";
 import { findHeader } from "../http/model.js";
-import { parseResponse } from "../http/parser.js";
+import { parseRequest, parseResponse } from "../http/parser.js";
 import {
 	InvalidRequestError,
 	OutOfScopeError,
@@ -11,6 +11,7 @@ import {
 } from "../pipeline/sender.js";
 import { decodeText } from "../store/blobs.js";
 import {
+	addAuditEntry,
 	getFlow,
 	getFlowBody,
 	listFlows,
@@ -177,14 +178,20 @@ export function createMcpServer(opts) {
 			// passive scan does before handing text to the model
 			let raw = body;
 			const flow = getFlow(db, id);
-			if (flow !== undefined && flow.res_head !== null && side === "res") {
-				const res = parseResponse(flow.res_head);
-				if (res.bodyKind === "chunked") raw = unchunk(raw).body;
-				const encoding = findHeader(res.headers, "content-encoding") ?? "";
-				const decoded = decodeContent(raw, encoding, {
-					maxOutputLength: 1024 * 1024,
-				});
-				if (decoded.body !== null) raw = decoded.body;
+			if (flow !== undefined) {
+				if (side === "res" && flow.res_head !== null) {
+					const res = parseResponse(flow.res_head);
+					if (res.bodyKind === "chunked") raw = unchunk(raw).body;
+					const encoding = findHeader(res.headers, "content-encoding") ?? "";
+					const decoded = decodeContent(raw, encoding, {
+						maxOutputLength: 1024 * 1024,
+					});
+					if (decoded.body !== null) raw = decoded.body;
+				} else if (side === "req") {
+					// a chunked request body reaches the model de-framed too
+					const req = parseRequest(flow.req_head);
+					if (req.bodyKind === "chunked") raw = unchunk(raw).body;
+				}
 			}
 			const text = decodeText(raw) ?? "";
 			return {
@@ -226,14 +233,31 @@ export function createMcpServer(opts) {
 			inputSchema: SEND_SHAPE,
 		},
 		async ({ request_b64, scheme, port, timeout_ms }) => {
+			const raw = Buffer.from(request_b64, "base64");
 			try {
 				const { flowId, status } = await sendRaw({
 					db,
 					blobStore,
-					raw: Buffer.from(request_b64, "base64"),
+					raw,
+					// MCP traffic is agent-driven — it must be visible as such in
+					// the history, not as a repeater click
+					source: "agent",
 					scheme,
 					...(port !== undefined ? { port } : {}),
 					timeoutMs: timeout_ms,
+				});
+				// every write action leaves an audit trail (PLAN.md §5)
+				addAuditEntry(db, {
+					actor: "agent",
+					action: "mcp-send",
+					params: JSON.stringify({
+						flow_id: flowId,
+						bytes: raw.length,
+						scheme,
+						...(port !== undefined ? { port } : {}),
+					}),
+					resultSummary: `sent via MCP, status ${status ?? "none"}`,
+					flowId,
 				});
 				return {
 					content: [
@@ -330,7 +354,11 @@ export function createMcpServer(opts) {
 						text: exportRequest(
 							bytes,
 							format,
-							scheme !== undefined ? { scheme } : {},
+							// the flow knows its own scheme — the caller only
+							// overrides
+							scheme !== undefined
+								? { scheme }
+								: { scheme: flow.scheme === "https" ? "https" : "http" },
 						),
 					},
 				],
@@ -398,13 +426,15 @@ export function createMcpServer(opts) {
 			description: "List stored passive-check findings, worst severity first.",
 			inputSchema: {
 				limit: z.number().int().min(1).max(10000).default(200),
+				offset: z.number().int().min(0).default(0),
 				check_id: z.string().max(64).optional(),
 				severity: z.enum(["low", "medium", "high"]).optional(),
 			},
 		},
-		async ({ limit, check_id, severity }) => {
+		async ({ limit, offset, check_id, severity }) => {
 			const findings = listPassiveFindings(db, {
 				limit,
+				offset,
 				...(check_id !== undefined ? { checkId: check_id } : {}),
 				...(severity !== undefined ? { severity } : {}),
 			});
@@ -496,7 +526,12 @@ function buildSitemapSafe(db, host) {
  */
 export async function runMcpServer(opts) {
 	const server = createMcpServer(opts);
-	await server.connect(new StdioServerTransport());
-	// stdio stays open for the lifetime of the client session
-	await new Promise(() => {});
+	const transport = new StdioServerTransport();
+	await server.connect(transport);
+	// stdio stays open for the lifetime of the client session; when the client
+	// goes away the transport closes and the process exits cleanly (no
+	// "unsettled top-level await" exit code 13)
+	await new Promise((resolve) => {
+		transport.onclose = () => resolve(undefined);
+	});
 }

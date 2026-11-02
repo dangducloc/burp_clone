@@ -135,7 +135,7 @@ async function serve() {
 	const db = openDb(dbPath);
 	const blobStore = new BlobStore("data/blobs");
 	const intercept = new InterceptQueue();
-	const hooks = new HookRegistry();
+	const hooks = new HookRegistry({ db });
 	const intruder = new IntruderManager({
 		db,
 		blobStore,

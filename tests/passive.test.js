@@ -33,12 +33,23 @@ describe("passive checks (pure)", () => {
 				["Content-Length", "0"],
 			]),
 		);
-		const findings = runPassiveChecks(res, "<p>hi</p>");
+		const findings = runPassiveChecks(res, "<p>hi</p>", { scheme: "https" });
 		const ids = findings.map((f) => f.id);
 		expect(ids).toContain("missing-content-security-policy");
 		expect(ids).toContain("missing-strict-transport-security");
 		expect(ids).toContain("missing-x-frame-options");
 		expect(ids).not.toContain("cookie-missing-httponly");
+	});
+
+	it("does not demand HSTS on a plain-HTTP response", () => {
+		const res = parseResponse(
+			resBytes([
+				["Content-Type", "text/html"],
+				["Content-Length", "0"],
+			]),
+		);
+		const ids = runPassiveChecks(res, "", { scheme: "http" }).map((f) => f.id);
+		expect(ids).not.toContain("missing-strict-transport-security");
 	});
 
 	it("does not require HTML-only headers on non-HTML responses", () => {
@@ -60,12 +71,33 @@ describe("passive checks (pure)", () => {
 				["Set-Cookie", "pref=x; HttpOnly; Path=/"],
 			]),
 		);
-		const findings = runPassiveChecks(res);
+		const findings = runPassiveChecks(res, "", { scheme: "https" });
 		const httponly = findings.filter((f) => f.id === "cookie-missing-httponly");
 		const secure = findings.filter((f) => f.id === "cookie-missing-secure");
 		expect(httponly).toHaveLength(1);
 		expect(httponly[0].detail).toContain("sid");
 		expect(secure).toHaveLength(2);
+	});
+
+	it("does not read a cookie value as an attribute", () => {
+		const res = parseResponse(
+			resBytes([["Set-Cookie", "token=httponly; Path=/"]]),
+		);
+		const ids = runPassiveChecks(res, "", { scheme: "https" }).map((f) => f.id);
+		expect(ids).toContain("cookie-missing-httponly");
+	});
+
+	it("keeps findings of cookies with the same name apart", () => {
+		const res = parseResponse(
+			resBytes([
+				["Set-Cookie", "sid=1; Path=/"],
+				["Set-Cookie", "sid=2; Path=/"],
+			]),
+		);
+		const findings = runPassiveChecks(res, "", { scheme: "https" });
+		const httponly = findings.filter((f) => f.id === "cookie-missing-httponly");
+		expect(httponly).toHaveLength(2);
+		expect(httponly[0].detail).not.toBe(httponly[1].detail);
 	});
 
 	it("discloses server versions from headers and body", () => {

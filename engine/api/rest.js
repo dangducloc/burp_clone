@@ -312,6 +312,7 @@ const HOOK_INPUT = z
 			.max(2048)
 			.refine(isValidHookUrl, { message: "url must be http(s)" }),
 		include_body: z.boolean().optional(),
+		redact_secrets: z.boolean().optional(),
 		max_bytes: z
 			.number()
 			.int()
@@ -427,17 +428,23 @@ function sendFailure(reply, err) {
  */
 export function createApiApp(opts) {
 	const app = Fastify({ bodyLimit: opts.bodyLimit ?? DEFAULT_BODY_LIMIT });
+	// the hook registry is DB-backed, so the API and the proxy always agree
+	const hooks = opts.hooks ?? new HookRegistry({ db: opts.db });
 	const intruder =
 		opts.intruder ??
 		new IntruderManager({
 			db: opts.db,
 			blobStore: opts.blobStore ?? null,
 			payloadDir: opts.payloadDir ?? "data/payloads",
+			hooks,
 		});
 	const macros =
 		opts.macros ??
-		new MacroManager({ db: opts.db, blobStore: opts.blobStore ?? null });
-	const hooks = opts.hooks ?? new HookRegistry();
+		new MacroManager({
+			db: opts.db,
+			blobStore: opts.blobStore ?? null,
+			hooks,
+		});
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
 	// plugin. Routes registered directly on `app` would silently miss the
@@ -781,6 +788,7 @@ export function createApiApp(opts) {
 					followRedirects: parsed.data.follow_redirects,
 					scheme: parsed.data.scheme,
 					port: parsed.data.port,
+					hooks,
 				});
 				return {
 					flow_id: result.flowId,
@@ -1145,34 +1153,45 @@ export function createApiApp(opts) {
 								.map((id) => getFlow(opts.db, id))
 								.filter((f) => f !== undefined && f.res_head !== null)
 						);
-			/** @type {Array<{ flow_id: number, findings: unknown[] }>} */
+			/** @type {Array<{ flow_id: number, findings: unknown[], error?: string }>} */
 			const scanned = [];
 			for (const flow of /** @type {import("../store/repo.js").FlowRow[]} */ (
 				flows
 			)) {
 				if (flow.res_head === null) continue;
-				const res = parseResponse(flow.res_head);
-				let bodyText = "";
-				const body = getFlowBody(
-					opts.db,
-					opts.blobStore ?? null,
-					flow.id,
-					"res",
-				);
-				if (body !== null && body.length > 0) {
-					// deframe + decompress exactly like the proxy's text recording
-					let raw = body;
-					if (res.bodyKind === "chunked") raw = unchunk(raw).body;
-					const encoding = findHeader(res.headers, "content-encoding") ?? "";
-					const decoded = decodeContent(raw, encoding, {
-						maxOutputLength: 4 * 1024 * 1024,
+				try {
+					const res = parseResponse(flow.res_head);
+					let bodyText = "";
+					const body = getFlowBody(
+						opts.db,
+						opts.blobStore ?? null,
+						flow.id,
+						"res",
+					);
+					if (body !== null && body.length > 0) {
+						// deframe + decompress exactly like the proxy's text recording
+						let raw = body;
+						if (res.bodyKind === "chunked") raw = unchunk(raw).body;
+						const encoding = findHeader(res.headers, "content-encoding") ?? "";
+						const decoded = decodeContent(raw, encoding, {
+							maxOutputLength: 4 * 1024 * 1024,
+						});
+						const text = decodeText(decoded.body);
+						if (text !== null) bodyText = text;
+					}
+					const findings = runPassiveChecks(res, bodyText, {
+						scheme: flow.scheme === "https" ? "https" : "http",
 					});
-					const text = decodeText(decoded.body);
-					if (text !== null) bodyText = text;
+					savePassiveFindings(opts.db, flow.id, findings);
+					scanned.push({ flow_id: flow.id, findings });
+				} catch (err) {
+					// one bad flow must not abort the whole scan
+					scanned.push({
+						flow_id: flow.id,
+						findings: [],
+						error: err instanceof Error ? err.message : String(err),
+					});
 				}
-				const findings = runPassiveChecks(res, bodyText);
-				savePassiveFindings(opts.db, flow.id, findings);
-				scanned.push({ flow_id: flow.id, findings });
 			}
 			return { scanned: scanned.length, results: scanned };
 		});
@@ -1209,6 +1228,10 @@ export function createApiApp(opts) {
 					.send({ error: "invalid-request", message: parsed.error.message });
 			}
 			const { flow_id, format, scheme } = parsed.data;
+			const flow = getFlow(opts.db, flow_id);
+			if (flow === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
 			const req = flowMessage(opts.db, opts.blobStore ?? null, flow_id, "req");
 			if (req === null) {
 				return reply.code(404).send({ error: "not-found" });
@@ -1218,7 +1241,10 @@ export function createApiApp(opts) {
 				code: exportRequest(
 					req,
 					format,
-					scheme !== undefined ? { scheme } : {},
+					// the flow knows its own scheme — the caller only overrides
+					scheme !== undefined
+						? { scheme }
+						: { scheme: flow.scheme === "https" ? "https" : "http" },
 				),
 			};
 		});
@@ -1232,6 +1258,7 @@ export function createApiApp(opts) {
 			event: h.event,
 			url: h.url,
 			include_body: h.includeBody,
+			redact_secrets: h.redactSecrets,
 			max_bytes: h.maxBytes,
 			timeout_ms: h.timeoutMs,
 			enabled: h.enabled,
@@ -1248,13 +1275,24 @@ export function createApiApp(opts) {
 					.code(400)
 					.send({ error: "invalid-request", message: parsed.error.message });
 			}
-			const { name, event, url, include_body, max_bytes, timeout_ms, enabled } =
-				parsed.data;
+			const {
+				name,
+				event,
+				url,
+				include_body,
+				redact_secrets,
+				max_bytes,
+				timeout_ms,
+				enabled,
+			} = parsed.data;
 			const hook = hooks.add({
 				name,
 				event,
 				url,
 				...(include_body !== undefined ? { includeBody: include_body } : {}),
+				...(redact_secrets !== undefined
+					? { redactSecrets: redact_secrets }
+					: {}),
 				...(max_bytes !== undefined ? { maxBytes: max_bytes } : {}),
 				...(timeout_ms !== undefined ? { timeoutMs: timeout_ms } : {}),
 				...(enabled !== undefined ? { enabled } : {}),
@@ -1280,6 +1318,9 @@ export function createApiApp(opts) {
 				...(d.url !== undefined ? { url: d.url } : {}),
 				...(d.include_body !== undefined
 					? { includeBody: d.include_body }
+					: {}),
+				...(d.redact_secrets !== undefined
+					? { redactSecrets: d.redact_secrets }
 					: {}),
 				...(d.max_bytes !== undefined ? { maxBytes: d.max_bytes } : {}),
 				...(d.timeout_ms !== undefined ? { timeoutMs: d.timeout_ms } : {}),

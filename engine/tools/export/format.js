@@ -1,22 +1,29 @@
-import { findHeader, parseRequestTarget } from "../../http/model.js";
+import { unchunk } from "../../http/decode.js";
+import { findHeader } from "../../http/model.js";
 import { parseRequest } from "../../http/parser.js";
 
 /**
  * Export of a raw request to curl / Python requests (M12).
  *
- * The raw bytes are the source of truth (ADR-2): both exporters re-serialize
- * the *exact* wire form — every header line (duplicates preserved) becomes a
- * `-H` / header entry, the body travels as raw hex-fed data so binary
- * requests survive, and the URL is rebuilt from the request target the same
- * way the sender resolves it. Transport headers curl would set itself
- * (Content-Length, Host) are kept out of the explicit list to avoid fights
- * with the tool's own framing.
+ * The raw bytes are the source of truth (ADR-2): both exporters reproduce the
+ * *exact* wire form.
+ *
+ * - Duplicate headers stay duplicates (repeated `-H` / a list of tuples).
+ * - The body travels base64-encoded and is decoded by the target tool, so
+ *   binary bytes survive the trip (a latin1 string would be mangled by the
+ *   shell/UTF-8 source file).
+ * - A chunked request is de-chunked and the `Transfer-Encoding` header is
+ *   dropped — the exported request is framed by the tool itself, otherwise
+ *   the origin would see the body twice-framed.
+ * - `Host` and `Content-Length` are left out: the URL carries the authority
+ *   and the tool computes the length.
  */
 
-const HOP_HEADERS = new Set(["content-length", "host"]);
+/** Headers the target tool frames itself. */
+const SKIP_HEADERS = new Set(["content-length", "host", "transfer-encoding"]);
 
 /**
- * Default port for the export scheme; non-default ports show in the URL.
+ * Default port for a scheme.
  * @param {"http" | "https"} scheme
  */
 function defaultPort(scheme) {
@@ -24,32 +31,90 @@ function defaultPort(scheme) {
 }
 
 /**
- * Rebuilds scheme://authority/path from a parsed request the way
- * resolveTarget would route it.
- * @param {import("../../http/model.js").HttpHead} req
- * @param {"http" | "https"} scheme
+ * Splits an authority into host and port, keeping IPv6 literals intact.
+ * @param {string} authority
+ * @returns {{ host: string, port: number | null }}
  */
-function buildUrl(req, scheme) {
-	const route = parseRequestTarget(req.target ?? "/");
-	const hostHeader = findHeader(req.headers, "host");
-	const host = route.absolute ? route.host : (hostHeader?.split(":")[0] ?? "");
-	const port =
-		route.absolute && route.port !== null
-			? route.port
-			: !route.absolute && hostHeader?.includes(":")
-				? Number(hostHeader.split(":")[1])
-				: defaultPort(scheme);
-	const portPart = port === defaultPort(scheme) ? "" : `:${port}`;
-	return `${scheme}://${host}${portPart}${route.path}`;
+function splitAuthority(authority) {
+	if (authority.startsWith("[")) {
+		// IPv6 literal: [::1] or [::1]:8080
+		const close = authority.indexOf("]");
+		if (close === -1) return { host: authority, port: null };
+		const host = authority.slice(0, close + 1);
+		const rest = authority.slice(close + 1);
+		const port = rest.startsWith(":") ? Number(rest.slice(1)) : null;
+		return { host, port: Number.isFinite(port) ? port : null };
+	}
+	const colon = authority.lastIndexOf(":");
+	if (colon === -1) return { host: authority, port: null };
+	const port = Number(authority.slice(colon + 1));
+	if (!Number.isFinite(port)) return { host: authority, port: null };
+	return { host: authority.slice(0, colon), port };
 }
 
 /**
- * Single/double quotes inside a shell single-quoted string are escaped the
- * POSIX way ('\'' → '\'\\\'\''). Used for headers with odd characters.
+ * Rebuilds the absolute URL from a parsed request the way the sender routes
+ * it. An absolute-form target (proxy style) carries its own scheme and
+ * authority and wins over the Host header.
+ * @param {import("../../http/model.js").HttpHead} req
+ * @param {"http" | "https"} fallbackScheme
+ */
+function buildUrl(req, fallbackScheme) {
+	const target = req.target ?? "/";
+	const absolute = /^(https?):\/\/([^/\s]+)(\/.*)?$/i.exec(target);
+	if (absolute !== null) {
+		const scheme = /** @type {"http" | "https"} */ (absolute[1].toLowerCase());
+		const { host, port } = splitAuthority(absolute[2]);
+		const effectivePort = port ?? defaultPort(scheme);
+		const portPart =
+			effectivePort === defaultPort(scheme) ? "" : `:${effectivePort}`;
+		return `${scheme}://${host}${portPart}${absolute[3] ?? "/"}`;
+	}
+	const hostHeader = findHeader(req.headers, "host") ?? "";
+	const { host, port } = splitAuthority(hostHeader);
+	const effectivePort = port ?? defaultPort(fallbackScheme);
+	const portPart =
+		effectivePort === defaultPort(fallbackScheme) ? "" : `:${effectivePort}`;
+	return `${fallbackScheme}://${host}${portPart}${target}`;
+}
+
+/**
+ * Single-quotes a string for POSIX shells ('\'' → '\'\\\'\'').
  * @param {string} s
  */
 function shQuote(s) {
 	return `'${s.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * Quotes a shell argument only when it needs it — plain tokens stay readable.
+ * @param {string} s
+ */
+function shellArg(s) {
+	return /^[A-Za-z0-9._@%+=:/-]+$/.test(s) ? s : shQuote(s);
+}
+
+/**
+ * Header lines of the request, minus the ones the tool frames itself.
+ * @param {import("../../http/model.js").HttpHead} req
+ */
+function exportHeaders(req) {
+	return req.headers
+		.filter((h) => !SKIP_HEADERS.has(h.name.toLowerCase()))
+		.map((h) => `${h.name}: ${h.value}`);
+}
+
+/**
+ * The request body, de-chunked when needed (the exported request is framed
+ * by the tool, so the chunk framing must not survive).
+ * @param {import("../../http/model.js").HttpHead} req
+ * @param {Buffer} reqBytes
+ */
+function exportBody(req, reqBytes) {
+	const body = reqBytes.subarray(req.headEnd);
+	if (body.length === 0) return Buffer.alloc(0);
+	if (req.bodyKind === "chunked") return unchunk(body).body;
+	return body;
 }
 
 /**
@@ -62,20 +127,25 @@ export function toCurl(reqBytes, opts = {}) {
 	const scheme = opts.scheme ?? "http";
 	const req = parseRequest(reqBytes);
 	const url = buildUrl(req, scheme);
+	const body = exportBody(req, reqBytes);
 
-	const lines = [`curl -i -X ${req.method ?? "GET"} ${shQuote(url)}`];
-	const skip = new Set(HOP_HEADERS);
-	for (const h of req.headers) {
-		if (skip.has(h.name.toLowerCase())) continue;
-		lines.push(`  -H ${shQuote(`${h.name}: ${h.value}`)}`);
+	const flags = ["-i", "-X", shellArg(req.method ?? "GET")];
+	// the proxy's leaf certificates are self-signed — the lab needs -k
+	if (scheme === "https") flags.push("-k");
+	const curlArgs = flags.join(" ");
+	const headers = exportHeaders(req);
+	const head =
+		body.length > 0
+			? // base64 keeps the bytes exact; decode before piping into curl
+				// (`base64 -d` on GNU coreutils, `base64 -D` on macOS)
+				`printf '%s' ${shQuote(body.toString("base64"))} | base64 -d | curl ${curlArgs} ${shQuote(url)}`
+			: `curl ${curlArgs} ${shQuote(url)}`;
+	const lines = [head];
+	for (const header of headers) {
+		lines.push(`  -H ${shQuote(header)}`);
 	}
-	const body = reqBytes.subarray(req.headEnd);
 	if (body.length > 0) {
-		// hex-fed body keeps binary requests intact; base64 only when it has
-		// no printable-hostile bytes is an optimization left to the user
-		lines.push(
-			`  --data-binary ${shQuote(body.toString("latin1"))} # raw bytes`,
-		);
+		lines.push("  --data-binary @-");
 	}
 	return lines.join(" \\\n");
 }
@@ -90,46 +160,92 @@ export function toPython(reqBytes, opts = {}) {
 	const scheme = opts.scheme ?? "http";
 	const req = parseRequest(reqBytes);
 	const url = buildUrl(req, scheme);
-
-	const out = ["import requests", ""];
-	out.push(`url = ${JSON.stringify(url)}`);
-	/** @type {Record<string, string>} */
-	const headers = {};
-	const skip = new Set(HOP_HEADERS);
-	for (const h of req.headers) {
-		if (skip.has(h.name.toLowerCase())) continue;
-		if (Object.hasOwn(headers, h.name)) {
-			// requests merges duplicate headers with a comma — keep first and
-			// note the rest so the export stays faithful
-			const dupKey = `X-Duplicate-${h.name}`;
-			headers[dupKey] = (headers[dupKey] ?? "") + h.value;
-			continue;
-		}
-		headers[h.name] = h.value;
+	const body = exportBody(req, reqBytes);
+	const headers = /** @type {Array<[string, string]>} */ (
+		exportHeaders(req).map((h) => {
+			const idx = h.indexOf(":");
+			return [h.slice(0, idx).trim(), h.slice(idx + 1).trim()];
+		})
+	);
+	// requests folds headers into a dict — duplicates would be lost, so the
+	// duplicate case goes through http.client, which keeps every header line
+	if (hasDuplicateHeaderNames(headers)) {
+		return toPythonHttpClient(req, scheme, headers, body);
 	}
-	out.push(`headers = ${JSON.stringify(headers, null, 2)}`);
-	const body = reqBytes.subarray(req.headEnd);
+
+	const out = ["import base64", "import requests", ""];
+	out.push(`url = ${JSON.stringify(url)}`);
+	out.push(`headers = ${JSON.stringify(headers)}`);
+	out.push("r = requests.request(");
+	out.push(`    ${JSON.stringify(req.method ?? "GET")},`);
+	out.push("    url,");
+	out.push("    headers=headers,");
 	if (body.length > 0) {
 		out.push(
-			`data = ${JSON.stringify(body.toString("latin1"))}  # raw bytes, latin1 round-trip`,
+			`    data=base64.b64decode(${JSON.stringify(body.toString("base64"))}),`,
 		);
-		out.push("r = requests.request(");
-		out.push(`    ${JSON.stringify(req.method ?? "GET")},`);
-		out.push("    url,");
-		out.push("    headers=headers,");
-		out.push("    data=data,");
-		out.push("    verify=False,  # lab / MITM proxy");
-		out.push(")");
-	} else {
-		out.push("r = requests.request(");
-		out.push(`    ${JSON.stringify(req.method ?? "GET")},`);
-		out.push("    url,");
-		out.push("    headers=headers,");
-		out.push("    verify=False,  # lab / MITM proxy");
-		out.push(")");
 	}
+	out.push("    verify=False,  # lab / MITM proxy");
+	out.push(")");
 	out.push("print(r.status_code)");
 	out.push("print(r.text)");
+	return out.join("\n");
+}
+
+/**
+ * @param {Array<[string, string]>} headers
+ */
+function hasDuplicateHeaderNames(headers) {
+	const seen = new Set();
+	for (const [name] of headers) {
+		const key = name.toLowerCase();
+		if (seen.has(key)) return true;
+		seen.add(key);
+	}
+	return false;
+}
+
+/**
+ * Python snippet that sends the request over http.client — duplicate headers
+ * survive, the body bytes stay exact.
+ * @param {import("../../http/model.js").HttpHead} req
+ * @param {"http" | "https"} scheme
+ * @param {Array<[string, string]>} headers
+ * @param {Buffer} body
+ */
+function toPythonHttpClient(req, scheme, headers, body) {
+	const target = req.target ?? "/";
+	// an absolute-form target carries its own authority
+	const absolute = /^(https?):\/\/([^/\s]+)(\/.*)?$/i.exec(target);
+	const hostHeader = findHeader(req.headers, "host") ?? "";
+	const authority = absolute !== null ? absolute[2] : hostHeader;
+	const { host, port } = splitAuthority(authority);
+	const effectivePort = port ?? defaultPort(scheme);
+	// http.client wants the origin-form path, not the absolute URL
+	const originTarget = absolute !== null ? (absolute[3] ?? "/") : target;
+	const out = ["import base64", "import http.client", "import ssl", ""];
+	out.push(
+		`conn = http.client.${scheme === "https" ? "HTTPS" : "HTTP"}Connection(${JSON.stringify(host)}, ${effectivePort}${scheme === "https" ? ", context=ssl._create_unverified_context()  # lab / MITM proxy" : ""})`,
+	);
+	out.push(
+		`conn.putrequest(${JSON.stringify(req.method ?? "GET")}, ${JSON.stringify(originTarget)})`,
+	);
+	for (const [name, value] of headers) {
+		out.push(
+			`conn.putheader(${JSON.stringify(name)}, ${JSON.stringify(value)})`,
+		);
+	}
+	if (body.length > 0) {
+		out.push(
+			`body = base64.b64decode(${JSON.stringify(body.toString("base64"))})`,
+		);
+		out.push("conn.endheaders(body)");
+	} else {
+		out.push("conn.endheaders()");
+	}
+	out.push("r = conn.getresponse()");
+	out.push("print(r.status)");
+	out.push("print(r.read())");
 	return out.join("\n");
 }
 

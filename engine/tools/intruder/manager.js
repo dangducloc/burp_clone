@@ -163,11 +163,13 @@ export class IntruderManager {
 	 * @param {import("better-sqlite3").Database} opts.db
 	 * @param {import("../../store/blobs.js").BlobStore | null} [opts.blobStore]
 	 * @param {string} [opts.payloadDir] - where payload files are read from
+	 * @param {import("../../pipeline/hooks.js").HookRegistry} [opts.hooks]
 	 */
 	constructor(opts) {
 		this.db = opts.db;
 		this.blobStore = opts.blobStore ?? null;
 		this.payloadDir = opts.payloadDir ?? "data/payloads";
+		this.hooks = opts.hooks ?? null;
 		/** @type {Map<number, { controller: AbortController, gate: PauseGate, done: Promise<void> }>} */
 		this.running = new Map();
 	}
@@ -323,6 +325,7 @@ export class IntruderManager {
 					followRedirects: config.follow_redirects ?? false,
 					timeoutMs: config.timeout_ms,
 					signal: controller.signal,
+					...(this.hooks !== null ? { hooks: this.hooks } : {}),
 				});
 				const { body } = splitResponse(result.resRaw);
 				const hit = matchResponse(re, result.resRaw);
@@ -391,6 +394,7 @@ export class IntruderManager {
 					followRedirects: config.follow_redirects ?? false,
 					timeoutMs: config.timeout_ms,
 					signal: controller.signal,
+					...(this.hooks !== null ? { hooks: this.hooks } : {}),
 				});
 				const { body } = splitResponse(result.resRaw);
 				baselineLen = body.length;

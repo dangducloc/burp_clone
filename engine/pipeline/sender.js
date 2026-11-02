@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 import { findHeader } from "../http/model.js";
@@ -195,6 +196,7 @@ function explicitPort(req) {
  *   captured flow); the request's own bytes always win when they state one
  * @param {number} [opts.port] - caller's port hint, used only when the
  *   request does not state a port itself
+ * @param {import("./hooks.js").HookRegistry} [opts.hooks] - observe-only hooks
  * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer }>}
  */
 async function sendOne(opts) {
@@ -262,6 +264,7 @@ async function sendOne(opts) {
 	const startedAt = Date.now();
 	const wire = serializeForwardedRequest(req);
 	const reqHead = raw.subarray(0, req.headEnd);
+	const exchangeId = randomUUID();
 	const storedReq = storeBody(
 		opts.blobStore ?? null,
 		raw.subarray(req.headEnd),
@@ -278,7 +281,25 @@ async function sendOne(opts) {
 		reqBody: storedReq,
 		inScope: true,
 		parentFlowId: opts.parentFlowId ?? null,
+		exchangeId,
 	});
+	// M12 hooks: observe-only, dispatched before the request goes out — the
+	// tool path is the same traffic the proxy sees, so hooks apply here too
+	opts.hooks?.dispatch(
+		"on_request",
+		{
+			flowId,
+			exchangeId,
+			scheme,
+			host: routedTarget.host,
+			port: routedTarget.port,
+			method: req.method ?? "GET",
+			target: routedTarget.path,
+			reqHead,
+			reqBody: raw.subarray(req.headEnd),
+		},
+		undefined,
+	);
 	emitFlowEvent({
 		kind: "new",
 		id: flowId,
@@ -376,6 +397,24 @@ async function sendOne(opts) {
 			host: routedTarget.host,
 			status,
 		});
+		// M12 hooks: observe-only, after the response arrived
+		opts.hooks?.dispatch(
+			"on_response",
+			{
+				flowId,
+				exchangeId,
+				scheme,
+				host: routedTarget.host,
+				port: routedTarget.port,
+				method: req.method ?? "GET",
+				target: routedTarget.path,
+				status,
+				reqHead,
+				resHead: headEnd === -1 ? resRaw : resRaw.subarray(0, headEnd),
+				resBody: headEnd === -1 ? Buffer.alloc(0) : resRaw.subarray(headEnd),
+			},
+			undefined,
+		);
 		return { flowId, status, resRaw };
 	} catch (err) {
 		sock?.destroy();
@@ -477,6 +516,8 @@ function resolveLocation(location, current) {
  *   request's own bytes win when they state a scheme
  * @param {number} [opts.port] - first-hop port hint, used only when the
  *   request does not state a port itself
+ * @param {import("./hooks.js").HookRegistry} [opts.hooks] - observe-only
+ *   hooks fired for this send as well (M12)
  * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer, hops: number[] }>}
  */
 export async function sendRaw(opts) {
@@ -500,6 +541,7 @@ export async function sendRaw(opts) {
 			parentFlowId,
 			signal: opts.signal,
 			timeoutMs: opts.timeoutMs,
+			...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
 			// the hints describe the flow the caller captured — redirect hops
 			// route themselves from the Location header
 			...(parentFlowId === null

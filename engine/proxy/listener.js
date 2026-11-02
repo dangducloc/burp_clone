@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 import { connectionWants } from "../http/model.js";
@@ -471,6 +472,9 @@ class Exchange {
 		this.startedAt = Date.now();
 		this.finished = false;
 		this.holder = /** @type {{ id: number }} */ ({ id: -1 });
+		// stable id for hook payloads — the flow row is written by the batch
+		// writer, so its id may not exist yet when the request hook fires
+		this.exchangeId = randomUUID();
 		this.reqHead = rawRequest.subarray(0, req.headEnd);
 		this.reqBodyRaw = rawRequest.subarray(req.headEnd);
 		this.storedReqLen = 0;
@@ -491,6 +495,47 @@ class Exchange {
 		this.upstreamClosed = false;
 		/** @type {net.Socket | null} */
 		this.upstream = null;
+	}
+
+	/**
+	 * Splits wire bytes into head and body at the blank line.
+	 * @param {Buffer} bytes
+	 * @returns {{ head: Buffer, body: Buffer }}
+	 */
+	static splitHeadBody(bytes) {
+		const end = findHeadEnd(bytes);
+		if (end === -1) return { head: bytes, body: Buffer.alloc(0) };
+		return { head: bytes.subarray(0, end), body: bytes.subarray(end) };
+	}
+
+	/**
+	 * Fires the hooks bound to `event` with the bytes that are about to (or
+	 * just did) travel on the wire. No-op when no hooks are registered.
+	 * @param {"on_request" | "on_response"} event
+	 * @param {Buffer} wireBytes
+	 * @param {{ host: string, port: number, path: string }} target
+	 * @param {number | null} [status]
+	 */
+	dispatchHook(event, wireBytes, target, status = null) {
+		if (this.hooks === null) return;
+		const { head, body } = Exchange.splitHeadBody(wireBytes);
+		this.hooks.dispatch(
+			event,
+			{
+				flowId: this.holder.id >= 0 ? this.holder.id : null,
+				exchangeId: this.exchangeId,
+				scheme: this.scheme,
+				host: target.host,
+				port: target.port,
+				method: this.req.method ?? "GET",
+				target: target.path,
+				...(status !== null ? { status } : {}),
+				reqHead: event === "on_request" ? head : this.reqHead,
+				...(event === "on_response" ? { resHead: head, resBody: body } : {}),
+				...(event === "on_request" ? { reqBody: body } : {}),
+			},
+			this.connEvent ?? undefined,
+		);
 	}
 
 	start() {
@@ -556,6 +601,7 @@ class Exchange {
 				reqBody: storedReq,
 				tlsInfo: this.tlsInfo === null ? null : JSON.stringify(this.tlsInfo),
 				inScope,
+				exchangeId: this.exchangeId,
 			});
 			emitFlowEvent({
 				kind: "new",
@@ -566,22 +612,6 @@ class Exchange {
 				method: this.req.method ?? "GET",
 				target: target.path,
 			});
-			// M12 hooks: observe-only, fire-and-forget — the id is only known
-			// here, inside the queued write
-			this.hooks?.dispatch(
-				"on_request",
-				{
-					flowId: holder.id,
-					scheme: this.scheme,
-					host: target.host,
-					port: target.port,
-					method: this.req.method ?? "GET",
-					target: target.path,
-					reqHead: this.reqHead,
-					reqBody: this.reqBodyRaw,
-				},
-				this.connEvent ?? undefined,
-			);
 		});
 
 		// outgoing bytes: M&R first, then the intercept gate
@@ -590,6 +620,11 @@ class Exchange {
 			"request",
 			serializeForwardedRequest(this.req),
 		);
+		// M12 hooks: observe-only and dispatched *here* — after M&R (the bytes
+		// the origin will really see) and before the request leaves the proxy.
+		// The flow row is still queued in the batch writer, so flow_id may be
+		// unknown; exchange_id joins the request and response events.
+		this.dispatchHook("on_request", outBytes, target);
 		if (interceptOn && this.intercept !== null) {
 			// the hold may outlive the client idle timeout (auto-forward is
 			// 30s too) — suspend it so the connection isn't killed mid-review
@@ -784,22 +819,6 @@ class Exchange {
 				status: Number.isFinite(status) ? status : null,
 				length: storedRes.len,
 			});
-			this.hooks?.dispatch(
-				"on_response",
-				{
-					flowId: this.holder.id,
-					scheme: this.scheme,
-					host: this.targetHost,
-					port: this.targetPort ?? 0,
-					method: this.req.method ?? "GET",
-					target: this.targetPath,
-					status: Number.isFinite(status) ? status : null,
-					reqHead: this.reqHead,
-					resHead,
-					resBody: resBodyRaw,
-				},
-				this.connEvent ?? undefined,
-			);
 		});
 		const closeRequested =
 			connectionWants(this.req.headers, "close") ||
@@ -825,6 +844,18 @@ class Exchange {
 			}
 		};
 		if (!this.bufferResponse) {
+			// M12 hooks: the response goes out unmodified, so the hook sees
+			// the raw bytes — dispatched before the client gets them
+			this.dispatchHook(
+				"on_response",
+				buf,
+				{
+					host: this.targetHost,
+					port: this.targetPort ?? 0,
+					path: this.targetPath,
+				},
+				Number.isFinite(status) ? status : null,
+			);
 			settle();
 			return;
 		}
@@ -834,6 +865,17 @@ class Exchange {
 			this.inScope ? listRules(this.db) : [],
 			"response",
 			buf,
+		);
+		// M12 hooks: post-M&R bytes, before delivery
+		this.dispatchHook(
+			"on_response",
+			outRes,
+			{
+				host: this.targetHost,
+				port: this.targetPort ?? 0,
+				path: this.targetPath,
+			},
+			Number.isFinite(status) ? status : null,
 		);
 		/** @param {Buffer} out */
 		const deliver = (out) => {

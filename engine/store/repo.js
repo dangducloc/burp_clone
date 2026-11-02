@@ -59,6 +59,7 @@ const MIGRATIONS_DIR = join(__dirname, "migrations");
  * @property {boolean} [inScope]
  * @property {"raw" | "reconstructed"} [fidelity]
  * @property {number | null} [parentFlowId]
+ * @property {string} [exchangeId] - stable per-exchange id for hook payloads
  */
 
 /**
@@ -155,8 +156,30 @@ export function openDb(dbPath) {
 	db.pragma("journal_mode = WAL");
 	db.pragma("foreign_keys = ON");
 	db.pragma("busy_timeout = 5000");
-	applyMigrations(db);
+	try {
+		applyMigrations(db);
+	} catch (err) {
+		// Two processes opening a fresh database at the same time race on the
+		// migration (the loser sees "table project already exists"). If the
+		// winner finished in the meantime, the schema is there and the error
+		// is harmless.
+		const version = db.pragma("user_version", { simple: true });
+		const latest = latestMigrationVersion();
+		if (typeof version !== "number" || version < latest) throw err;
+	}
 	return db;
+}
+
+/**
+ * Highest migration version present in the migrations directory.
+ * @returns {number}
+ */
+function latestMigrationVersion() {
+	const files = readdirSync(MIGRATIONS_DIR).filter((f) =>
+		/^\d{3}_.+\.sql$/.test(f),
+	);
+	if (files.length === 0) return 0;
+	return Number(files.sort().at(-1)?.slice(0, 3) ?? 0);
 }
 
 /** @returns {import("./blobs.js").StoredBody} */
@@ -178,11 +201,11 @@ export function createFlow(db, flow) {
 			`INSERT INTO flow (
 				 ts_ms, source, scheme, host, port, method, target, http_version, tls_info,
 				 req_head, req_body, req_body_ref, req_body_len, req_body_seen, req_body_truncated,
-				 in_scope, fidelity, parent_flow_id
+				 in_scope, fidelity, parent_flow_id, exchange_id
 			 ) VALUES (
 				 @tsMs, @source, @scheme, @host, @port, @method, @target, @httpVersion, @tlsInfo,
 				 @reqHead, @reqBody, @reqBodyRef, @reqBodyLen, @reqBodySeen, @reqBodyTruncated,
-				 @inScope, @fidelity, @parentFlowId
+				 @inScope, @fidelity, @parentFlowId, @exchangeId
 			 )`,
 		)
 		.run({
@@ -204,6 +227,7 @@ export function createFlow(db, flow) {
 			inScope: flow.inScope ? 1 : 0,
 			fidelity: flow.fidelity ?? "raw",
 			parentFlowId: flow.parentFlowId ?? null,
+			exchangeId: flow.exchangeId ?? null,
 		});
 	return Number(info.lastInsertRowid);
 }
@@ -1401,7 +1425,129 @@ export function listPassiveFindings(db, opts = {}) {
 	const sql = `SELECT f.*, fl.host, fl.target
 		FROM passive_finding f JOIN flow fl ON fl.id = f.flow_id
 		${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""}
-		ORDER BY f.severity DESC, f.ts_ms DESC, f.id DESC
+		ORDER BY CASE f.severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC,
+			f.ts_ms DESC, f.id DESC
 		LIMIT @limit OFFSET @offset`;
 	return /** @type {PassiveFindingRow[]} */ (db.prepare(sql).all(params));
+}
+
+/**
+ * @typedef {Object} HookRow
+ * @property {number} id
+ * @property {number} created_ms
+ * @property {string} name
+ * @property {"on_request" | "on_response"} event
+ * @property {string} url
+ * @property {0 | 1} include_body
+ * @property {0 | 1} redact_secrets
+ * @property {number} max_bytes
+ * @property {number} timeout_ms
+ * @property {0 | 1} enabled
+ */
+
+/**
+ * @typedef {Object} HookInput
+ * @property {string} name
+ * @property {"on_request" | "on_response"} event
+ * @property {string} url
+ * @property {boolean} [includeBody]
+ * @property {boolean} [redactSecrets]
+ * @property {number} [maxBytes]
+ * @property {number} [timeoutMs]
+ * @property {boolean} [enabled]
+ */
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @returns {HookRow[]}
+ */
+export function listHooks(db) {
+	return /** @type {HookRow[]} */ (
+		db.prepare("SELECT * FROM hook ORDER BY id").all()
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {HookInput} hook
+ * @returns {HookRow}
+ */
+export function addHook(db, hook) {
+	const info = db
+		.prepare(
+			`INSERT INTO hook (created_ms, name, event, url, include_body, redact_secrets, max_bytes, timeout_ms, enabled)
+			 VALUES (@createdMs, @name, @event, @url, @includeBody, @redactSecrets, @maxBytes, @timeoutMs, @enabled)`,
+		)
+		.run({
+			createdMs: Date.now(),
+			name: hook.name,
+			event: hook.event,
+			url: hook.url,
+			includeBody: hook.includeBody ? 1 : 0,
+			redactSecrets: hook.redactSecrets === false ? 0 : 1,
+			maxBytes: hook.maxBytes ?? 65536,
+			timeoutMs: hook.timeoutMs ?? 3000,
+			enabled: hook.enabled === false ? 0 : 1,
+		});
+	const row = db
+		.prepare("SELECT * FROM hook WHERE id = ?")
+		.get(Number(info.lastInsertRowid));
+	return /** @type {HookRow} */ (row);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {Partial<HookInput>} patch
+ * @returns {HookRow | undefined}
+ */
+export function updateHook(db, id, patch) {
+	const current = /** @type {HookRow | undefined} */ (
+		db.prepare("SELECT * FROM hook WHERE id = ?").get(id)
+	);
+	if (current === undefined) return undefined;
+	const merged = {
+		name: patch.name ?? current.name,
+		event: patch.event ?? current.event,
+		url: patch.url ?? current.url,
+		includeBody:
+			patch.includeBody === undefined
+				? current.include_body === 1
+				: patch.includeBody,
+		redactSecrets:
+			patch.redactSecrets === undefined
+				? current.redact_secrets === 1
+				: patch.redactSecrets,
+		maxBytes: patch.maxBytes ?? current.max_bytes,
+		timeoutMs: patch.timeoutMs ?? current.timeout_ms,
+		enabled:
+			patch.enabled === undefined ? current.enabled === 1 : patch.enabled,
+	};
+	db.prepare(
+		`UPDATE hook SET name = @name, event = @event, url = @url, include_body = @includeBody,
+			redact_secrets = @redactSecrets, max_bytes = @maxBytes, timeout_ms = @timeoutMs, enabled = @enabled
+		 WHERE id = @id`,
+	).run({
+		id,
+		name: merged.name,
+		event: merged.event,
+		url: merged.url,
+		includeBody: merged.includeBody ? 1 : 0,
+		redactSecrets: merged.redactSecrets ? 1 : 0,
+		maxBytes: merged.maxBytes,
+		timeoutMs: merged.timeoutMs,
+		enabled: merged.enabled ? 1 : 0,
+	});
+	const row = db.prepare("SELECT * FROM hook WHERE id = ?").get(id);
+	return /** @type {HookRow | undefined} */ (row);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {boolean} true when a row was deleted
+ */
+export function deleteHook(db, id) {
+	const info = db.prepare("DELETE FROM hook WHERE id = ?").run(id);
+	return info.changes > 0;
 }

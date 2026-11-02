@@ -153,10 +153,12 @@ export class MacroManager {
 	 * @param {object} opts
 	 * @param {import("better-sqlite3").Database} opts.db
 	 * @param {import("../../store/blobs.js").BlobStore | null} [opts.blobStore]
+	 * @param {import("../../pipeline/hooks.js").HookRegistry} [opts.hooks]
 	 */
 	constructor(opts) {
 		this.db = opts.db;
 		this.blobStore = opts.blobStore ?? null;
+		this.hooks = opts.hooks ?? null;
 	}
 
 	/**
@@ -278,6 +280,7 @@ export class MacroManager {
 				source: "macro",
 				followRedirects: opts.followRedirects ?? false,
 				timeoutMs: opts.timeoutMs,
+				...(this.hooks !== null ? { hooks: this.hooks } : {}),
 			});
 			const { tokens, missing } = extractTokens(extractions, result.resRaw);
 			updateMacro(this.db, id, {

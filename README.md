@@ -4,7 +4,7 @@ Local-first web pentest tool: HTTP(S) MITM proxy + isolated Chromium browser + A
 
 Full roadmap and architecture: [PLAN.md](./PLAN.md) (v5 — core clone first, AI assistant last).
 
-**Status (2026-10-29):** M0–M7 and M9 shipped. **Gate A PASS** (2026-10-21, trustworthy proxy) and **Gate B PASS** (2026-10-25, clone usable end-to-end without AI). 230 tests green, lint + typecheck clean. Next: M10 Macros/Sitemap/Comparer → M12 MCP/hooks/export.
+**Status (2026-11-02):** M0–M7, M9, M10 and M12 shipped. **Gate A PASS** (2026-10-21, trustworthy proxy) and **Gate B PASS** (2026-10-25, clone usable end-to-end without AI). 296 tests green, lint + typecheck clean. Next: the optional S1 chatbot-on-HAR spike decides whether the AI phase starts at all.
 
 ## Requirements
 
@@ -47,6 +47,15 @@ pnpm --filter @burpclone/ui dev
 
 The UI opens with `bc serve` running; the **Open Browser** button then launches an isolated browser from the same process.
 
+## M12 features
+
+| Feature | How to use it |
+| --- | --- |
+| Passive checks | `POST /v1/passive/scan` (optional `ids`, else the newest flows) → `GET /v1/passive/findings?severity=high` |
+| Export | `POST /v1/export` with `{ flow_id, format: "curl" \| "python" }` — byte-exact: base64 body, duplicate headers kept, chunked bodies de-framed |
+| Hooks (observe-only, ADR-14) | `GET/POST /v1/hooks`, `PATCH/DELETE /v1/hooks/:id` — webhooks get a JSON snapshot, credential headers are redacted by default; the config survives a restart |
+| MCP server | `pnpm bc mcp` — stdio server with the same tools as the REST API; out-of-scope sends are refused by the engine and audited |
+
 ## Structure
 
 ```
@@ -61,7 +70,7 @@ burpclone/
     browser/     launcher, cdp, correlate, recorder
     import/      har
     store/       migrations/, repo, blobs, batch_writer, bus
-    tools/       decoder, repeater, intruder/, comparer, passive/
+    tools/       decoder, repeater, intruder/, comparer, passive/, export/
     api/         rest, ws, mcp_server
   agent/        providers/, loop, tools_schema, guard, prompts/, evals/
   ui/           @burpclone/ui (React + Vite + TypeScript)
