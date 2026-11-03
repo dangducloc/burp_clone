@@ -60,7 +60,9 @@ button {
 	padding: 2px 9px;
 	cursor: pointer;
 	font: inherit;
-	transition: background 80ms ease, border-color 80ms ease;
+	transition:
+		background 80ms ease,
+		border-color 80ms ease;
 }
 button:hover {
 	background: #1d2733;

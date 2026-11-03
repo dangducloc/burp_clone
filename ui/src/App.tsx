@@ -336,8 +336,14 @@ export function App() {
 				}}
 			>
 				<strong style={{ color: "var(--accent)" }}>burpclone</strong>
-				<span className="muted" style={{ display: "inline-flex", alignItems: "center" }}>
-					<span className={`led ${live ? "on" : "off"}`} title={live ? "engine connected" : "engine offline"} />
+				<span
+					className="muted"
+					style={{ display: "inline-flex", alignItems: "center" }}
+				>
+					<span
+						className={`led ${live ? "on" : "off"}`}
+						title={live ? "engine connected" : "engine offline"}
+					/>
 					{live ? "tap live" : "tap down"}
 				</span>
 				<button type="button" onClick={() => setTab("history")}>
@@ -522,7 +528,9 @@ export function App() {
 							</p>
 						) : (
 							<>
-								<div style={{ padding: 8, borderBottom: "1px solid var(--line)" }}>
+								<div
+									style={{ padding: 8, borderBottom: "1px solid var(--line)" }}
+								>
 									<strong style={{ color: "#d2a8ff" }}>
 										{selected.method}
 									</strong>{" "}
