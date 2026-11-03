@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { BrowserTab } from "./BrowserTab";
 import { ComparerTab } from "./ComparerTab";
@@ -332,12 +332,13 @@ export function App() {
 					gap: 8,
 					padding: 6,
 					alignItems: "center",
-					borderBottom: "1px solid #2c313a",
+					borderBottom: "1px solid var(--line)",
 				}}
 			>
-				<strong style={{ color: "#e6b455" }}>burpclone</strong>
-				<span className={`badge ${live ? "in" : "err"}`}>
-					{live ? "live" : "offline"}
+				<strong style={{ color: "var(--accent)" }}>burpclone</strong>
+				<span className="muted" style={{ display: "inline-flex", alignItems: "center" }}>
+					<span className={`led ${live ? "on" : "off"}`} title={live ? "engine connected" : "engine offline"} />
+					{live ? "tap live" : "tap down"}
 				</span>
 				<button type="button" onClick={() => setTab("history")}>
 					History
@@ -428,7 +429,7 @@ export function App() {
 						padding: "4px 8px",
 						background: "#3d1d20",
 						color: "#ff7b72",
-						borderBottom: "1px solid #2c313a",
+						borderBottom: "1px solid var(--line)",
 						alignItems: "center",
 					}}
 				>
@@ -447,7 +448,7 @@ export function App() {
 						style={{
 							width: "52%",
 							overflowY: "auto",
-							borderRight: "1px solid #2c313a",
+							borderRight: "1px solid var(--line)",
 							position: "relative",
 						}}
 					>
@@ -469,15 +470,15 @@ export function App() {
 										cursor: "pointer",
 										textAlign: "left",
 										background:
-											selected?.id === flow.id ? "#262a33" : undefined,
+											selected?.id === flow.id ? "#1d2733" : undefined,
 										border: "none",
-										borderBottom: "1px solid #1b1e24",
+										borderBottom: "1px solid var(--bg-input)",
 									}}
 								>
 									<span className="muted" style={{ width: 44 }}>
 										{flow.id}
 									</span>
-									<span style={{ width: 46, color: "#d2a8ff" }}>
+									<span style={{ width: 64, color: "#d2a8ff" }}>
 										{flow.method}
 									</span>
 									<span style={{ width: 44, color: statusColor(flow) }}>
@@ -521,7 +522,7 @@ export function App() {
 							</p>
 						) : (
 							<>
-								<div style={{ padding: 8, borderBottom: "1px solid #2c313a" }}>
+								<div style={{ padding: 8, borderBottom: "1px solid var(--line)" }}>
 									<strong style={{ color: "#d2a8ff" }}>
 										{selected.method}
 									</strong>{" "}
@@ -758,7 +759,7 @@ function Dropdown({
 				type="button"
 				style={{
 					fontWeight: active ? "bold" : undefined,
-					borderColor: active ? "#e6b455" : undefined,
+					borderColor: active ? "var(--accent)" : undefined,
 				}}
 				onClick={() => setOpen((v) => !v)}
 			>
@@ -773,8 +774,8 @@ function Dropdown({
 						zIndex: 10,
 						display: "flex",
 						flexDirection: "column",
-						background: "#1b1e24",
-						border: "1px solid #2c313a",
+						background: "var(--bg-input)",
+						border: "1px solid var(--line)",
 						borderRadius: 4,
 						minWidth: 150,
 						padding: 2,

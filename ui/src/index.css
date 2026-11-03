@@ -1,6 +1,37 @@
+/*
+ * burpclone design system — "wire tap" direction.
+ *
+ * Subject-grounded choices (see .claude/skills/frontend-design):
+ *   - Base is a blue-slate, the tone of an oscilloscope CRT in a dark room —
+ *     deliberately not near-black, and the only accent is tap amber, the
+ *     "intercepted" color of Burp's heritage. Everything else on screen is
+ *     semantic: green/blue/amber/red belong to HTTP status classes and never
+ *     compete with the accent.
+ *   - Type split is functional, not decorative: a humanist sans carries the
+ *     UI chrome, a mono face appears only where the wire bytes appear
+ *     (request/response editors and viewers). Local font stacks only — this
+ *     tool has to work on an air-gapped lab machine.
+ */
+
 :root {
 	color-scheme: dark;
-	font-family: "Cascadia Code", Consolas, monospace;
+
+	--bg: #10151c;
+	--bg-raised: #161d26;
+	--bg-input: #131922;
+	--line: #263140;
+	--line-strong: #33415a;
+	--fg: #d5dde7;
+	--fg-dim: #7d8fa3;
+
+	--accent: #e0a458; /* tap amber — the one accent */
+	--accent-dim: #8a6a3f;
+	--ok: #6fd68f;
+	--info: #79c0ff;
+	--warn: #ffa657;
+	--err: #ff8080;
+
+	font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
 	font-size: 13px;
 }
 
@@ -10,48 +41,133 @@
 
 body {
 	margin: 0;
-	background: #14161a;
-	color: #cfd3dc;
+	background: var(--bg);
+	color: var(--fg);
+}
+
+/* the wire panes opt into mono; the chrome stays sans */
+textarea,
+pre,
+code {
+	font-family: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
 }
 
 button {
-	background: #262a33;
-	color: #cfd3dc;
-	border: 1px solid #3a404d;
+	background: var(--bg-raised);
+	color: var(--fg);
+	border: 1px solid var(--line-strong);
 	border-radius: 4px;
-	padding: 2px 8px;
+	padding: 2px 9px;
 	cursor: pointer;
 	font: inherit;
+	transition: background 80ms ease, border-color 80ms ease;
 }
 button:hover {
-	background: #333947;
+	background: #1d2733;
+	border-color: #43536e;
 }
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
 input,
 select {
-	background: #1b1e24;
-	color: #cfd3dc;
-	border: 1px solid #3a404d;
+	background: var(--bg-input);
+	color: var(--fg);
+	border: 1px solid var(--line-strong);
 	border-radius: 4px;
 	padding: 3px 6px;
 	font: inherit;
 }
+
+textarea {
+	background: var(--bg-input);
+	color: var(--fg);
+	border: 1px solid var(--line);
+	border-radius: 4px;
+}
+
+/* status vocabulary — the colors mean something */
 .badge {
 	border-radius: 3px;
 	padding: 0 5px;
 	font-size: 11px;
 }
 .badge.out {
-	background: #4a3320;
-	color: #f0b060;
+	background: #3a2d1c;
+	color: var(--warn);
 }
 .badge.in {
-	background: #1f3a2a;
-	color: #6fd68f;
+	background: #1b3325;
+	color: var(--ok);
 }
 .badge.err {
-	background: #4a2020;
-	color: #ff8080;
+	background: #3d2020;
+	color: var(--err);
 }
+
 .muted {
-	color: #7d8590;
+	color: var(--fg-dim);
+}
+
+/* one orchestrated moment: the connection LED in the header. It pulses
+ * only while the engine socket is actually live — attention drawn to state,
+ * not decoration. Honors reduced motion. */
+.led {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	vertical-align: middle;
+	margin-right: 5px;
+}
+.led.on {
+	background: var(--accent);
+	box-shadow: 0 0 6px 1px rgba(224, 164, 88, 0.55);
+	animation: led-pulse 2.4s ease-in-out infinite;
+}
+.led.off {
+	background: var(--err);
+}
+@keyframes led-pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.45;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.led.on {
+		animation: none;
+	}
+	button {
+		transition: none;
+	}
+}
+
+/* quiet scrollbars that match the pane borders */
+::-webkit-scrollbar {
+	width: 10px;
+	height: 10px;
+}
+::-webkit-scrollbar-thumb {
+	background: #223041;
+	border-radius: 5px;
+	border: 2px solid var(--bg);
+}
+::-webkit-scrollbar-thumb:hover {
+	background: #2d3f55;
+}
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::selection {
+	background: rgba(224, 164, 88, 0.3);
 }

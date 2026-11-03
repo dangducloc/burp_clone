@@ -60,7 +60,7 @@ export function SitemapTab({ run, sendToRepeater }: Props) {
 					textAlign: "left",
 					paddingLeft: 12 + depth * 14,
 					background:
-						selected === `${host}${file.target}` ? "#262a33" : undefined,
+						selected === `${host}${file.target}` ? "#1d2733" : undefined,
 					border: "none",
 					cursor: "pointer",
 				}}
@@ -84,7 +84,7 @@ export function SitemapTab({ run, sendToRepeater }: Props) {
 	): React.ReactNode =>
 		nodes.map((node) => (
 			<div key={node.path}>
-				<div style={{ paddingLeft: 12 + depth * 14, color: "#e6b455" }}>
+				<div style={{ paddingLeft: 12 + depth * 14, color: "var(--accent)" }}>
 					▾ {node.segment}
 				</div>
 				{renderFiles(host, node.files, depth + 1)}
@@ -98,7 +98,7 @@ export function SitemapTab({ run, sendToRepeater }: Props) {
 				style={{
 					width: "55%",
 					overflowY: "auto",
-					borderRight: "1px solid #2c313a",
+					borderRight: "1px solid var(--line)",
 					padding: 8,
 				}}
 			>
@@ -112,7 +112,7 @@ export function SitemapTab({ run, sendToRepeater }: Props) {
 				) : (
 					sitemap.hosts.map((host) => (
 						<div key={`${host.scheme}://${host.host}:${host.port}`}>
-							<div style={{ color: "#e6b455", marginTop: 8 }}>
+							<div style={{ color: "var(--accent)", marginTop: 8 }}>
 								{host.scheme}://{host.host}
 								{host.port === 80 || host.port === 443 ? "" : `:${host.port}`}
 								<span className="muted"> ×{host.count}</span>

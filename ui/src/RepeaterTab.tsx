@@ -216,7 +216,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 					display: "flex",
 					gap: 6,
 					padding: 6,
-					borderBottom: "1px solid #2c313a",
+					borderBottom: "1px solid var(--line)",
 					alignItems: "center",
 					flexWrap: "wrap",
 				}}
@@ -283,7 +283,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 						flexDirection: "column",
 						width: "50%",
 						minHeight: 0,
-						borderRight: "1px solid #2c313a",
+						borderRight: "1px solid var(--line)",
 					}}
 				>
 					{macros.length > 0 && (
@@ -293,7 +293,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 								gap: 8,
 								padding: "4px 8px",
 								flexWrap: "wrap",
-								borderBottom: "1px solid #2c313a",
+								borderBottom: "1px solid var(--line)",
 							}}
 						>
 							<span className="muted">macros:</span>
@@ -336,7 +336,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							gap: 8,
 							padding: 6,
 							alignItems: "center",
-							borderTop: "1px solid #2c313a",
+							borderTop: "1px solid var(--line)",
 						}}
 					>
 						<button
@@ -370,7 +370,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							display: "flex",
 							gap: 8,
 							padding: 6,
-							borderBottom: "1px solid #2c313a",
+							borderBottom: "1px solid var(--line)",
 							alignItems: "center",
 						}}
 					>

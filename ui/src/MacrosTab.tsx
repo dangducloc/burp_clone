@@ -119,7 +119,7 @@ export function MacrosTab({ run }: Props) {
 				style={{
 					width: "30%",
 					overflowY: "auto",
-					borderRight: "1px solid #2c313a",
+					borderRight: "1px solid var(--line)",
 					padding: 8,
 				}}
 			>
@@ -277,8 +277,8 @@ export function MacrosTab({ run }: Props) {
 						style={{
 							margin: 0,
 							padding: 8,
-							background: "#1b1e24",
-							border: "1px solid #2c313a",
+							background: "var(--bg-input)",
+							border: "1px solid var(--line)",
 							overflow: "auto",
 							maxHeight: 160,
 							whiteSpace: "pre-wrap",

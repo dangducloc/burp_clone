@@ -13,7 +13,7 @@ interface Props {
 type Side = "req" | "res";
 
 const SIDE_COLOR: Record<string, string> = {
-	same: "#7d8590",
+	same: "var(--fg-dim)",
 	changed: "#ffa657",
 	"only-a": "#ff7b72",
 	"only-b": "#79c0ff",
@@ -97,7 +97,7 @@ export function ComparerTab({ run, importPick }: Props) {
 					gap: 6,
 					padding: 6,
 					alignItems: "center",
-					borderBottom: "1px solid #2c313a",
+					borderBottom: "1px solid var(--line)",
 					flexWrap: "wrap",
 				}}
 			>
@@ -180,7 +180,7 @@ export function ComparerTab({ run, importPick }: Props) {
 								<tr
 									key={`${row.type}-${row.a_index ?? "x"}-${row.b_index ?? "x"}`}
 								>
-									<td style={{ color: SIDE_COLOR[row.type] ?? "#cfd3dc" }}>
+									<td style={{ color: SIDE_COLOR[row.type] ?? "var(--fg)" }}>
 										{row.type}
 									</td>
 									<td

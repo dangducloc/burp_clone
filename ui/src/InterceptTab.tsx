@@ -92,7 +92,7 @@ export function InterceptTab({ version, run }: Props) {
 			<div
 				style={{
 					width: "46%",
-					borderRight: "1px solid #2c313a",
+					borderRight: "1px solid var(--line)",
 					display: "flex",
 					flexDirection: "column",
 				}}
@@ -103,7 +103,7 @@ export function InterceptTab({ version, run }: Props) {
 						gap: 8,
 						padding: 8,
 						alignItems: "center",
-						borderBottom: "1px solid #2c313a",
+						borderBottom: "1px solid var(--line)",
 					}}
 				>
 					<span className={`badge ${enabled ? "in" : "out"}`}>
@@ -147,9 +147,9 @@ export function InterceptTab({ version, run }: Props) {
 								padding: "4px 8px",
 								cursor: "pointer",
 								textAlign: "left",
-								background: sel?.id === item.id ? "#262a33" : undefined,
+								background: sel?.id === item.id ? "#1d2733" : undefined,
 								border: "none",
-								borderBottom: "1px solid #1b1e24",
+								borderBottom: "1px solid var(--bg-input)",
 								alignItems: "center",
 							}}
 						>
@@ -195,7 +195,7 @@ export function InterceptTab({ version, run }: Props) {
 								gap: 6,
 								padding: 8,
 								alignItems: "center",
-								borderBottom: "1px solid #2c313a",
+								borderBottom: "1px solid var(--line)",
 							}}
 						>
 							<strong>

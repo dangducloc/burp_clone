@@ -483,7 +483,7 @@ export function IntruderTab({ run, version }: Props) {
 						flexDirection: "column",
 						flex: 1,
 						minHeight: 0,
-						borderLeft: "1px solid #2c313a",
+						borderLeft: "1px solid var(--line)",
 						paddingLeft: 8,
 					}}
 				>
