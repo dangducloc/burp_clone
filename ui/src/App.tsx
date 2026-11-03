@@ -3,13 +3,13 @@ import { api } from "./api";
 import { BrowserTab } from "./BrowserTab";
 import { ComparerTab } from "./ComparerTab";
 import { DecoderTab } from "./DecoderTab";
+import { HttpView } from "./HttpView";
 import { InterceptTab } from "./InterceptTab";
 import { IntruderTab } from "./IntruderTab";
 import { MacrosTab } from "./MacrosTab";
 import { RepeaterTab } from "./RepeaterTab";
 import { RulesTab } from "./RulesTab";
 import { SitemapTab } from "./SitemapTab";
-import { escapeControl } from "./text";
 import type { BrowserEvent, FlowDetail, FlowRow, ScopeRule } from "./types";
 
 const ROW_H = 26;
@@ -626,8 +626,18 @@ export function App() {
 									}}
 								>
 									{(() => {
-										const display = `${side === "req" ? reqHead : resHead || "(no response head yet)"}\n\n${renderBody()}`;
-										return showEsc ? escapeControl(display) : display;
+										const headText =
+											side === "req"
+												? reqHead
+												: resHead || "(no response head yet)";
+										const bodyText = renderBody();
+										return (
+											<HttpView
+												head={headText}
+												body={bodyText === "(no body)" ? null : bodyText}
+												showEsc={showEsc}
+											/>
+										);
 									})()}
 								</pre>
 							</>

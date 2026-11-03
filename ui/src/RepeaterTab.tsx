@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { HttpView, splitMessage } from "./HttpView";
 import { crlfHead, escapeControl } from "./text";
 import type { Macro, RepeaterSendResult } from "./types";
 
@@ -439,7 +440,10 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							? "send a request to see the response here"
 							: showEsc
 								? escapeControl(active.res.text)
-								: active.res.text}
+								: (() => {
+										const { head, body } = splitMessage(active.res.text);
+										return <HttpView head={head} body={body} />;
+									})()}
 					</pre>
 				</div>
 			</div>
