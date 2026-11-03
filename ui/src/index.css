@@ -86,6 +86,12 @@ select {
 	font: inherit;
 }
 
+/* native widgets follow the tap-amber accent (checkboxes, radios, progress) */
+input[type="checkbox"],
+input[type="radio"] {
+	accent-color: var(--accent);
+}
+
 textarea {
 	background: var(--bg-input);
 	color: var(--fg);
@@ -168,6 +174,14 @@ textarea {
 }
 ::-webkit-scrollbar-track {
 	background: transparent;
+}
+/* the h+v scrollbar junction renders white by default — the last light
+ * pixel on an otherwise dark surface */
+::-webkit-scrollbar-corner {
+	background: transparent;
+}
+::-webkit-scrollbar-button {
+	display: none;
 }
 
 ::selection {
