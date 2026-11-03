@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { escapeControl } from "./text";
+import { crlfHead, escapeControl } from "./text";
 import type { Macro, RepeaterSendResult } from "./types";
 
 interface Props {
@@ -94,19 +94,6 @@ function saveState(tabs: RTab[], activeId: number): void {
 	} catch {
 		// quota exceeded (huge responses) — keep working in memory
 	}
-}
-
-/**
- * The DOM textarea API strips \r (HTML spec), so anything typed or pasted
- * ends up LF-only — most servers reject that. Normalize the head back to
- * CRLF on send; the body is left untouched (binary-safe).
- * @param {string} text
- * @returns {string}
- */
-function crlfHead(text: string): string {
-	const m = /\r?\n\r?\n/.exec(text);
-	const headEnd = m === null ? text.length : (m.index ?? 0) + m[0].length;
-	return text.slice(0, headEnd).replace(/\r?\n/g, "\r\n") + text.slice(headEnd);
 }
 
 /** Repeater (M6): edit raw request bytes and fire them at the (in-scope)
@@ -242,6 +229,20 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							style={{ fontWeight: t.id === activeId ? "bold" : undefined }}
 						>
 							{t.name}
+							{t.scheme !== undefined && (
+								<span
+									style={{
+										marginLeft: 6,
+										fontWeight: "normal",
+										color: t.scheme === "https" ? "#7ee787" : "#ffa657",
+									}}
+								>
+									{t.scheme}
+									{t.port !== undefined && t.port !== 80 && t.port !== 443
+										? `:${t.port}`
+										: ""}
+								</span>
+							)}
 						</button>
 						{tabs.length > 1 && (
 							<button

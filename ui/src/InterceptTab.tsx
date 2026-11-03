@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import { crlfHead } from "./text";
 import type { InterceptItem, InterceptItemDetail } from "./types";
 
 interface Props {
@@ -21,19 +22,6 @@ interface Editor {
 function metaStr(item: InterceptItem, key: string): string {
 	const v = item.meta[key];
 	return v === undefined || v === null ? "" : String(v);
-}
-
-/**
- * The DOM textarea API strips \r (HTML spec), so anything typed or pasted
- * ends up LF-only — most servers reject that. Normalize the head back to
- * CRLF on send; the body is left untouched (binary-safe).
- * @param {string} text
- * @returns {string}
- */
-function crlfHead(text: string): string {
-	const m = /\r?\n\r?\n/.exec(text);
-	const headEnd = m === null ? text.length : (m.index ?? 0) + m[0].length;
-	return text.slice(0, headEnd).replace(/\r?\n/g, "\r\n") + text.slice(headEnd);
 }
 
 /** Intercept queue (M5): each held request/response waits here until the

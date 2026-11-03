@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PayloadSource } from "./api";
 import { api } from "./api";
+import { crlfHead } from "./text";
 import type { IntruderJob, IntruderResult, Macro } from "./types";
 
 interface Props {
@@ -36,19 +37,6 @@ function newSource(): SourceState {
 
 const DEFAULT_TEMPLATE =
 	"GET /?q=§payload§ HTTP/1.1\r\nHost: 127.0.0.1:3000\r\n\r\n";
-
-/**
- * The DOM textarea API strips \r (HTML spec), so anything typed or pasted
- * ends up LF-only — most servers reject that. Normalize the head back to
- * CRLF on send; the body is left untouched (binary-safe).
- * @param {string} text
- * @returns {string}
- */
-function crlfHead(text: string): string {
-	const m = /\r?\n\r?\n/.exec(text);
-	const headEnd = m === null ? text.length : (m.index ?? 0) + m[0].length;
-	return text.slice(0, headEnd).replace(/\r?\n/g, "\r\n") + text.slice(headEnd);
-}
 
 /**
  * @param {SourceState} source

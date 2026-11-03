@@ -5,6 +5,9 @@ import type { CompareResult, FlowRow } from "./types";
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */
 	run: (p: Promise<unknown>) => void;
+	/** Set by "Add to Comparer" in History: the first click fills slot A,
+	 * the second fills B (and the app switches to this tab). */
+	importPick: { flowId: number; seq: number; fillsB: boolean } | null;
 }
 
 type Side = "req" | "res";
@@ -20,7 +23,7 @@ const SIDE_COLOR: Record<string, string> = {
  * Comparer (M10): the difference between two requests or two responses,
  * line by line. Both sides are picked from History.
  */
-export function ComparerTab({ run }: Props) {
+export function ComparerTab({ run, importPick }: Props) {
 	const [flows, setFlows] = useState<FlowRow[]>([]);
 	const [aId, setAId] = useState(0);
 	const [bId, setBId] = useState(0);
@@ -28,6 +31,7 @@ export function ComparerTab({ run }: Props) {
 	const [bSide, setBSide] = useState<Side>("res");
 	const [result, setResult] = useState<CompareResult | null>(null);
 	const [onlyDiff, setOnlyDiff] = useState(true);
+	const lastPickSeq = useRef(0);
 
 	const refresh = useCallback(async () => {
 		const data = await api.listFlows({ limit: "1000" });
@@ -43,6 +47,15 @@ export function ComparerTab({ run }: Props) {
 	useEffect(() => {
 		run(refresh());
 	}, [refresh, run]);
+
+	// apply an incoming "Add to Comparer" once per seq bump
+	useEffect(() => {
+		if (importPick === null || importPick.seq === lastPickSeq.current) return;
+		lastPickSeq.current = importPick.seq;
+		if (importPick.fillsB) setBId(importPick.flowId);
+		else setAId(importPick.flowId);
+		// lastPickSeq is a ref guard — stable, harmless in deps
+	}, [importPick, lastPickSeq]);
 
 	const compare = useCallback(() => {
 		if (aId === 0 || bId === 0) return;

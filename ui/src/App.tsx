@@ -83,6 +83,11 @@ export function App() {
 		scheme?: "http" | "https";
 		port?: number;
 	} | null>(null);
+	const [comparerImport, setComparerImport] = useState<{
+		flowId: number;
+		seq: number;
+		fillsB: boolean;
+	} | null>(null);
 	const [live, setLive] = useState(false);
 	const [err, setErr] = useState<string | null>(null);
 	const [interceptVersion, setInterceptVersion] = useState(0);
@@ -250,6 +255,30 @@ export function App() {
 		);
 	}, []);
 
+	/** Same, from anywhere a flow id is known (e.g. the Sitemap pane). */
+	const sendFlowIdToRepeater = useCallback(
+		(flowId: number) => {
+			runRef.current(
+				(async () => {
+					const { flow } = await api.getFlow(flowId);
+					sendToRepeater(flow);
+				})(),
+			);
+		},
+		[sendToRepeater],
+	);
+
+	/** History → Comparer: the first click fills slot A, the second fills B
+	 * and opens the Comparer tab. */
+	const addToComparer = useCallback((flowId: number) => {
+		setComparerImport((prev) => ({
+			flowId,
+			seq: Date.now(),
+			fillsB: prev !== null,
+		}));
+		setTab("comparer");
+	}, []);
+
 	const visibleCount =
 		Math.ceil((listRef.current?.clientHeight ?? 600) / ROW_H) + 10;
 	const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 5);
@@ -313,12 +342,6 @@ export function App() {
 				<button type="button" onClick={() => setTab("history")}>
 					History
 				</button>
-				<button type="button" onClick={() => setTab("scope")}>
-					Scope
-				</button>
-				<button type="button" onClick={() => setTab("rules")}>
-					Rules
-				</button>
 				<button type="button" onClick={() => setTab("intercept")}>
 					Intercept
 				</button>
@@ -328,21 +351,33 @@ export function App() {
 				<button type="button" onClick={() => setTab("intruder")}>
 					Intruder
 				</button>
-				<button type="button" onClick={() => setTab("decoder")}>
-					Decoder
-				</button>
+				<Dropdown
+					label="Tools"
+					items={[
+						["rules", "Match & Replace"],
+						["decoder", "Decoder"],
+						["macros", "Macros"],
+						["comparer", "Comparer"],
+						["sitemap", "Sitemap"],
+					]}
+					onPick={(key) => setTab(key as typeof tab)}
+					active={[
+						"rules",
+						"decoder",
+						"macros",
+						"comparer",
+						"sitemap",
+					].includes(tab)}
+				/>
 				<button type="button" onClick={() => setTab("browser")}>
 					Browser
 				</button>
-				<button type="button" onClick={() => setTab("macros")}>
-					Macros
-				</button>
-				<button type="button" onClick={() => setTab("sitemap")}>
-					Sitemap
-				</button>
-				<button type="button" onClick={() => setTab("comparer")}>
-					Comparer
-				</button>
+				<Dropdown
+					label="Project"
+					items={[["scope", "Scope"]]}
+					onPick={(key) => setTab(key as typeof tab)}
+					active={tab === "scope"}
+				/>
 				{tab === "history" && (
 					<>
 						<input
@@ -528,6 +563,13 @@ export function App() {
 									>
 										Send to Repeater
 									</button>
+									<button
+										type="button"
+										style={{ marginLeft: 8 }}
+										onClick={() => addToComparer(selected.id)}
+									>
+										Add to Comparer
+									</button>
 								</div>
 								{selected.tls_info !== null && (
 									<div className="muted" style={{ padding: "4px 8px" }}>
@@ -683,12 +725,80 @@ export function App() {
 			) : tab === "macros" ? (
 				<MacrosTab run={run} />
 			) : tab === "sitemap" ? (
-				<SitemapTab run={run} />
+				<SitemapTab run={run} sendToRepeater={sendFlowIdToRepeater} />
 			) : tab === "comparer" ? (
-				<ComparerTab run={run} />
+				<ComparerTab run={run} importPick={comparerImport} />
 			) : (
 				<InterceptTab version={interceptVersion} run={run} />
 			)}
 		</div>
+	);
+}
+
+/**
+ * A small button + menu used to keep the tab bar short: the tool and
+ * project tabs collapse under one button each. The menu closes on pick or
+ * on blur.
+ */
+function Dropdown({
+	label,
+	items,
+	onPick,
+	active,
+}: {
+	label: string;
+	items: [string, string][];
+	onPick: (key: string) => void;
+	active: boolean;
+}) {
+	const [open, setOpen] = useState(false);
+	return (
+		<span style={{ position: "relative", display: "inline-flex" }}>
+			<button
+				type="button"
+				style={{
+					fontWeight: active ? "bold" : undefined,
+					borderColor: active ? "#e6b455" : undefined,
+				}}
+				onClick={() => setOpen((v) => !v)}
+			>
+				{label} {open ? "▴" : "▾"}
+			</button>
+			{open && (
+				<div
+					style={{
+						position: "absolute",
+						top: "100%",
+						left: 0,
+						zIndex: 10,
+						display: "flex",
+						flexDirection: "column",
+						background: "#1b1e24",
+						border: "1px solid #2c313a",
+						borderRadius: 4,
+						minWidth: 150,
+						padding: 2,
+					}}
+				>
+					{items.map(([key, name]) => (
+						<button
+							type="button"
+							key={key}
+							style={{
+								textAlign: "left",
+								background: "transparent",
+								border: "none",
+							}}
+							onClick={() => {
+								onPick(key);
+								setOpen(false);
+							}}
+						>
+							{name}
+						</button>
+					))}
+				</div>
+			)}
+		</span>
 	);
 }

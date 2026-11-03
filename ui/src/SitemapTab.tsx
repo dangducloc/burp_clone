@@ -5,13 +5,15 @@ import type { FlowRow, Sitemap, SitemapFile, SitemapNode } from "./types";
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */
 	run: (p: Promise<unknown>) => void;
+	/** Opens the flow in a new Repeater tab (wired by App). */
+	sendToRepeater: (flowId: number) => void;
 }
 
 /**
  * Sitemap (M10): a tree over the captured flows — a view over History, not a
  * second copy of it. Clicking a file lists the flows that hit it.
  */
-export function SitemapTab({ run }: Props) {
+export function SitemapTab({ run, sendToRepeater }: Props) {
 	const [sitemap, setSitemap] = useState<Sitemap | null>(null);
 	const [flows, setFlows] = useState<FlowRow[] | null>(null);
 	const [selected, setSelected] = useState<string | null>(null);
@@ -136,6 +138,7 @@ export function SitemapTab({ run }: Props) {
 								<th style={{ textAlign: "left" }}>status</th>
 								<th style={{ textAlign: "left" }}>source</th>
 								<th style={{ textAlign: "left" }}>when</th>
+								<th style={{ textAlign: "left" }} />
 							</tr>
 						</thead>
 						<tbody>
@@ -147,6 +150,14 @@ export function SitemapTab({ run }: Props) {
 									<td className="muted">{flow.source}</td>
 									<td className="muted">
 										{new Date(flow.ts_ms).toLocaleTimeString()}
+									</td>
+									<td>
+										<button
+											type="button"
+											onClick={() => sendToRepeater(flow.id)}
+										>
+											→ Repeater
+										</button>
 									</td>
 								</tr>
 							))}

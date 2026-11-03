@@ -24,3 +24,17 @@ export function escapeControl(text: string): string {
 	}
 	return out;
 }
+
+/**
+ * The DOM textarea API strips \r (HTML spec), so anything typed or pasted
+ * ends up LF-only — most servers reject that. Normalize the head back to
+ * CRLF on send; the body is left untouched (binary-safe). Shared by the
+ * Repeater, Intruder and Intercept editors.
+ * @param {string} text
+ * @returns {string}
+ */
+export function crlfHead(text: string): string {
+	const m = /\r?\n\r?\n/.exec(text);
+	const headEnd = m === null ? text.length : (m.index ?? 0) + m[0].length;
+	return text.slice(0, headEnd).replace(/\r?\n/g, "\r\n") + text.slice(headEnd);
+}
