@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import { crlfHead } from "./text";
 import type { Macro } from "./types";
 
 interface Props {
@@ -77,7 +78,7 @@ export function MacrosTab({ run }: Props) {
 	const save = useCallback(() => {
 		const payload = {
 			name,
-			raw_b64: btoa(reqText),
+			raw_b64: btoa(crlfHead(reqText)),
 			extractions: extractions.filter((e) => e.name !== ""),
 			notes,
 		};

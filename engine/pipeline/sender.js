@@ -368,12 +368,18 @@ async function sendOne(opts) {
 			opts.blobStore ?? null,
 			headEnd === -1 ? Buffer.alloc(0) : resRaw.subarray(headEnd),
 		);
+		const resHeadParsed =
+			headEnd === -1 ? null : parseResponse(resRaw.subarray(0, headEnd));
 		finishFlow(db, flowId, {
 			state: "complete",
 			status,
 			durationMs: Date.now() - startedAt,
 			resHead: headEnd === -1 ? resRaw : resRaw.subarray(0, headEnd),
 			resBody: storedRes,
+			resContentType:
+				resHeadParsed === null
+					? null
+					: findHeader(resHeadParsed.headers, "content-type"),
 		});
 		recordFlowText(db, flowId, {
 			host: routedTarget.host,

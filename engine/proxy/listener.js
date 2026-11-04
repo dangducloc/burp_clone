@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
-import { connectionWants } from "../http/model.js";
+import { connectionWants, findHeader } from "../http/model.js";
 import {
 	findChunkedEnd,
 	findHeadEnd,
@@ -810,6 +810,7 @@ class Exchange {
 				durationMs: Date.now() - this.startedAt,
 				resHead,
 				resBody: storedRes,
+				resContentType: findHeader(res.headers, "content-type"),
 			});
 			this.recordText(resHead, resBodyRaw.subarray(0, storedRes.len));
 			emitFlowEvent({

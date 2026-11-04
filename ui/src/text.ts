@@ -30,11 +30,19 @@ export function escapeControl(text: string): string {
  * ends up LF-only — most servers reject that. Normalize the head back to
  * CRLF on send; the body is left untouched (binary-safe). Shared by the
  * Repeater, Intruder and Intercept editors.
+ *
+ * A head with no terminating blank line (how a request looks right after
+ * being typed) gets one appended — the engine refuses unterminated heads
+ * and Burp auto-frames too.
  * @param {string} text
  * @returns {string}
  */
 export function crlfHead(text: string): string {
 	const m = /\r?\n\r?\n/.exec(text);
-	const headEnd = m === null ? text.length : (m.index ?? 0) + m[0].length;
+	if (m === null) {
+		// the whole text is head: trim a trailing newline, terminate properly
+		return text.replace(/\r?\n$/, "").replace(/\r?\n/g, "\r\n") + "\r\n\r\n";
+	}
+	const headEnd = (m.index ?? 0) + m[0].length;
 	return text.slice(0, headEnd).replace(/\r?\n/g, "\r\n") + text.slice(headEnd);
 }

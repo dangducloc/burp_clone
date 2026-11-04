@@ -3,6 +3,7 @@ import { api } from "./api";
 import { BrowserTab } from "./BrowserTab";
 import { ComparerTab } from "./ComparerTab";
 import { DecoderTab } from "./DecoderTab";
+import { HtmlFrame } from "./HtmlView";
 import { HttpView } from "./HttpView";
 import { InterceptTab } from "./InterceptTab";
 import { IntruderTab } from "./IntruderTab";
@@ -55,7 +56,11 @@ export function App() {
 	});
 	const [selected, setSelected] = useState<FlowDetail | null>(null);
 	const [side, setSide] = useState<"req" | "res">("res");
-	const [bodyView, setBodyView] = useState<"pretty" | "raw">("pretty");
+	const [view, setView] = useState<"pretty" | "raw" | "render">("pretty");
+	const [renderMeta, setRenderMeta] = useState<{
+		renderable: boolean;
+		kind: "html" | "image" | null;
+	} | null>(null);
 	const [showEsc, setShowEsc] = useState(false);
 	const [bodyText, setBodyText] = useState<string | null>(null);
 	const [tab, setTab] = useState<
@@ -141,6 +146,8 @@ export function App() {
 		const { flow } = await api.getFlow(id);
 		setSelected(flow);
 		setSide(flow.status === null ? "req" : "res");
+		// a new flow starts in the text view — render is opt-in per flow
+		setView("pretty");
 		// M7 correlation: the browser event (tab + initiator + confidence)
 		// is recorded when the flow is inserted; absent when no browser
 		// session was attached or the pair never matched
@@ -306,16 +313,25 @@ export function App() {
 		runRef.current(api.getBody(selected.id, side).then(setBodyText));
 	}, [selected, side]);
 
+	// what the engine thinks of the response body when the render view opens
+	useEffect(() => {
+		setRenderMeta(null);
+		if (view !== "render" || !selected || side !== "res") return;
+		runRef.current(api.renderMeta(selected.id, "res").then(setRenderMeta));
+	}, [view, selected, side]);
+
+	// the Render preview always shows the decoded body (no chunked framing,
+	// no gzip) — the engine prepares it, so the UI only points a frame at it
 	function renderBody(): string {
 		if (bodyText === null) return "(no body)";
 		if (
-			bodyView === "pretty" &&
+			view === "pretty" &&
 			(selected?.res_content_type ?? "").includes("json")
 		) {
 			return pretty(bodyText);
 		}
 		if (
-			bodyView === "pretty" &&
+			view === "pretty" &&
 			(selected?.req_content_type ?? "").includes("json") &&
 			side === "req"
 		) {
@@ -323,6 +339,12 @@ export function App() {
 		}
 		return bodyText;
 	}
+
+	// the Render view is always offered for a response with a body — the
+	// engine decides whether it is previewable (html or image), so flows
+	// recorded before content types were stored work exactly like new ones
+	const renderable =
+		selected !== null && side === "res" && selected.res_body_len > 0;
 
 	return (
 		<div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
@@ -417,6 +439,30 @@ export function App() {
 							<option value="0">out of scope</option>
 						</select>
 						<span className="muted">{total} flows</span>
+						<button
+							type="button"
+							onClick={() => {
+								if (
+									!window.confirm(
+										`delete all ${total} flows? this cannot be undone`,
+									)
+								) {
+									return;
+								}
+								run(
+									(async () => {
+										const { deleted } = await api.clearFlows();
+										setSelected(null);
+										setSelectedBrowserEvent(null);
+										await refresh();
+										return deleted;
+									})(),
+								);
+							}}
+							title="delete every flow in history"
+						>
+							clear
+						</button>
 						<button
 							type="button"
 							onClick={() => runRef.current(api.openBrowser())}
@@ -602,11 +648,27 @@ export function App() {
 									<button
 										type="button"
 										onClick={() =>
-											setBodyView(bodyView === "pretty" ? "raw" : "pretty")
+											setView(view === "pretty" ? "raw" : "pretty")
 										}
 									>
-										{bodyView === "pretty" ? "pretty" : "raw"}
+										{view === "pretty" ? "pretty" : "raw"}
 									</button>
+									{renderable && (
+										<button
+											type="button"
+											style={{
+												fontWeight: view === "render" ? "bold" : undefined,
+												borderColor:
+													view === "render" ? "var(--accent)" : undefined,
+											}}
+											onClick={() =>
+												setView(view === "render" ? "pretty" : "render")
+											}
+											title="render the response in a sandboxed frame (no scripts)"
+										>
+											render
+										</button>
+									)}
 									<button
 										type="button"
 										onClick={() => setShowEsc(!showEsc)}
@@ -615,31 +677,45 @@ export function App() {
 										{showEsc ? "\\r\\n on" : "\\r\\n"}
 									</button>
 								</div>
-								<pre
-									style={{
-										margin: 0,
-										padding: 8,
-										overflow: "auto",
-										flex: 1,
-										whiteSpace: "pre-wrap",
-										wordBreak: "break-all",
-									}}
-								>
-									{(() => {
-										const headText =
-											side === "req"
-												? reqHead
-												: resHead || "(no response head yet)";
-										const bodyText = renderBody();
-										return (
-											<HttpView
-												head={headText}
-												body={bodyText === "(no body)" ? null : bodyText}
-												showEsc={showEsc}
-											/>
-										);
-									})()}
-								</pre>
+								{renderable && view === "render" ? (
+									renderMeta === null ? (
+										<p className="muted" style={{ padding: 12 }}>
+											loading preview…
+										</p>
+									) : renderMeta.renderable ? (
+										<HtmlFrame src={api.renderUrl(selected.id, "res")} />
+									) : (
+										<p className="muted" style={{ padding: 12 }}>
+											response is not renderable (html and images only)
+										</p>
+									)
+								) : (
+									<pre
+										style={{
+											margin: 0,
+											padding: 8,
+											overflow: "auto",
+											flex: 1,
+											whiteSpace: "pre-wrap",
+											wordBreak: "break-all",
+										}}
+									>
+										{(() => {
+											const headText =
+												side === "req"
+													? reqHead
+													: resHead || "(no response head yet)";
+											const bodyText = renderBody();
+											return (
+												<HttpView
+													head={headText}
+													body={bodyText === "(no body)" ? null : bodyText}
+													showEsc={showEsc}
+												/>
+											);
+										})()}
+									</pre>
+								)}
 							</>
 						)}
 					</div>

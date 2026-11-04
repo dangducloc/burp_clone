@@ -97,8 +97,24 @@ export const api = {
 		const res = await fetch(`/v1/flows/${id}/body?side=${side}`);
 		return res.ok ? res.text() : null;
 	},
+	/** The Render preview: the engine serves the prepared document (decoded
+	 * body, base injected, inert CSP) from this URL. */
+	renderUrl: (id: number, side: "req" | "res") =>
+		`/v1/flows/${id}/render?side=${side}`,
+	/** Whether the engine can preview the body (html or image), and as what. */
+	renderMeta: async (id: number, side: "req" | "res") => {
+		const res = await fetch(`/v1/flows/${id}/render?side=${side}&meta=1`);
+		if (!res.ok) return { renderable: false, kind: null };
+		return (await res.json()) as {
+			renderable: boolean;
+			kind: "html" | "image" | null;
+		};
+	},
 	deleteFlows: (ids: number[]) =>
 		send<{ deleted: number }>("DELETE", "/v1/flows", { ids }),
+	/** History clear: deletes every flow at once (no id-list cap). */
+	clearFlows: () =>
+		send<{ deleted: number }>("DELETE", "/v1/flows", { all: true }),
 	patchFlow: (
 		id: number,
 		patch: { tags?: string[]; notes?: string; in_scope?: boolean },

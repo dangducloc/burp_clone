@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { HtmlFrame } from "./HtmlView";
 import { HttpView, splitMessage } from "./HttpView";
 import { crlfHead, escapeControl } from "./text";
 import type { Macro, RepeaterSendResult } from "./types";
@@ -122,6 +123,38 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	useEffect(() => {
 		run(refreshMacros());
 	}, [refreshMacros, run]);
+
+	/** The render view is always offered once a response exists — the engine
+	 * decides previewability (html or image), so responses without a stored
+	 * content type work exactly like new ones. */
+	const [resView, setResView] = useState<"text" | "render">("text");
+	const [renderMeta, setRenderMeta] = useState<{
+		renderable: boolean;
+		kind: "html" | "image" | null;
+	} | null>(null);
+	// a new response starts in the text view again
+	useEffect(() => {
+		void active.id;
+		void active.res?.flowId;
+		setResView("text");
+		setRenderMeta(null);
+	}, [active.id, active.res?.flowId]);
+	// what the engine thinks of the response body when the render view opens
+	useEffect(() => {
+		if (resView !== "render" || active.res === null) return;
+		let stale = false;
+		api
+			.renderMeta(active.res.flowId, "res")
+			.then((meta) => {
+				if (!stale) setRenderMeta(meta);
+			})
+			.catch(() => {
+				if (!stale) setRenderMeta({ renderable: false, kind: "html" });
+			});
+		return () => {
+			stale = true;
+		};
+	}, [resView, active.res]);
 
 	/** Apply an incoming "Send to Repeater" once per seq bump: it opens a NEW
 	 * tab for the flow (named after it) instead of overwriting whatever the
@@ -381,6 +414,22 @@ export function RepeaterTab({ importPayload, run }: Props) {
 						{active.res !== null && (
 							<span className="muted">flow #{active.res.flowId}</span>
 						)}
+						{active.res !== null && (
+							<button
+								type="button"
+								style={{
+									fontWeight: resView === "render" ? "bold" : undefined,
+									borderColor:
+										resView === "render" ? "var(--accent)" : undefined,
+								}}
+								onClick={() =>
+									setResView(resView === "render" ? "text" : "render")
+								}
+								title="render the response in a sandboxed frame (no scripts)"
+							>
+								render
+							</button>
+						)}
 						<button
 							type="button"
 							onClick={() => setShowEsc(!showEsc)}
@@ -426,25 +475,39 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							</select>
 						)}
 					</div>
-					<pre
-						style={{
-							margin: 0,
-							padding: 8,
-							overflow: "auto",
-							flex: 1,
-							whiteSpace: "pre-wrap",
-							wordBreak: "break-all",
-						}}
-					>
-						{active.res === null
-							? "send a request to see the response here"
-							: showEsc
-								? escapeControl(active.res.text)
-								: (() => {
-										const { head, body } = splitMessage(active.res.text);
-										return <HttpView head={head} body={body} />;
-									})()}
-					</pre>
+					{active.res !== null && resView === "render" ? (
+						renderMeta === null ? (
+							<p className="muted" style={{ padding: 12 }}>
+								loading preview…
+							</p>
+						) : renderMeta.renderable ? (
+							<HtmlFrame src={api.renderUrl(active.res.flowId, "res")} />
+						) : (
+							<p className="muted" style={{ padding: 12 }}>
+								response is not renderable (html and images only)
+							</p>
+						)
+					) : (
+						<pre
+							style={{
+								margin: 0,
+								padding: 8,
+								overflow: "auto",
+								flex: 1,
+								whiteSpace: "pre-wrap",
+								wordBreak: "break-all",
+							}}
+						>
+							{active.res === null
+								? "send a request to see the response here"
+								: showEsc
+									? escapeControl(active.res.text)
+									: (() => {
+											const { head, body } = splitMessage(active.res.text);
+											return <HttpView head={head} body={body} />;
+										})()}
+						</pre>
+					)}
 				</div>
 			</div>
 		</div>

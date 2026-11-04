@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { CompareResult, FlowRow } from "./types";
 
@@ -55,7 +55,7 @@ export function ComparerTab({ run, importPick }: Props) {
 		if (importPick.fillsB) setBId(importPick.flowId);
 		else setAId(importPick.flowId);
 		// lastPickSeq is a ref guard — stable, harmless in deps
-	}, [importPick, lastPickSeq]);
+	}, [importPick]);
 
 	const compare = useCallback(() => {
 		if (aId === 0 || bId === 0) return;
