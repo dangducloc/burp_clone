@@ -260,7 +260,8 @@ export const api = {
 			raw_b64: rawB64,
 			macro_ids: macroIds,
 		}),
-	sitemap: () => get<Sitemap>("/v1/sitemap"),
+	sitemap: (params?: { in_scope?: boolean }) =>
+		get<Sitemap>(`/v1/sitemap${params?.in_scope ? "?in_scope=1" : ""}`),
 	compare: (
 		a: { flow_id: number; side: "req" | "res" },
 		b: { flow_id: number; side: "req" | "res" },

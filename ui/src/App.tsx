@@ -297,7 +297,12 @@ export function App() {
 					) : tab === "macros" ? (
 						<MacrosTab run={run} />
 					) : tab === "sitemap" ? (
-						<SitemapTab run={run} sendToRepeater={sendFlowIdToRepeater} />
+						<SitemapTab
+							run={run}
+							sendToRepeater={sendFlowIdToRepeater}
+							addToComparer={addToComparer}
+							version={flowEvent.seq}
+						/>
 					) : tab === "comparer" ? (
 						<ComparerTab run={run} importPick={comparerImport} />
 					) : (

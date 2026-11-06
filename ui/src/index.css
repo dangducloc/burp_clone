@@ -452,6 +452,124 @@ textarea {
 	overflow: auto;
 }
 
+/* --- sitemap (Burp-style target tree) --- */
+.sitemap {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+.sitemap-tree {
+	width: 55%;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid var(--line);
+}
+.sitemap-controls {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-toolbar);
+}
+.sitemap-check {
+	display: inline-flex;
+	gap: 5px;
+	align-items: center;
+	font-size: 12px;
+}
+.sitemap-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 4px 0;
+}
+.tree-row {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	width: 100%;
+	text-align: left;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 3px;
+	padding: 2px 8px;
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	color: var(--fg);
+	white-space: nowrap;
+	overflow: hidden;
+}
+.tree-row:hover {
+	background: var(--bg-hover);
+}
+.tree-row.is-selected {
+	background: var(--sel-bg);
+}
+.tree-host {
+	font-weight: 600;
+}
+.tree-folder {
+	color: var(--accent);
+}
+.tree-chev {
+	display: inline-block;
+	width: 10px;
+	color: var(--fg-dim);
+	font-size: 10px;
+}
+.tree-method {
+	color: var(--method);
+	width: 44px;
+	flex: 0 0 44px;
+	font-family: "SF Mono", ui-monospace, Consolas, monospace;
+	font-size: 11px;
+}
+.tree-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.tree-meta {
+	color: var(--fg-dim);
+	font-size: 11px;
+}
+.tree-statuses {
+	display: inline-flex;
+	gap: 4px;
+	margin-left: auto;
+	padding-right: 8px;
+}
+.tree-status {
+	font-family: "SF Mono", ui-monospace, Consolas, monospace;
+	font-size: 11px;
+}
+.tree-scheme {
+	font-family: "SF Mono", ui-monospace, Consolas, monospace;
+	font-size: 11px;
+}
+.sitemap-detail {
+	flex: 1;
+	min-width: 0;
+	overflow-y: auto;
+	padding: 8px;
+}
+.sitemap-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+.sitemap-table th {
+	padding: 3px 8px;
+	border-bottom: 1px solid var(--line);
+}
+.sitemap-table td {
+	padding: 3px 8px;
+	border-bottom: 1px solid var(--row-line);
+}
+
 /* --- macOS dropdown menu --- */
 /* the menu sits in the toolbar's elevated stacking context (z-20), so the
  * virtualized rows can never paint over it.
