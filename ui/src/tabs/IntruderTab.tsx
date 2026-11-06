@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { PayloadSource } from "./api";
-import { api } from "./api";
-import { crlfHead } from "./text";
-import type { IntruderJob, IntruderResult, Macro } from "./types";
+import type { PayloadSource } from "../lib/api";
+import { api } from "../lib/api";
+import { crlfHead } from "../lib/text";
+import type { IntruderJob, IntruderResult, Macro } from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */

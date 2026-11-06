@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import type { ScopeRule } from "./types";
+import { api } from "../lib/api";
+import type { ScopeRule } from "../lib/types";
 
 /**
  * The Scope view: include/exclude host-regex rules. Deleting a rule prunes

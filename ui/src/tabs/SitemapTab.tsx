@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import type { FlowRow, Sitemap, SitemapFile, SitemapNode } from "./types";
+import { api } from "../lib/api";
+import type { FlowRow, Sitemap, SitemapFile, SitemapNode } from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */

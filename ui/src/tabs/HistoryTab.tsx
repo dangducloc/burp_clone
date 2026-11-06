@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { HistoryFilters } from "./App";
-import { api } from "./api";
-import { HtmlFrame } from "./HtmlView";
-import { HttpView } from "./HttpView";
-import { b64ToText, pretty } from "./text";
-import type { BrowserEvent, FlowDetail, FlowRow } from "./types";
+import { HtmlFrame } from "../components/HtmlView";
+import { HttpView } from "../components/HttpView";
+import { api } from "../lib/api";
+import { b64ToText, pretty } from "../lib/text";
+import type {
+	BrowserEvent,
+	FlowDetail,
+	FlowRow,
+	HistoryFilters,
+} from "../lib/types";
 
 const ROW_H = 26;
 

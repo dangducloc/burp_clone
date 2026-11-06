@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import type { MrrRule } from "./types";
+import { api } from "../lib/api";
+import type { MrrRule } from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */

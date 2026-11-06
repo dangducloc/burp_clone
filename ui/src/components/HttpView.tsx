@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { escapeControl } from "./text";
+import { escapeControl } from "../lib/text";
 
 /**
  * Syntax highlighting for wire messages (HTTP heads + JSON bodies).

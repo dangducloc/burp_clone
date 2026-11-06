@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import { crlfHead } from "./text";
-import type { InterceptItem, InterceptItemDetail } from "./types";
+import { api } from "../lib/api";
+import { crlfHead } from "../lib/text";
+import type { InterceptItem, InterceptItemDetail } from "../lib/types";
 
 interface Props {
 	/** Bumped by the app on every intercept WS event; refetches the queue. */

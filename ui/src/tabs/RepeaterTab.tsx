@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
-import { HtmlFrame } from "./HtmlView";
-import { HttpView, splitMessage } from "./HttpView";
+import { HtmlFrame } from "../components/HtmlView";
+import { HttpView, splitMessage } from "../components/HttpView";
+import { api } from "../lib/api";
 import {
 	crlfHead,
 	escapeControl,
 	prettyBody,
 	updateContentLength,
-} from "./text";
-import type { Macro, RepeaterSendResult } from "./types";
+} from "../lib/text";
+import type { Macro, RepeaterSendResult } from "../lib/types";
 
 interface Props {
 	/** Set by "Send to Repeater" in History; opens a NEW tab per import. */

@@ -1,26 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import { BrowserTab } from "./BrowserTab";
-import { ComparerTab } from "./ComparerTab";
-import { DecoderTab } from "./DecoderTab";
-import { Dropdown } from "./Dropdown";
-import { HistoryTab } from "./HistoryTab";
-import { useLiveEvents, useTheme } from "./hooks";
-import { InterceptTab } from "./InterceptTab";
-import { IntruderTab } from "./IntruderTab";
-import { MacrosTab } from "./MacrosTab";
-import { RepeaterTab } from "./RepeaterTab";
-import { RulesTab } from "./RulesTab";
-import { onPop, pushTab, readTab, type TabName } from "./router";
-import { ScopeTab } from "./ScopeTab";
-import { SitemapTab } from "./SitemapTab";
-import type { FlowDetail } from "./types";
-
-export interface HistoryFilters {
-	q: string;
-	source: string;
-	inScope: string;
-}
+import { Dropdown } from "./components/Dropdown";
+import { api } from "./lib/api";
+import { useLiveEvents, useTheme } from "./lib/hooks";
+import { onPop, pushTab, readTab, type TabName } from "./lib/router";
+import type { FlowDetail, HistoryFilters } from "./lib/types";
+import { BrowserTab } from "./tabs/BrowserTab";
+import { ComparerTab } from "./tabs/ComparerTab";
+import { DecoderTab } from "./tabs/DecoderTab";
+import { HistoryTab } from "./tabs/HistoryTab";
+import { InterceptTab } from "./tabs/InterceptTab";
+import { IntruderTab } from "./tabs/IntruderTab";
+import { MacrosTab } from "./tabs/MacrosTab";
+import { RepeaterTab } from "./tabs/RepeaterTab";
+import { RulesTab } from "./tabs/RulesTab";
+import { ScopeTab } from "./tabs/ScopeTab";
+import { SitemapTab } from "./tabs/SitemapTab";
 
 /** The left navigation: grouped like Burp's tool tree but flatter —
  * every entry is one click away, no dropdowns in the sidebar itself. */

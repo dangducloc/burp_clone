@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import { crlfHead } from "./text";
-import type { Macro } from "./types";
+import { api } from "../lib/api";
+import { crlfHead } from "../lib/text";
+import type { Macro } from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */

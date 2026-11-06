@@ -251,3 +251,10 @@ export interface CompareResult {
 	rows: CompareRow[];
 	summary: CompareSummary;
 }
+
+/** Toolbar-side history query controls shared by App and HistoryTab. */
+export interface HistoryFilters {
+	q: string;
+	source: string;
+	inScope: string;
+}
