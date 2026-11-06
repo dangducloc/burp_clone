@@ -2,8 +2,10 @@
  * M7 wiring: one browser session observed end-to-end. Connects the raw
  * CDP session to the engine's own data path — proxy flows arrive on
  * the store bus, CDP requests arrive over WebSocket, the correlator
- * pairs them into `browser_event` rows, and out-of-scope navigations
- * are recorded when the CDP layer blocks them.
+ * pairs them into `browser_event` rows. The browser never blocks by
+ * scope: ADR-9 tier-1 means browsed traffic is always forwarded and
+ * only flagged, so `navInScope` survives solely as a test/publicity
+ * helper — no Fetch interception is armed.
  */
 
 import { matchScope } from "../pipeline/scope.js";
@@ -37,6 +39,7 @@ export function navInScope(db, url) {
 /**
  * @typedef {Object} BrowserRecorder
  * @property {() => Array<{ targetId: string, url: string, title: string }>} tabs
+ * @property {(url: string) => Promise<void>} navigate
  * @property {() => Promise<void>} close
  */
 
@@ -73,7 +76,6 @@ export async function createBrowserRecorder({ db, debugPort }) {
 
 	const session = new CdpBrowserSession({
 		connection: await connectCdp(await waitForDevtoolsUrl(debugPort)),
-		isInScope: (url) => navInScope(db, url),
 		onRequest: (info) => {
 			recordMatch(
 				correlator.observeCdpRequest({
@@ -86,15 +88,6 @@ export async function createBrowserRecorder({ db, debugPort }) {
 					initiator: info.initiator,
 				}),
 			);
-		},
-		onNavBlocked: (info) => {
-			recordBrowserEvent(db, {
-				kind: "nav_blocked",
-				tabId: info.tabId,
-				frameId: info.frameId,
-				url: info.url,
-				confidence: 1,
-			});
 		},
 	});
 
@@ -128,6 +121,7 @@ export async function createBrowserRecorder({ db, debugPort }) {
 	await session.start();
 	return {
 		tabs: () => session.tabs(),
+		navigate: (url) => session.navigate(url),
 		close: async () => {
 			shutdown();
 			await session.close();

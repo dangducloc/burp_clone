@@ -1,4 +1,4 @@
-# start.ps1 — one command to bring up the whole burpclone stack.
+﻿# start.ps1 - one command to bring up the whole burpclone stack.
 #
 # Starts:
 #   1. the engine (bc serve): MITM proxy :8080 + REST/WS API :8081
@@ -11,16 +11,20 @@
 #   .\start.ps1 -NoUI               # engine only (headless use, MCP, CLI)
 #   .\start.ps1 -ProxyPort 8090 -ApiPort 8091
 #   .\start.ps1 -Db data/test.sqlite
+#   .\start.ps1 -Force              # kill whatever occupies the ports first
 #
 # Ctrl+C stops everything it started. Logs go to .tmp\.
 
 param(
 	[int]$ProxyPort = 8080,
 	[int]$ApiPort = 8081,
+	[int]$UiPort = 5175,
 	[string]$Db = "data/proxy.sqlite",
 	[switch]$Lab,
 	[switch]$NoUI,
-	[switch]$NoOpen
+	[switch]$NoOpen,
+	# kill processes holding the ports instead of failing
+	[switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,8 +50,54 @@ function Stop-Started {
 	}
 }
 
+# Returns the pid(s) listening on a port, or nothing.
+function Get-PortOwners([int]$Port) {
+	Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
+		Select-Object -ExpandProperty OwningProcess -Unique
+}
+
+function Show-PortHolders([int[]]$Ports) {
+	foreach ($port in $Ports) {
+		foreach ($ownerPid in Get-PortOwners $port) {
+			$proc = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
+			$cmd = (Get-CimInstance Win32_Process -Filter "ProcessId = $ownerPid" -ErrorAction SilentlyContinue).CommandLine
+			Write-Host "  port $port <- pid $ownerPid ($($proc.ProcessName))" -ForegroundColor Yellow
+			if ($cmd) { Write-Host "    $cmd" -ForegroundColor DarkGray }
+		}
+	}
+}
+
 try {
-	# optional labs first: the engine and UI do not depend on them, but the
+	# 0. port pre-flight: an engine that dies with EADDRINUSE fails silently
+	#    (hidden window), so name the blocker before starting anything
+	$ports = @($ProxyPort, $ApiPort)
+	if (-not $NoUI) { $ports += $UiPort }
+	$holders = @($ports | ForEach-Object { Get-PortOwners $_ } | Select-Object -Unique)
+	if ($holders.Count -gt 0) {
+		if ($Force) {
+			Write-Host "[start] -Force: killing processes on ports $($ports -join ', ')" -ForegroundColor Cyan
+			foreach ($ownerPid in $holders) {
+				cmd /c "taskkill /PID $ownerPid /T /F" 2>$null | Out-Null
+			}
+			Start-Sleep -Seconds 1
+			$holders = @($ports | ForEach-Object { Get-PortOwners $_ } | Select-Object -Unique)
+			if ($holders.Count -gt 0) {
+				Write-Host "[start] ports still occupied after -Force:" -ForegroundColor Red
+				Show-PortHolders $ports
+				Stop-Started
+				exit 1
+			}
+		} else {
+			Write-Host "[start] ports already in use:" -ForegroundColor Red
+			Show-PortHolders $ports
+			Write-Host ""
+			Write-Host "  another engine/UI is probably running (it serves the same DB)." -ForegroundColor Yellow
+			Write-Host "  stop it first, or re-run with -Force to kill the listeners." -ForegroundColor Yellow
+			exit 1
+		}
+	}
+
+	# optional labs: the engine and UI do not depend on them, but the
 	# user asked for them explicitly, so surface failures early
 	if ($Lab) {
 		Write-Host "[start] labs (docker compose up)..." -ForegroundColor Cyan
@@ -71,7 +121,7 @@ try {
 
 	# 2. UI: vite dev server (via cmd so taskkill /T can take the tree down)
 	if (-not $NoUI) {
-		Write-Host "[start] ui: http://localhost:5175" -ForegroundColor Cyan
+		Write-Host "[start] ui: vite dev (waiting for the port)..." -ForegroundColor Cyan
 		$ui = Start-Process -FilePath "cmd.exe" `
 			-ArgumentList "/c", "pnpm -C ui dev > `"$uiLog`" 2>&1" `
 			-WorkingDirectory $root `
@@ -106,15 +156,63 @@ try {
 		Write-Warning "engine did not answer within 30s - check $engineLog"
 	}
 
-	if ($apiUp -and -not $NoUI -and -not $NoOpen) {
-		Start-Process "http://localhost:5175"
+	# 4. wait for the UI and read the ACTUAL port from the vite log - vite
+	#    silently moves to 5176/5177 when the configured port is taken
+	$uiUp = $false
+	$uiActual = $UiPort
+	if (-not $NoUI) {
+		$deadline = (Get-Date).AddSeconds(30)
+		while ((Get-Date) -lt $deadline) {
+			# vite prints "Local:   http://localhost:5175/"
+			$m = Select-String -Path $uiLog -Pattern "localhost:(\d+)" -ErrorAction SilentlyContinue |
+				Select-Object -Last 1
+			if ($m) { $uiActual = $m.Matches[0].Groups[1].Value }
+			try {
+				$null = Invoke-WebRequest -UseBasicParsing `
+					-Uri "http://localhost:$uiActual/" -TimeoutSec 2
+				$uiUp = $true
+				break
+			} catch {
+				Start-Sleep -Milliseconds 500
+			}
+		}
+		if ($uiUp) {
+			Write-Host "[start] ui is up on :$uiActual" -ForegroundColor Green
+		} else {
+			Write-Warning "ui did not answer within 30s - check $uiLog"
+		}
+	}
+
+	if ($apiUp) {
+		# print the scope: the managed browser hard-blocks out-of-scope
+		# navigations (ADR-9), so a missing lab host here IS the "is blocked"
+		# page users see - surface it instead of letting them guess
+		try {
+			$scope = Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/v1/scope" -TimeoutSec 3
+			$includes = @($scope.rules | Where-Object { $_.kind -eq "include" -and $_.enabled -eq 1 })
+			if ($includes.Count -eq 0) {
+				Write-Host "  scope   : (empty - the browser can navigate anywhere, traffic is just flagged)" -ForegroundColor DarkCyan
+			} else {
+				Write-Host "  scope   : browser may only navigate to:" -ForegroundColor DarkCyan
+				foreach ($r in $includes) {
+					Write-Host "            $($r.host_regex)" -ForegroundColor DarkCyan
+				}
+				Write-Host "            (other hosts show 'is blocked' - add them under Project -> Scope)" -ForegroundColor DarkGray
+			}
+		} catch {
+			# scope read is informational only
+		}
+	}
+
+	if ($apiUp -and $uiUp -and -not $NoOpen) {
+		Start-Process "http://localhost:$uiActual"
 	}
 
 	Write-Host ""
 	Write-Host "  proxy   : http://127.0.0.1:$ProxyPort" -ForegroundColor Yellow
 	Write-Host "  api     : http://127.0.0.1:$ApiPort" -ForegroundColor Yellow
-	if (-not $NoUI) {
-		Write-Host "  ui      : http://localhost:5175" -ForegroundColor Yellow
+	if ($uiUp) {
+		Write-Host "  ui      : http://localhost:$uiActual" -ForegroundColor Yellow
 	}
 	if ($Lab) {
 		Write-Host "  labs    : Juice Shop http://localhost:3000 - DVWA http://localhost:4280" -ForegroundColor Yellow

@@ -185,6 +185,11 @@ async function serve() {
 				} catch {
 					activeBrowser = null; // proxy works, just no tab context
 				}
+				// the command-line URL is best-effort in Chromium — the startup
+				// navigation may never run, so drive it over CDP for real
+				if (openUrl !== undefined) {
+					await activeBrowser?.navigate(openUrl).catch(() => {});
+				}
 				return {
 					pid: launched.process.pid ?? -1,
 					profileDir: launched.profileDir,

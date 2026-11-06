@@ -234,7 +234,7 @@ describe("REST /v1/scope", () => {
 		expect(list.rules[0].enabled).toBe(0);
 
 		const del = await a.inject({ method: "DELETE", url: `/v1/scope/${id}` });
-		expect(del.json()).toEqual({ deleted: 1 });
+		expect(del.json()).toEqual({ deleted: 1, flows_deleted: 0 });
 		const gone = await a.inject({ method: "DELETE", url: `/v1/scope/${id}` });
 		expect(gone.statusCode).toBe(404);
 

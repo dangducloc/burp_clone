@@ -240,7 +240,7 @@ describe("CdpBrowserSession", () => {
 	});
 
 	it("enables Network/Page/Fetch on attached pages and maps sessions to tabs", async () => {
-		const { socket, session } = sessionHarness({});
+		const { socket, session } = sessionHarness({ isInScope: () => true });
 		await session.start();
 		socket.deliver({
 			method: "Target.attachedToTarget",

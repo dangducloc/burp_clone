@@ -7,7 +7,7 @@ import { findHeadEnd, parseRequest, parseResponse } from "../http/parser.js";
 import { importHar } from "../import/har.js";
 import { HookRegistry, isValidHookUrl } from "../pipeline/hooks.js";
 import { isValidRuleRegex } from "../pipeline/rules.js";
-import { isValidRegex } from "../pipeline/scope.js";
+import { isValidRegex, matchScope } from "../pipeline/scope.js";
 import {
 	InvalidRequestError,
 	OutOfScopeError,
@@ -715,7 +715,20 @@ export function createApiApp(opts) {
 			}
 			const ok = deleteScopeRule(opts.db, id);
 			if (!ok) return reply.code(404).send({ error: "not-found" });
-			return { deleted: 1 };
+			// pruning: in-scope flows that no longer match any remaining rule
+			// (their last include rule is gone) are deleted with their text,
+			// findings and links — history and sitemap lose them at once
+			const remaining = listScopeRules(opts.db);
+			const doomed = listFlows(opts.db, { limit: 1_000_000, inScope: true })
+				.filter((f) => !matchScope(remaining, f.host, f.target || "/"))
+				.map((f) => f.id);
+			let flowsDeleted = 0;
+			if (doomed.length > 0) {
+				opts.db.transaction(() => {
+					flowsDeleted = deleteFlows(opts.db, doomed);
+				})();
+			}
+			return { deleted: 1, flows_deleted: flowsDeleted };
 		});
 
 		app.get("/v1/audit", async (request) => {

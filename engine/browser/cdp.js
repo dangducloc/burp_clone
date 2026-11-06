@@ -320,11 +320,13 @@ export class CdpBrowserSession {
 				sessionId,
 			);
 			await this.connection.send("Page.enable", {}, sessionId);
-			await this.connection.send(
-				"Fetch.enable",
-				{ patterns: [{ requestStage: "Request", resourceType: "Document" }] },
-				sessionId,
-			);
+			if (this.isInScope !== undefined) {
+				await this.connection.send(
+					"Fetch.enable",
+					{ patterns: [{ requestStage: "Request", resourceType: "Document" }] },
+					sessionId,
+				);
+			}
 		} catch {
 			// target may have gone away mid-attach; nothing to observe then
 		}
@@ -393,6 +395,30 @@ export class CdpBrowserSession {
 			}
 		} catch {
 			// page closed mid-pause: nothing to block or continue
+		}
+	}
+
+	/**
+	 * Navigates the first live page tab to `url`. Chromium treats the
+	 * command-line URL as best-effort — the startup navigation may never
+	 * run at all — so Open Browser drives the navigation over CDP.
+	 * @param {string} url
+	 */
+	async navigate(url) {
+		const deadline = Date.now() + 5000;
+		for (;;) {
+			const page = [...this.pages.values()][0];
+			const entry = [...this.sessionToTab.entries()].find(
+				([, targetId]) => page !== undefined && targetId === page.targetId,
+			);
+			if (page !== undefined && entry !== undefined) {
+				await this.connection.send("Page.navigate", { url }, entry[0]);
+				return;
+			}
+			if (Date.now() > deadline) {
+				throw new Error("no attached browser tab to navigate");
+			}
+			await new Promise((resolve) => setTimeout(resolve, 200));
 		}
 	}
 
