@@ -10,18 +10,33 @@ import { IntruderTab } from "./IntruderTab";
 import { MacrosTab } from "./MacrosTab";
 import { RepeaterTab } from "./RepeaterTab";
 import { RulesTab } from "./RulesTab";
+import { onPop, pushTab, readTab, type TabName } from "./router";
 import { SitemapTab } from "./SitemapTab";
 import type { BrowserEvent, FlowDetail, FlowRow, ScopeRule } from "./types";
 
 const ROW_H = 26;
 
 function statusColor(flow: FlowRow): string {
-	if (flow.state === "error" || flow.state === "aborted") return "#ff7b72";
-	if (flow.status === null) return "#8b949e";
-	if (flow.status < 300) return "#7ee787";
-	if (flow.status < 400) return "#79c0ff";
-	if (flow.status < 500) return "#ffa657";
-	return "#ff7b72";
+	if (flow.state === "error" || flow.state === "aborted")
+		return "var(--st-err)";
+	if (flow.status === null) return "var(--st-idle)";
+	if (flow.status < 300) return "var(--st-ok)";
+	if (flow.status < 400) return "var(--st-redir)";
+	if (flow.status < 500) return "var(--st-warn)";
+	return "var(--st-err)";
+}
+
+/** Tool traffic gets a colored left edge + badge in History so repeater /
+ * intruder / macro requests stand out from browsed proxy traffic. */
+const SOURCE_COLORS: Record<string, string> = {
+	repeater: "var(--src-repeater)",
+	intruder: "var(--src-intruder)",
+	macro: "var(--src-macro)",
+	import: "var(--src-import)",
+};
+
+function sourceColor(source: string): string {
+	return SOURCE_COLORS[source] ?? "var(--st-idle)";
 }
 
 function b64ToText(b64: string): string {
@@ -63,19 +78,18 @@ export function App() {
 	} | null>(null);
 	const [showEsc, setShowEsc] = useState(false);
 	const [bodyText, setBodyText] = useState<string | null>(null);
-	const [tab, setTab] = useState<
-		| "history"
-		| "scope"
-		| "rules"
-		| "intercept"
-		| "repeater"
-		| "intruder"
-		| "decoder"
-		| "browser"
-		| "macros"
-		| "sitemap"
-		| "comparer"
-	>("history");
+	const [decodedText, setDecodedText] = useState<string | null>(null);
+	// the tab is mirrored to the URL path (/repeater, /intruder, …): it
+	// starts from the path, navigation pushes a history entry, and the
+	// browser's back button lands on the previous tool
+	const [tab, setTabState] = useState<TabName>(() =>
+		readTab(window.location.pathname),
+	);
+	const setTab = useCallback((t: TabName) => {
+		setTabState(t);
+		pushTab(t);
+	}, []);
+	useEffect(() => onPop(setTabState), []);
 	const [selectedBrowserEvent, setSelectedBrowserEvent] =
 		useState<BrowserEvent | null>(null);
 	const [rules, setRules] = useState<ScopeRule[]>([]);
@@ -95,6 +109,23 @@ export function App() {
 	} | null>(null);
 	const [live, setLive] = useState(false);
 	const [err, setErr] = useState<string | null>(null);
+	// theme: "light" default, persisted; applied to <html data-theme> so the
+	// CSS variable overrides and native widgets (color-scheme) both follow
+	const [theme, setTheme] = useState<"light" | "dark">(() =>
+		localStorage.getItem("theme") === "dark" ? "dark" : "light",
+	);
+	useEffect(() => {
+		if (theme === "dark") {
+			document.documentElement.dataset.theme = "dark";
+		} else {
+			delete document.documentElement.dataset.theme;
+		}
+		try {
+			localStorage.setItem("theme", theme);
+		} catch {
+			// storage unavailable — theme just doesn't persist
+		}
+	}, [theme]);
 	const [interceptVersion, setInterceptVersion] = useState(0);
 	const [intruderVersion, setIntruderVersion] = useState(0);
 	const [scrollTop, setScrollTop] = useState(0);
@@ -241,26 +272,29 @@ export function App() {
 	 * opens a NEW tab named after the flow (Burp-style) instead of
 	 * overwriting the active tab, and carries the flow's scheme/port so an
 	 * https flow does not leave the sender as plaintext http. */
-	const sendToRepeater = useCallback((flow: FlowDetail) => {
-		const head = atob(flow.req_head_b64); // latin1 — byte-exact
-		const rest =
-			flow.req_body_len === 0
-				? Promise.resolve(null)
-				: api.getBody(flow.id, "req");
-		runRef.current(
-			(async () => {
-				const body = await rest;
-				setRepeaterImport({
-					text: `${head}${body === null ? "" : body}`,
-					seq: Date.now(),
-					name: `#${flow.id} ${flow.method} ${flow.target}`.slice(0, 40),
-					scheme: flow.scheme === "https" ? "https" : "http",
-					port: flow.port === 0 ? undefined : flow.port,
-				});
-				setTab("repeater");
-			})(),
-		);
-	}, []);
+	const sendToRepeater = useCallback(
+		(flow: FlowDetail) => {
+			const head = atob(flow.req_head_b64); // latin1 — byte-exact
+			const rest =
+				flow.req_body_len === 0
+					? Promise.resolve(null)
+					: api.getBody(flow.id, "req");
+			runRef.current(
+				(async () => {
+					const body = await rest;
+					setRepeaterImport({
+						text: `${head}${body === null ? "" : body}`,
+						seq: Date.now(),
+						name: `#${flow.id} ${flow.method} ${flow.target}`.slice(0, 40),
+						scheme: flow.scheme === "https" ? "https" : "http",
+						port: flow.port === 0 ? undefined : flow.port,
+					});
+					setTab("repeater");
+				})(),
+			);
+		},
+		[setTab],
+	);
 
 	/** Same, from anywhere a flow id is known (e.g. the Sitemap pane). */
 	const sendFlowIdToRepeater = useCallback(
@@ -277,14 +311,17 @@ export function App() {
 
 	/** History → Comparer: the first click fills slot A, the second fills B
 	 * and opens the Comparer tab. */
-	const addToComparer = useCallback((flowId: number) => {
-		setComparerImport((prev) => ({
-			flowId,
-			seq: Date.now(),
-			fillsB: prev !== null,
-		}));
-		setTab("comparer");
-	}, []);
+	const addToComparer = useCallback(
+		(flowId: number) => {
+			setComparerImport((prev) => ({
+				flowId,
+				seq: Date.now(),
+				fillsB: prev !== null,
+			}));
+			setTab("comparer");
+		},
+		[setTab],
+	);
 
 	const visibleCount =
 		Math.ceil((listRef.current?.clientHeight ?? 600) / ROW_H) + 10;
@@ -311,6 +348,18 @@ export function App() {
 			return;
 		}
 		runRef.current(api.getBody(selected.id, side).then(setBodyText));
+		setDecodedText(null);
+	}, [selected, side]);
+
+	// the decoded view: the engine undoes chunked framing + content-encoding,
+	// so gzip/brotli bodies are readable (the raw views stay byte-faithful) —
+	// always fetched, shown when it arrives
+	useEffect(() => {
+		setDecodedText(null);
+		if (!selected) return;
+		if (side === "req" && selected.req_body_len === 0) return;
+		if (side === "res" && selected.res_body_len === 0) return;
+		runRef.current(api.getBodyDecoded(selected.id, side).then(setDecodedText));
 	}, [selected, side]);
 
 	// what the engine thinks of the response body when the render view opens
@@ -346,18 +395,17 @@ export function App() {
 	const renderable =
 		selected !== null && side === "res" && selected.res_body_len > 0;
 
+	const shownText = decodedText;
+
 	return (
 		<div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
-			<div
-				style={{
-					display: "flex",
-					gap: 8,
-					padding: 6,
-					alignItems: "center",
-					borderBottom: "1px solid var(--line)",
-				}}
-			>
-				<strong style={{ color: "var(--accent)" }}>burpclone</strong>
+			<div className="toolbar">
+				<span className="traffic" aria-hidden="true">
+					<i />
+					<i />
+					<i />
+				</span>
+				<strong className="brand">burpclone</strong>
 				<span
 					className="muted"
 					style={{ display: "inline-flex", alignItems: "center" }}
@@ -368,77 +416,111 @@ export function App() {
 					/>
 					{live ? "tap live" : "tap down"}
 				</span>
-				<button type="button" onClick={() => setTab("history")}>
-					History
+				<nav className="toolbar-nav" aria-label="tool navigation">
+					<button
+						type="button"
+						className={tab === "history" ? "tb-btn is-active" : "tb-btn"}
+						onClick={() => setTab("history")}
+					>
+						History
+					</button>
+					<button
+						type="button"
+						className={tab === "intercept" ? "tb-btn is-active" : "tb-btn"}
+						onClick={() => setTab("intercept")}
+					>
+						Intercept
+					</button>
+					<button
+						type="button"
+						className={tab === "repeater" ? "tb-btn is-active" : "tb-btn"}
+						onClick={() => setTab("repeater")}
+					>
+						Repeater
+					</button>
+					<button
+						type="button"
+						className={tab === "intruder" ? "tb-btn is-active" : "tb-btn"}
+						onClick={() => setTab("intruder")}
+					>
+						Intruder
+					</button>
+					<Dropdown
+						label="Tools"
+						items={[
+							["rules", "Match & Replace"],
+							["decoder", "Decoder"],
+							["macros", "Macros"],
+							["comparer", "Comparer"],
+							["sitemap", "Sitemap"],
+						]}
+						onPick={(key) => setTab(key as typeof tab)}
+						active={[
+							"rules",
+							"decoder",
+							"macros",
+							"comparer",
+							"sitemap",
+						].includes(tab)}
+					/>
+					<button
+						type="button"
+						className={tab === "browser" ? "tb-btn is-active" : "tb-btn"}
+						onClick={() => setTab("browser")}
+					>
+						Browser
+					</button>
+					<Dropdown
+						label="Project"
+						items={[["scope", "Scope"]]}
+						onPick={(key) => setTab(key as typeof tab)}
+						active={tab === "scope"}
+					/>
+				</nav>
+				<button
+					type="button"
+					className="tb-btn"
+					title={
+						theme === "dark" ? "switch to light theme" : "switch to dark theme"
+					}
+					onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+				>
+					{theme === "dark" ? "light" : "dark"}
 				</button>
-				<button type="button" onClick={() => setTab("intercept")}>
-					Intercept
-				</button>
-				<button type="button" onClick={() => setTab("repeater")}>
-					Repeater
-				</button>
-				<button type="button" onClick={() => setTab("intruder")}>
-					Intruder
-				</button>
-				<Dropdown
-					label="Tools"
-					items={[
-						["rules", "Match & Replace"],
-						["decoder", "Decoder"],
-						["macros", "Macros"],
-						["comparer", "Comparer"],
-						["sitemap", "Sitemap"],
-					]}
-					onPick={(key) => setTab(key as typeof tab)}
-					active={[
-						"rules",
-						"decoder",
-						"macros",
-						"comparer",
-						"sitemap",
-					].includes(tab)}
-				/>
-				<button type="button" onClick={() => setTab("browser")}>
-					Browser
-				</button>
-				<Dropdown
-					label="Project"
-					items={[["scope", "Scope"]]}
-					onPick={(key) => setTab(key as typeof tab)}
-					active={tab === "scope"}
-				/>
 				{tab === "history" && (
 					<>
 						<input
+							className="search"
 							placeholder="search (FTS)…"
 							value={filters.q}
 							onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-							style={{ width: 200 }}
 						/>
-						<select
+						<Dropdown
+							label="all sources"
 							value={filters.source}
-							onChange={(e) =>
-								setFilters({ ...filters, source: e.target.value })
-							}
-						>
-							<option value="">all sources</option>
-							<option value="proxy">proxy</option>
-							<option value="import">import</option>
-							<option value="repeater">repeater</option>
-							<option value="intruder">intruder</option>
-							<option value="macro">macro</option>
-						</select>
-						<select
+							isFiltering={filters.source !== ""}
+							items={[
+								["", "all sources"],
+								["proxy", "proxy"],
+								["import", "import"],
+								["repeater", "repeater"],
+								["intruder", "intruder"],
+								["macro", "macro"],
+							]}
+							onPick={(key) => setFilters({ ...filters, source: key })}
+						/>
+						<Dropdown
+							label="all scope"
 							value={filters.inScope}
-							onChange={(e) =>
-								setFilters({ ...filters, inScope: e.target.value })
-							}
-						>
-							<option value="">all scope</option>
-							<option value="1">in scope</option>
-							<option value="0">out of scope</option>
-						</select>
-						<span className="muted">{total} flows</span>
+							isFiltering={filters.inScope !== ""}
+							items={[
+								["", "all scope"],
+								["1", "in scope"],
+								["0", "out of scope"],
+							]}
+							onPick={(key) => setFilters({ ...filters, inScope: key })}
+						/>
+						<span className="muted hide-sm">{total} flows</span>
 						<button
 							type="button"
 							onClick={() => {
@@ -463,10 +545,7 @@ export function App() {
 						>
 							clear
 						</button>
-						<button
-							type="button"
-							onClick={() => runRef.current(api.openBrowser())}
-						>
+						<button type="button" onClick={() => run(api.openBrowser())}>
 							Open Browser
 						</button>
 					</>
@@ -474,17 +553,7 @@ export function App() {
 			</div>
 
 			{err !== null && (
-				<div
-					style={{
-						display: "flex",
-						gap: 8,
-						padding: "4px 8px",
-						background: "#3d1d20",
-						color: "#ff7b72",
-						borderBottom: "1px solid var(--line)",
-						alignItems: "center",
-					}}
-				>
+				<div className="errbar">
 					<span style={{ flex: 1 }}>{err}</span>
 					<button type="button" onClick={() => setErr(null)}>
 						dismiss
@@ -493,44 +562,42 @@ export function App() {
 			)}
 
 			{tab === "history" ? (
-				<div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+				<div className="history-split">
 					<div
+						className="flow-list"
 						ref={listRef}
 						onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-						style={{
-							width: "52%",
-							overflowY: "auto",
-							borderRight: "1px solid var(--line)",
-							position: "relative",
-						}}
 					>
 						<div style={{ height: flows.length * ROW_H, position: "relative" }}>
 							{slice.map((flow, i) => (
-								<button
-									type="button"
+								// biome-ignore lint/a11y/useSemanticElements: a real <button> here would pull push-button styling and focus rings into every virtualized row
+								<div
+									role="button"
+									tabIndex={0}
 									key={flow.id}
+									className="flow-row"
 									onClick={() => runRef.current(openFlow(flow.id))}
+									onKeyDown={(e) => {
+										if (e.key === "Enter" || e.key === " ") {
+											e.preventDefault();
+											runRef.current(openFlow(flow.id));
+										}
+									}}
 									style={{
-										position: "absolute",
 										top: (start + i) * ROW_H,
 										height: ROW_H,
-										width: "100%",
-										display: "flex",
-										gap: 8,
-										alignItems: "center",
-										padding: "0 8px",
-										cursor: "pointer",
-										textAlign: "left",
 										background:
-											selected?.id === flow.id ? "#1d2733" : undefined,
-										border: "none",
-										borderBottom: "1px solid var(--bg-input)",
+											selected?.id === flow.id ? "var(--sel)" : undefined,
+										borderLeft:
+											flow.source === "proxy"
+												? "none"
+												: `3px solid ${sourceColor(flow.source)}`,
 									}}
 								>
 									<span className="muted" style={{ width: 44 }}>
 										{flow.id}
 									</span>
-									<span style={{ width: 64, color: "#d2a8ff" }}>
+									<span style={{ width: 64, color: "var(--method)" }}>
 										{flow.method}
 									</span>
 									<span style={{ width: 44, color: statusColor(flow) }}>
@@ -556,28 +623,33 @@ export function App() {
 									{flow.fidelity === "reconstructed" && (
 										<span className="badge out">har</span>
 									)}
-								</button>
+									{flow.source !== "proxy" && (
+										<span
+											className="badge"
+											style={{
+												color: sourceColor(flow.source),
+												border: `1px solid ${sourceColor(flow.source)}`,
+											}}
+											title={flow.source}
+										>
+											{flow.source === "repeater"
+												? "rep"
+												: flow.source.slice(0, 4)}
+										</span>
+									)}
+								</div>
 							))}
 						</div>
 					</div>
-					<div
-						style={{
-							flex: 1,
-							display: "flex",
-							flexDirection: "column",
-							minHeight: 0,
-						}}
-					>
+					<div className="detail-pane">
 						{selected === null ? (
 							<p className="muted" style={{ padding: 12 }}>
 								select a flow to inspect
 							</p>
 						) : (
 							<>
-								<div
-									style={{ padding: 8, borderBottom: "1px solid var(--line)" }}
-								>
-									<strong style={{ color: "#d2a8ff" }}>
+								<div className="detail-head">
+									<strong style={{ color: "var(--method)" }}>
 										{selected.method}
 									</strong>{" "}
 									{selected.scheme}://{selected.host}
@@ -705,7 +777,7 @@ export function App() {
 												side === "req"
 													? reqHead
 													: resHead || "(no response head yet)";
-											const bodyText = renderBody();
+											const bodyText = shownText ?? renderBody();
 											return (
 												<HttpView
 													head={headText}
@@ -793,6 +865,7 @@ export function App() {
 										(async () => {
 											await api.deleteScope(rule.id);
 											await refreshScope();
+											await refresh();
 										})(),
 									)
 								}
@@ -832,63 +905,65 @@ export function App() {
 
 /**
  * A small button + menu used to keep the tab bar short: the tool and
- * project tabs collapse under one button each. The menu closes on pick or
- * on blur.
+ * project tabs collapse under one button each. With `value` set it becomes
+ * a filter picker: the button shows the chosen item and the selected item
+ * gets a checkmark (same menu style everywhere). Closes on pick or Escape.
  */
 function Dropdown({
 	label,
 	items,
 	onPick,
 	active,
+	value,
+	isFiltering,
 }: {
 	label: string;
 	items: [string, string][];
 	onPick: (key: string) => void;
 	active: boolean;
+	value?: string;
+	isFiltering?: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	const shown =
+		value !== undefined
+			? (items.find(([k]) => k === value)?.[1] ?? label)
+			: label;
 	return (
 		<span style={{ position: "relative", display: "inline-flex" }}>
 			<button
 				type="button"
-				style={{
-					fontWeight: active ? "bold" : undefined,
-					borderColor: active ? "var(--accent)" : undefined,
-				}}
+				className={`tb-btn${active ? " is-active" : ""}${
+					isFiltering ? " is-filtering" : ""
+				}`}
+				aria-expanded={open}
+				aria-haspopup="menu"
 				onClick={() => setOpen((v) => !v)}
+				onKeyDown={(e) => {
+					if (e.key === "Escape") setOpen(false);
+				}}
 			>
-				{label} {open ? "▴" : "▾"}
+				{shown}
+				<span className="chev" aria-hidden="true">
+					▾
+				</span>
 			</button>
 			{open && (
-				<div
-					style={{
-						position: "absolute",
-						top: "100%",
-						left: 0,
-						zIndex: 10,
-						display: "flex",
-						flexDirection: "column",
-						background: "var(--bg-input)",
-						border: "1px solid var(--line)",
-						borderRadius: 4,
-						minWidth: 150,
-						padding: 2,
-					}}
-				>
+				<div className="menu">
 					{items.map(([key, name]) => (
 						<button
 							type="button"
-							key={key}
-							style={{
-								textAlign: "left",
-								background: "transparent",
-								border: "none",
-							}}
+							key={key || "all"}
+							className={key === value ? "is-checked" : undefined}
 							onClick={() => {
 								onPick(key);
 								setOpen(false);
 							}}
+							onKeyDown={(e) => {
+								if (e.key === "Escape") setOpen(false);
+							}}
 						>
+							{value !== undefined && key === value ? "✓ " : ""}
 							{name}
 						</button>
 					))}

@@ -14,9 +14,9 @@ type Side = "req" | "res";
 
 const SIDE_COLOR: Record<string, string> = {
 	same: "var(--fg-dim)",
-	changed: "#ffa657",
-	"only-a": "#ff7b72",
-	"only-b": "#79c0ff",
+	changed: "var(--st-warn)",
+	"only-a": "var(--st-err)",
+	"only-b": "var(--st-redir)",
 };
 
 /**
@@ -187,7 +187,8 @@ export function ComparerTab({ run, importPick }: Props) {
 										style={{
 											whiteSpace: "pre-wrap",
 											wordBreak: "break-all",
-											background: row.type === "only-a" ? "#3d1d20" : undefined,
+											background:
+												row.type === "only-a" ? "var(--err-bg)" : undefined,
 										}}
 									>
 										{row.a ?? ""}
@@ -196,7 +197,8 @@ export function ComparerTab({ run, importPick }: Props) {
 										style={{
 											whiteSpace: "pre-wrap",
 											wordBreak: "break-all",
-											background: row.type === "only-b" ? "#1b2b3d" : undefined,
+											background:
+												row.type === "only-b" ? "var(--info-bg)" : undefined,
 										}}
 									>
 										{row.b ?? ""}

@@ -1,38 +1,129 @@
 /*
- * burpclone design system — "wire tap" direction.
+ * burpclone design system — white ground, macOS chrome, steel-blue accent.
  *
  * Subject-grounded choices (see .claude/skills/frontend-design):
- *   - Base is a blue-slate, the tone of an oscilloscope CRT in a dark room —
- *     deliberately not near-black, and the only accent is tap amber, the
- *     "intercepted" color of Burp's heritage. Everything else on screen is
- *     semantic: green/blue/amber/red belong to HTTP status classes and never
- *     compete with the accent.
- *   - Type split is functional, not decorative: a humanist sans carries the
- *     UI chrome, a mono face appears only where the wire bytes appear
- *     (request/response editors and viewers). Local font stacks only — this
- *     tool has to work on an air-gapped lab machine.
+ *   - The chrome borrows macOS window dressing: system font stack, a solid
+ *     light toolbar with traffic lights, rounded controls, native-feeling
+ *     menus. This is a desktop tool that lives next to Terminal and Burp —
+ *     it should feel at home there.
+ *   - One button style everywhere: the solid macOS push button.
+ *   - Steel blue accent on the gray ground. Everything else is semantic:
+ *     teal/terracotta/red belong to HTTP status classes and never compete
+ *     with the accent.
+ *   - Local font stacks only — this tool has to work on an air-gapped lab
+ *     machine, so no webfont downloads.
  */
 
 :root {
+	color-scheme: light;
+
+	--bg: #ffffff;
+	--bg-content: #ffffff;
+	--bg-toolbar: #ffffff;
+	--bg-input: #ffffff;
+	--bg-hover: rgba(48, 49, 51, 0.05);
+	--line: rgba(48, 49, 51, 0.12);
+	--line-strong: rgba(48, 49, 51, 0.22);
+	--fg: #303133;
+	--fg-dim: #6b7078;
+
+	--accent: #457b9d; /* steel blue on the gray ground */
+	--accent-dim: #7fa3bd;
+	--sel: rgba(69, 123, 157, 0.18);
+	--ok: #217f74; /* teal, darkened for text contrast */
+	--info: #457b9d;
+	--warn: #d1603c; /* terracotta, darkened for text contrast */
+	--err: #e62e37; /* signal red, darkened for text contrast */
+
+	/* syntax + status colors used by the wire panes (HttpView, Repeater) */
+	--method: #8250df; /* request method purple */
+	--scheme-https: #1a7f37;
+	--scheme-http: #9a6700;
+
+	/* HTTP status vocabulary for inline spans (rows, badges, headings) */
+	--st-ok: #1a7f37;
+	--st-redir: #0550ae;
+	--st-warn: #9a6700;
+	--st-err: #cf222e;
+	--st-idle: #5c6b7d;
+
+	/* tinted row backgrounds (selection, diff, match highlights) */
+	--ok-bg: rgba(42, 157, 143, 0.16);
+	--err-bg: rgba(255, 58, 67, 0.14);
+	--sel-bg: #dbe4ee;
+	--info-bg: #ddf1ff;
+
+	/* source tag colors (History left edge / badges) */
+	--src-repeater: #bc4c00;
+	--src-intruder: #cf222e;
+	--src-macro: #1a7f37;
+	--src-import: #0550ae;
+
+	/* surface colors that the dark theme needs to retune */
+	--btn-hover: #f2f3f6;
+	--btn-active: #e2e4e9;
+	--menu-bg: #ffffff;
+	--row-line: #eceef2;
+	--errbar-bg: #ffe3e3;
+
+	--radius: 6px;
+	--radius-menu: 10px;
+
+	font-family:
+		-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+		"Segoe UI", system-ui, sans-serif;
+	font-size: 13px;
+	-webkit-font-smoothing: antialiased;
+}
+
+/* dark theme — same layout, retuned surfaces. Set via data-theme on <html>
+ * (the toggle in the toolbar); native widgets follow color-scheme. */
+:root[data-theme="dark"] {
 	color-scheme: dark;
 
-	--bg: #10151c;
-	--bg-raised: #161d26;
-	--bg-input: #131922;
-	--line: #263140;
-	--line-strong: #33415a;
-	--fg: #d5dde7;
-	--fg-dim: #7d8fa3;
+	--bg: #1e2126;
+	--bg-content: #1e2126;
+	--bg-toolbar: #23262c;
+	--bg-input: #26292f;
+	--bg-hover: rgba(255, 255, 255, 0.06);
+	--line: rgba(255, 255, 255, 0.13);
+	--line-strong: rgba(255, 255, 255, 0.24);
+	--fg: #d7dae0;
+	--fg-dim: #9aa0a8;
 
-	--accent: #e0a458; /* tap amber — the one accent */
-	--accent-dim: #8a6a3f;
-	--ok: #6fd68f;
-	--info: #79c0ff;
-	--warn: #ffa657;
-	--err: #ff8080;
+	--accent: #6fa8cc;
+	--accent-dim: #8dbcd9;
+	--sel: rgba(111, 168, 204, 0.22);
+	--ok: #4ec9a4;
+	--info: #6fa8cc;
+	--warn: #e5865f;
+	--err: #f2555e;
 
-	font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-	font-size: 13px;
+	--method: #b392f0;
+	--scheme-https: #57d08b;
+	--scheme-http: #d9a94e;
+
+	--st-ok: #57d08b;
+	--st-redir: #6cb2e0;
+	--st-warn: #d9a94e;
+	--st-err: #f2555e;
+	--st-idle: #8a929c;
+
+	--ok-bg: rgba(78, 201, 164, 0.14);
+	--err-bg: rgba(242, 85, 94, 0.18);
+	--sel-bg: #324357;
+	--info-bg: #2c3d51;
+
+	--src-repeater: #e5865f;
+	--src-intruder: #f2555e;
+	--src-macro: #57d08b;
+	--src-import: #6cb2e0;
+
+	--btn-hover: #2c3037;
+	--btn-active: #343941;
+	--menu-bg: #26292f;
+	--row-line: rgba(255, 255, 255, 0.08);
+	--errbar-bg: #3a2226;
 }
 
 * {
@@ -43,36 +134,44 @@ body {
 	margin: 0;
 	background: var(--bg);
 	color: var(--fg);
+	overflow: hidden;
 }
 
 /* the wire panes opt into mono; the chrome stays sans */
 textarea,
 pre,
 code {
-	font-family: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+	font-family: "SF Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+	font-size: 12px;
 }
 
+/* --- one button style everywhere: the solid macOS push button --- */
 button {
-	background: var(--bg-raised);
+	background: var(--bg-input);
 	color: var(--fg);
 	border: 1px solid var(--line-strong);
-	border-radius: 4px;
-	padding: 2px 9px;
+	border-radius: var(--radius);
+	padding: 3px 12px;
 	cursor: pointer;
 	font: inherit;
+	box-shadow: 0 0.5px 1.5px rgba(30, 32, 38, 0.1);
 	transition:
-		background 80ms ease,
-		border-color 80ms ease;
+		background 100ms ease,
+		border-color 100ms ease,
+		box-shadow 100ms ease;
 }
 button:hover {
-	background: #1d2733;
-	border-color: #43536e;
+	background: var(--btn-hover);
+}
+button:active {
+	background: var(--btn-active);
+	box-shadow: none;
 }
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-	outline: 2px solid var(--accent);
+	outline: 3px solid rgba(69, 123, 157, 0.4);
 	outline-offset: 1px;
 }
 
@@ -81,12 +180,21 @@ select {
 	background: var(--bg-input);
 	color: var(--fg);
 	border: 1px solid var(--line-strong);
-	border-radius: 4px;
-	padding: 3px 6px;
+	border-radius: var(--radius);
+	padding: 3px 8px;
 	font: inherit;
+	transition:
+		border-color 100ms ease,
+		box-shadow 100ms ease;
+}
+input:focus,
+select:focus {
+	border-color: var(--accent-dim);
+	box-shadow: 0 0 0 3px rgba(69, 123, 157, 0.2);
+	outline: none;
 }
 
-/* native widgets follow the tap-amber accent (checkboxes, radios, progress) */
+/* native widgets follow the steel-blue accent (checkboxes, radios, progress) */
 input[type="checkbox"],
 input[type="radio"] {
 	accent-color: var(--accent);
@@ -96,25 +204,202 @@ textarea {
 	background: var(--bg-input);
 	color: var(--fg);
 	border: 1px solid var(--line);
+	border-radius: var(--radius);
+}
+
+/* --- toolbar (window title bar) --- */
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding: 8px 14px;
+	align-items: center;
+	background: var(--bg-toolbar);
+	border-bottom: 1px solid var(--line);
+	/* positioned + raised: without elevation the positioned history rows
+	 * paint over the toolbar (and its menus) */
+	position: relative;
+	z-index: 20;
+}
+.toolbar .brand {
+	color: var(--accent);
+	font-weight: 700;
+	letter-spacing: 0.01em;
+}
+
+/* traffic lights — pure chrome, no function, so they stay inert */
+.traffic {
+	display: flex;
+	gap: 8px;
+	margin-right: 6px;
+	align-items: center;
+}
+.traffic i {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15);
+}
+.traffic i:nth-child(1) {
+	background: #ff5f57;
+}
+.traffic i:nth-child(2) {
+	background: #febc2e;
+}
+.traffic i:nth-child(3) {
+	background: #28c840;
+}
+
+/* --- .tb-btn is the same push button at toolbar size --- */
+.toolbar-nav {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.tb-btn {
+	padding: 3px 12px;
+}
+
+/* chevron spins on open — the only motion here, and it answers the click */
+.chev {
+	display: inline-block;
+	margin-left: 5px;
+	font-size: 9px;
+	color: var(--fg-dim);
+	transition: transform 120ms ease;
+}
+.tb-btn[aria-expanded="true"] .chev {
+	transform: rotate(180deg);
+}
+
+.search {
+	width: 200px;
+}
+
+/* filter dropdown triggers share the one button style; an applied filter
+ * tints the trigger steel blue so the active filter reads at a glance */
+.tb-btn.is-filtering {
+	color: var(--accent);
+	font-weight: 500;
+}
+
+/* --- error banner --- */
+.errbar {
+	display: flex;
+	gap: 8px;
+	padding: 6px 14px;
+	background: var(--errbar-bg);
+	color: var(--err);
+	border-bottom: 1px solid var(--line);
+	align-items: center;
+}
+
+/* --- history split --- */
+.history-split {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+.flow-list {
+	width: 52%;
+	min-width: 0;
+	overflow-y: auto;
+	border-right: 1px solid var(--line);
+	position: relative;
+	background: var(--bg-content);
+}
+/* virtualized history rows — table-like selection, not push buttons */
+.flow-row {
+	position: absolute;
+	left: 0;
+	width: 100%;
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 0 8px;
+	cursor: default;
+	user-select: none;
+	border-bottom: 1px solid var(--row-line);
+}
+.flow-row:hover {
+	background: rgba(48, 49, 51, 0.04);
+}
+.flow-row:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+.detail-pane {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	background: var(--bg-content);
+}
+.detail-head {
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bg-toolbar);
+	word-break: break-word;
+}
+
+/* --- macOS dropdown menu --- */
+/* the menu sits in the toolbar's elevated stacking context (z-20), so the
+ * virtualized rows can never paint over it.
+ * One shared style for every dropdown in the app. */
+.menu {
+	position: absolute;
+	top: 100%;
+	left: 0;
+	z-index: 30;
+	display: flex;
+	flex-direction: column;
+	background: var(--menu-bg);
+	border-radius: var(--radius-menu);
+	box-shadow:
+		0 10px 34px rgba(30, 32, 38, 0.18),
+		0 0 0 0.5px rgba(48, 49, 51, 0.12);
+	min-width: 170px;
+	padding: 4px;
+	animation: menu-in 120ms ease;
+	transform-origin: top left;
+}
+@keyframes menu-in {
+	from {
+		opacity: 0;
+		transform: translateY(-3px) scale(0.98);
+	}
+}
+.menu button {
+	text-align: left;
+	background: transparent;
+	border: none;
+	box-shadow: none;
 	border-radius: 4px;
+	padding: 4px 10px;
+}
+.menu button:hover {
+	background: var(--sel);
 }
 
 /* status vocabulary — the colors mean something */
 .badge {
-	border-radius: 3px;
-	padding: 0 5px;
+	border-radius: 4px;
+	padding: 0 6px;
 	font-size: 11px;
+	line-height: 16px;
+	display: inline-block;
 }
 .badge.out {
-	background: #3a2d1c;
-	color: var(--warn);
+	background: rgba(48, 49, 51, 0.12);
+	color: var(--fg-dim);
 }
 .badge.in {
-	background: #1b3325;
+	background: rgba(42, 157, 143, 0.16);
 	color: var(--ok);
 }
 .badge.err {
-	background: #3d2020;
+	background: rgba(255, 58, 67, 0.14);
 	color: var(--err);
 }
 
@@ -135,7 +420,7 @@ textarea {
 }
 .led.on {
 	background: var(--accent);
-	box-shadow: 0 0 6px 1px rgba(224, 164, 88, 0.55);
+	box-shadow: 0 0 6px 1px rgba(69, 123, 157, 0.55);
 	animation: led-pulse 2.4s ease-in-out infinite;
 }
 .led.off {
@@ -157,26 +442,33 @@ textarea {
 	button {
 		transition: none;
 	}
+	.chev {
+		transition: none;
+	}
+	.menu {
+		animation: none;
+	}
 }
 
-/* quiet scrollbars that match the pane borders */
+/* quiet overlay-style scrollbars that match the pane borders */
 ::-webkit-scrollbar {
-	width: 10px;
-	height: 10px;
+	width: 9px;
+	height: 9px;
 }
 ::-webkit-scrollbar-thumb {
-	background: #223041;
+	background: rgba(48, 49, 51, 0.22);
 	border-radius: 5px;
-	border: 2px solid var(--bg);
+	border: 2px solid transparent;
+	background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-	background: #2d3f55;
+	background: rgba(48, 49, 51, 0.36);
+	background-clip: padding-box;
+	border: 2px solid transparent;
 }
 ::-webkit-scrollbar-track {
 	background: transparent;
 }
-/* the h+v scrollbar junction renders white by default — the last light
- * pixel on an otherwise dark surface */
 ::-webkit-scrollbar-corner {
 	background: transparent;
 }
@@ -185,5 +477,46 @@ textarea {
 }
 
 ::selection {
-	background: rgba(224, 164, 88, 0.3);
+	background: rgba(69, 123, 157, 0.26);
+}
+
+/* --- responsive --- */
+@media (max-width: 960px) {
+	/* the split becomes a stack: list on top, inspector below */
+	.history-split {
+		flex-direction: column;
+	}
+	.flow-list {
+		width: 100%;
+		flex: 0 0 42vh;
+		border-right: none;
+		border-bottom: 1px solid var(--line);
+	}
+	/* the toolbar is the only nav — let it breathe and scroll if needed */
+	.toolbar {
+		padding: 8px 10px;
+		row-gap: 6px;
+	}
+	.search {
+		width: 140px;
+	}
+}
+
+@media (max-width: 640px) {
+	.toolbar {
+		gap: 6px;
+	}
+	.search {
+		width: 110px;
+		flex: 1 1 100px;
+	}
+	.hide-sm {
+		display: none;
+	}
+	.detail-head {
+		padding: 6px 10px;
+	}
+	button {
+		padding: 3px 9px;
+	}
 }

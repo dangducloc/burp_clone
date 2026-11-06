@@ -97,6 +97,15 @@ export const api = {
 		const res = await fetch(`/v1/flows/${id}/body?side=${side}`);
 		return res.ok ? res.text() : null;
 	},
+	/** Decoded view: chunked framing removed, content-encoding undone —
+	 * readable text for gzip/brotli bodies (the raw views stay byte-faithful). */
+	getBodyDecoded: async (
+		id: number,
+		side: "req" | "res",
+	): Promise<string | null> => {
+		const res = await fetch(`/v1/flows/${id}/body?side=${side}&decoded=1`);
+		return res.ok ? res.text() : null;
+	},
 	/** The Render preview: the engine serves the prepared document (decoded
 	 * body, base injected, inert CSP) from this URL. */
 	renderUrl: (id: number, side: "req" | "res") =>
@@ -182,7 +191,10 @@ export const api = {
 			input_b64: inputB64,
 		}),
 	openBrowser: (url?: string) =>
-		send<{ pid: number }>("POST", "/v1/browser/open", { url }),
+		send<{
+			pid: number;
+			debugPort?: number;
+		}>("POST", "/v1/browser/open", { url }),
 	browserTabs: () => get<{ tabs: BrowserTab[] }>("/v1/browser/tabs"),
 	startIntruderJob: (body: {
 		raw_b64: string;

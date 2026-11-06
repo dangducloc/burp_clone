@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { HtmlFrame } from "./HtmlView";
 import { HttpView, splitMessage } from "./HttpView";
-import { crlfHead, escapeControl } from "./text";
+import {
+	crlfHead,
+	escapeControl,
+	prettyBody,
+	updateContentLength,
+} from "./text";
 import type { Macro, RepeaterSendResult } from "./types";
 
 interface Props {
@@ -35,12 +40,86 @@ interface RTab {
 	scheme?: "http" | "https";
 	/** The captured flow's port — used only when the request states none. */
 	port?: number;
+	/** Repeater "Update Content-Length": recalculates the header from the
+	 * actual body before every send (like Burp's option). */
+	updateCL: boolean;
 	res: { status: number | null; text: string; flowId: number } | null;
 	history: SendRecord[];
 	sending: boolean;
 }
 
 const STORAGE_KEY = "repeater-tabs-v1";
+
+/** Editable request pane with live syntax highlighting: a transparent-text
+ * textarea stacked over an HttpView render of the same string. Both layers
+ * share font, padding and wrapping so the glyphs stay aligned; scrolling is
+ * mirrored from the textarea (the only layer with real scrollbars). */
+function HighlightEditor({
+	value,
+	onChange,
+	showEsc,
+}: {
+	value: string;
+	onChange: (v: string) => void;
+	showEsc: boolean;
+}) {
+	const preRef = useRef<HTMLPreElement | null>(null);
+	const taRef = useRef<HTMLTextAreaElement | null>(null);
+	const sync = () => {
+		if (preRef.current !== null && taRef.current !== null) {
+			preRef.current.scrollTop = taRef.current.scrollTop;
+			preRef.current.scrollLeft = taRef.current.scrollLeft;
+		}
+	};
+	const { head, body } = splitMessage(value);
+	return (
+		<div style={{ position: "relative", flex: 1, minHeight: 0 }}>
+			<pre
+				ref={preRef}
+				aria-hidden="true"
+				style={{
+					position: "absolute",
+					inset: 0,
+					margin: 0,
+					padding: 8,
+					fontFamily: "monospace",
+					fontSize: 12,
+					lineHeight: "normal",
+					whiteSpace: "pre-wrap",
+					wordBreak: "break-word",
+					overflow: "hidden",
+					pointerEvents: "none",
+				}}
+			>
+				<HttpView head={head} body={body} showEsc={showEsc} />
+			</pre>
+			<textarea
+				ref={taRef}
+				value={value}
+				spellCheck={false}
+				onChange={(e) => onChange(e.target.value)}
+				onScroll={sync}
+				style={{
+					position: "absolute",
+					inset: 0,
+					padding: 8,
+					fontFamily: "monospace",
+					fontSize: 12,
+					lineHeight: "normal",
+					whiteSpace: "pre-wrap",
+					wordBreak: "break-word",
+					background: "transparent",
+					color: "transparent",
+					caretColor: "var(--fg)",
+					resize: "none",
+					border: "none",
+					outline: "none",
+					overflow: "auto",
+				}}
+			/>
+		</div>
+	);
+}
 
 let nextTabId = 1;
 
@@ -50,6 +129,7 @@ function newTab(): RTab {
 		name: `Tab ${nextTabId++}`,
 		reqText: "GET / HTTP/1.1\r\nHost: ",
 		follow: false,
+		updateCL: true,
 		res: null,
 		history: [],
 		sending: false,
@@ -132,13 +212,34 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		renderable: boolean;
 		kind: "html" | "image" | null;
 	} | null>(null);
+	const [decodedText, setDecodedText] = useState<string | null>(null);
 	// a new response starts in the text view again
 	useEffect(() => {
 		void active.id;
 		void active.res?.flowId;
 		setResView("text");
 		setRenderMeta(null);
+		setDecodedText(null);
 	}, [active.id, active.res?.flowId]);
+	// the decoded view: the engine undoes chunked framing + content-encoding
+	// on the recorded flow, so gzip/brotli bodies are readable — always
+	// fetched, shown when it arrives
+	useEffect(() => {
+		setDecodedText(null);
+		if (active.res === null) return;
+		let stale = false;
+		api
+			.getBodyDecoded(active.res.flowId, "res")
+			.then((text) => {
+				if (!stale) setDecodedText(text);
+			})
+			.catch(() => {
+				if (!stale) setDecodedText(null);
+			});
+		return () => {
+			stale = true;
+		};
+	}, [active.res]);
 	// what the engine thinks of the response body when the render view opens
 	useEffect(() => {
 		if (resView !== "render" || active.res === null) return;
@@ -189,7 +290,9 @@ export function RepeaterTab({ importPayload, run }: Props) {
 				(async () => {
 					let result: RepeaterSendResult;
 					try {
-						let rawB64 = btoa(crlfHead(tab.reqText));
+						let rawText = crlfHead(tab.reqText);
+						if (tab.updateCL) rawText = updateContentLength(rawText);
+						let rawB64 = btoa(rawText);
 						if (macroIds.length > 0) {
 							// the macros run in the engine and their tokens are
 							// substituted before the request is sent — the editor
@@ -200,9 +303,13 @@ export function RepeaterTab({ importPayload, run }: Props) {
 									`unresolved macro tokens: ${resolved.missing.join(", ")}`,
 								);
 							}
-							rawB64 = resolved.raw_b64;
+							let resolvedText = atob(resolved.raw_b64);
+							// tokens in the body can change its length — re-frame
+							if (tab.updateCL)
+								resolvedText = updateContentLength(resolvedText);
+							rawB64 = btoa(resolvedText);
 							patch(tab.id, {
-								reqText: crlfHead(atob(resolved.raw_b64)),
+								reqText: crlfHead(resolvedText),
 							});
 						}
 						result = await api.repeaterSend(
@@ -268,7 +375,10 @@ export function RepeaterTab({ importPayload, run }: Props) {
 									style={{
 										marginLeft: 6,
 										fontWeight: "normal",
-										color: t.scheme === "https" ? "#7ee787" : "#ffa657",
+										color:
+											t.scheme === "https"
+												? "var(--scheme-https)"
+												: "var(--scheme-http)",
 									}}
 								>
 									{t.scheme}
@@ -349,20 +459,10 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							))}
 						</div>
 					)}
-					<textarea
+					<HighlightEditor
 						value={active.reqText}
-						spellCheck={false}
-						onChange={(e) => patch(active.id, { reqText: e.target.value })}
-						style={{
-							flex: 1,
-							minHeight: 0,
-							resize: "none",
-							padding: 8,
-							fontFamily: "monospace",
-							fontSize: 12,
-							whiteSpace: "pre",
-							overflow: "auto",
-						}}
+						onChange={(v) => patch(active.id, { reqText: v })}
+						showEsc={showEsc}
 					/>
 					<div
 						style={{
@@ -388,6 +488,29 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							/>
 							follow redirects
 						</label>
+						<label
+							className="muted"
+							title="recalculate Content-Length from the actual body before each send"
+						>
+							<input
+								type="checkbox"
+								checked={active.updateCL}
+								onChange={(e) =>
+									patch(active.id, { updateCL: e.target.checked })
+								}
+							/>
+							update Content-Length
+						</label>
+						<button
+							type="button"
+							title="pretty-print the request body (JSON / XML); Content-Length is re-framed on send"
+							onClick={() => {
+								const prettied = prettyBody(active.reqText);
+								if (prettied !== null) patch(active.id, { reqText: prettied });
+							}}
+						>
+							pretty
+						</button>
 					</div>
 				</div>
 
@@ -500,11 +623,18 @@ export function RepeaterTab({ importPayload, run }: Props) {
 						>
 							{active.res === null
 								? "send a request to see the response here"
-								: showEsc
+								: showEsc && decodedText === null
 									? escapeControl(active.res.text)
 									: (() => {
 											const { head, body } = splitMessage(active.res.text);
-											return <HttpView head={head} body={body} />;
+											const shown = decodedText ?? body;
+											return (
+												<HttpView
+													head={head}
+													body={shown}
+													showEsc={showEsc && decodedText === null}
+												/>
+											);
 										})()}
 						</pre>
 					)}

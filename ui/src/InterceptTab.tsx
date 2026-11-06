@@ -147,7 +147,7 @@ export function InterceptTab({ version, run }: Props) {
 								padding: "4px 8px",
 								cursor: "pointer",
 								textAlign: "left",
-								background: sel?.id === item.id ? "#1d2733" : undefined,
+								background: sel?.id === item.id ? "var(--sel-bg)" : undefined,
 								border: "none",
 								borderBottom: "1px solid var(--bg-input)",
 								alignItems: "center",

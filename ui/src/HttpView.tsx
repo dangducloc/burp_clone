@@ -51,7 +51,7 @@ function startLine(line: string): ReactNode {
 	if (req !== null) {
 		return (
 			<>
-				<span style={{ color: "#d2a8ff" }}>{req[1]}</span> {req[2]}{" "}
+				<span style={{ color: "var(--method)" }}>{req[1]}</span> {req[2]}{" "}
 				<span style={{ color: "var(--fg-dim)" }}>{req[3]}</span>
 				{"\n"}
 			</>
@@ -138,7 +138,117 @@ function jsonBody(text: string): ReactNode {
 	return <>{out}</>;
 }
 
-/** The body: JSON highlighted when it parses, plain text otherwise. */
+/** XML/HTML-ish body: tags blue, quoted attribute values green. */
+function markupBody(text: string): ReactNode {
+	const re =
+		/(<\/?)([A-Za-z][\w:.-]*)((?:\s+[\w:.-]+(?:="[^"]*"|='[^']*'|=[^\s>]*)?)*)\s*(\/?>)/g;
+	/** @type {ReactNode[]} */
+	const out = [];
+	let last = 0;
+	let match = re.exec(text);
+	let key = 0;
+	while (match !== null) {
+		if (match.index > last) out.push(text.slice(last, match.index));
+		out.push(
+			<span key={key++} style={{ color: "var(--fg-dim)" }}>
+				{match[1]}
+			</span>,
+		);
+		out.push(
+			<span key={key++} style={{ color: "var(--info)" }}>
+				{match[2]}
+			</span>,
+		);
+		out.push(markupAttrs(match[3] ?? "", () => key++));
+		out.push(
+			<span key={key++} style={{ color: "var(--fg-dim)" }}>
+				{match[4]}
+			</span>,
+		);
+		last = match.index + match[0].length;
+		match = re.exec(text);
+	}
+	out.push(text.slice(last));
+	return <>{out}</>;
+}
+
+/** Attribute runs inside a tag: names blue, `="value"` green. */
+function markupAttrs(text: string, nextKey: () => number): ReactNode {
+	if (text === "") return null;
+	const re = /([\w:.-]+)(="[^"]*"|='[^']*'|=[^\s>]*)?/g;
+	/** @type {ReactNode[]} */
+	const out = [];
+	let last = 0;
+	let match = re.exec(text);
+	while (match !== null) {
+		if (match.index > last) out.push(text.slice(last, match.index));
+		out.push(
+			<span key={nextKey()} style={{ color: "var(--info)" }}>
+				{match[1]}
+			</span>,
+		);
+		if (match[2] !== undefined) {
+			out.push(
+				<span key={nextKey()} style={{ color: "var(--ok)" }}>
+					{match[2]}
+				</span>,
+			);
+		}
+		last = match.index + match[0].length;
+		match = re.exec(text);
+	}
+	out.push(text.slice(last));
+	return <>{out}</>;
+}
+
+/** Form-urlencoded body: keys blue, values green, `=`/`&` dim. */
+function urlencodedBody(text: string): ReactNode {
+	const re = /([^&=]+)(=)([^&]*)(&?)/g;
+	/** @type {ReactNode[]} */
+	const out = [];
+	let last = 0;
+	let match = re.exec(text);
+	let key = 0;
+	while (match !== null) {
+		if (match.index > last) out.push(text.slice(last, match.index));
+		out.push(
+			<span key={key++} style={{ color: "var(--info)" }}>
+				{match[1]}
+			</span>,
+		);
+		out.push(
+			<span key={key++} style={{ color: "var(--fg-dim)" }}>
+				{match[2]}
+			</span>,
+		);
+		if (match[3] !== "") {
+			out.push(
+				<span key={key++} style={{ color: "var(--ok)" }}>
+					{match[3]}
+				</span>,
+			);
+		}
+		if (match[4] !== "") {
+			out.push(
+				<span key={key++} style={{ color: "var(--fg-dim)" }}>
+					{match[4]}
+				</span>,
+			);
+		}
+		last = match.index + match[0].length;
+		match = re.exec(text);
+	}
+	out.push(text.slice(last));
+	return <>{out}</>;
+}
+
+/** Looks like form-urlencoded: bare key=value pairs joined by &. */
+function looksUrlencoded(text: string): boolean {
+	if (!/[&=]/.test(text) || text.includes("<")) return false;
+	return /^[^\s=&]+=[^&]*(&[^\s=&]+=[^&]*)*$/.test(text.replace(/\r?\n$/, ""));
+}
+
+/** The body: JSON, markup, form-urlencoded when they parse, plain otherwise. */
 function BodyView({ body }: { body: string }) {
 	const trimmed = body.trim();
 	if (
@@ -150,8 +260,22 @@ function BodyView({ body }: { body: string }) {
 			JSON.parse(trimmed);
 			return <>{jsonBody(body)}</>;
 		} catch {
-			// not JSON after all — fall through to plain
+			// not JSON after all — fall through to the next format
 		}
+	}
+	if (
+		trimmed.length > 0 &&
+		trimmed.length <= MAX_HIGHLIGHT &&
+		(trimmed.startsWith("<") || trimmed.startsWith("</"))
+	) {
+		return <>{markupBody(body)}</>;
+	}
+	if (
+		trimmed.length > 0 &&
+		trimmed.length <= MAX_HIGHLIGHT &&
+		looksUrlencoded(trimmed)
+	) {
+		return <>{urlencodedBody(body)}</>;
 	}
 	return <>{body}</>;
 }

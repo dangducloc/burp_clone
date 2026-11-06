@@ -60,12 +60,12 @@ export function SitemapTab({ run, sendToRepeater }: Props) {
 					textAlign: "left",
 					paddingLeft: 12 + depth * 14,
 					background:
-						selected === `${host}${file.target}` ? "#1d2733" : undefined,
+						selected === `${host}${file.target}` ? "var(--sel-bg)" : undefined,
 					border: "none",
 					cursor: "pointer",
 				}}
 			>
-				<span style={{ color: "#d2a8ff" }}>{file.method}</span>{" "}
+				<span style={{ color: "var(--method)" }}>{file.method}</span>{" "}
 				<span>{file.path}</span>
 				{file.query !== "" && <span className="muted">?{file.query}</span>}
 				<span className="muted">
@@ -145,7 +145,7 @@ export function SitemapTab({ run, sendToRepeater }: Props) {
 							{flows.map((flow) => (
 								<tr key={flow.id}>
 									<td>{flow.id}</td>
-									<td style={{ color: "#d2a8ff" }}>{flow.method}</td>
+									<td style={{ color: "var(--method)" }}>{flow.method}</td>
 									<td>{flow.status ?? flow.state}</td>
 									<td className="muted">{flow.source}</td>
 									<td className="muted">

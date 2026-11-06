@@ -532,7 +532,7 @@ export function IntruderTab({ run, version }: Props) {
 									<tr
 										key={r.id}
 										style={{
-											background: r.matched === 1 ? "#1d2b1f" : undefined,
+											background: r.matched === 1 ? "var(--ok-bg)" : undefined,
 										}}
 									>
 										<td className="muted">{r.seq}</td>
