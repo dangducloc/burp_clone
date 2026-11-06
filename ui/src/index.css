@@ -207,36 +207,59 @@ textarea {
 	border-radius: var(--radius);
 }
 
-/* --- toolbar (window title bar) --- */
-.toolbar {
+/* --- app shell: sidebar left, toolbar + content right --- */
+.app {
 	display: flex;
-	flex-wrap: wrap;
-	gap: 10px;
-	padding: 8px 14px;
-	align-items: center;
-	background: var(--bg-toolbar);
-	border-bottom: 1px solid var(--line);
-	/* positioned + raised: without elevation the positioned history rows
-	 * paint over the toolbar (and its menus) */
-	position: relative;
-	z-index: 20;
+	height: 100vh;
 }
-.toolbar .brand {
+.main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+.content {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+/* tabs fill the content row */
+.content > * {
+	flex: 1;
+	min-height: 0;
+}
+
+/* --- sidebar (tool navigation) --- */
+.sidebar {
+	width: 168px;
+	flex: 0 0 168px;
+	display: flex;
+	flex-direction: column;
+	background: var(--bg-toolbar);
+	border-right: 1px solid var(--line);
+	overflow-y: auto;
+}
+.sidebar-brand {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 12px 14px 10px;
+}
+.sidebar .brand {
 	color: var(--accent);
 	font-weight: 700;
 	letter-spacing: 0.01em;
+	font-size: 13px;
 }
-
-/* traffic lights — pure chrome, no function, so they stay inert */
 .traffic {
 	display: flex;
-	gap: 8px;
-	margin-right: 6px;
+	gap: 6px;
 	align-items: center;
 }
 .traffic i {
-	width: 12px;
-	height: 12px;
+	width: 10px;
+	height: 10px;
 	border-radius: 50%;
 	box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15);
 }
@@ -249,15 +272,62 @@ textarea {
 .traffic i:nth-child(3) {
 	background: #28c840;
 }
-
-/* --- .tb-btn is the same push button at toolbar size --- */
-.toolbar-nav {
+.sidebar-nav {
 	display: flex;
-	align-items: center;
-	gap: 6px;
+	flex-direction: column;
+	gap: 2px;
+	padding: 4px 8px 12px;
 }
-.tb-btn {
-	padding: 3px 12px;
+.nav-group {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin-bottom: 10px;
+}
+.nav-title {
+	font-size: 10px;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	padding: 0 8px 3px;
+	user-select: none;
+}
+.nav-btn {
+	text-align: left;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: var(--radius);
+	padding: 4px 8px;
+	font: inherit;
+	color: var(--fg);
+	cursor: pointer;
+}
+.nav-btn:hover {
+	background: var(--btn-hover);
+}
+.nav-btn:active {
+	background: var(--btn-active);
+	box-shadow: none;
+}
+.nav-btn.is-active {
+	background: var(--sel);
+	color: var(--accent);
+	font-weight: 600;
+}
+
+/* --- toolbar (contextual action bar over the content) --- */
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding: 7px 14px;
+	align-items: center;
+	background: var(--bg-toolbar);
+	border-bottom: 1px solid var(--line);
+	/* positioned + raised: without elevation the positioned history rows
+	 * paint over the toolbar (and its menus) */
+	position: relative;
+	z-index: 20;
 }
 
 /* chevron spins on open — the only motion here, and it answers the click */
@@ -300,13 +370,31 @@ textarea {
 	flex: 1;
 	min-height: 0;
 }
-.flow-list {
+.flow-list-pane {
 	width: 52%;
 	min-width: 0;
-	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
 	border-right: 1px solid var(--line);
+}
+.flow-list {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
 	position: relative;
 	background: var(--bg-content);
+}
+.flow-list-foot {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 4px 8px;
+	border-top: 1px solid var(--line);
+	background: var(--bg-toolbar);
+}
+.flow-list-foot button {
+	padding: 1px 8px;
+	font-size: 11px;
 }
 /* virtualized history rows — table-like selection, not push buttons */
 .flow-row {
@@ -341,6 +429,27 @@ textarea {
 	border-bottom: 1px solid var(--line);
 	background: var(--bg-toolbar);
 	word-break: break-word;
+}
+.detail-actions {
+	display: inline-flex;
+	gap: 6px;
+	margin-left: 8px;
+	vertical-align: middle;
+}
+.view-bar {
+	display: flex;
+	gap: 6px;
+	padding: 6px;
+	border-bottom: 1px solid var(--line);
+}
+.view-bar .is-active {
+	font-weight: bold;
+	border-color: var(--accent);
+}
+.body-pane {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
 }
 
 /* --- macOS dropdown menu --- */
@@ -482,17 +591,50 @@ textarea {
 
 /* --- responsive --- */
 @media (max-width: 960px) {
+	/* the sidebar collapses to a horizontal scroll strip above the toolbar */
+	.app {
+		flex-direction: column;
+	}
+	.sidebar {
+		width: 100%;
+		flex: 0 0 auto;
+		flex-direction: row;
+		align-items: center;
+		border-right: none;
+		border-bottom: 1px solid var(--line);
+		overflow-x: auto;
+		overflow-y: hidden;
+	}
+	.sidebar-brand {
+		padding: 8px 12px;
+	}
+	.sidebar-nav {
+		flex-direction: row;
+		align-items: center;
+		padding: 4px 8px;
+	}
+	.nav-group {
+		flex-direction: row;
+		align-items: center;
+		gap: 2px;
+		margin-bottom: 0;
+	}
+	.nav-title {
+		display: none;
+	}
+	.nav-btn {
+		white-space: nowrap;
+	}
 	/* the split becomes a stack: list on top, inspector below */
 	.history-split {
 		flex-direction: column;
 	}
-	.flow-list {
+	.flow-list-pane {
 		width: 100%;
 		flex: 0 0 42vh;
 		border-right: none;
 		border-bottom: 1px solid var(--line);
 	}
-	/* the toolbar is the only nav — let it breathe and scroll if needed */
 	.toolbar {
 		padding: 8px 10px;
 		row-gap: 6px;

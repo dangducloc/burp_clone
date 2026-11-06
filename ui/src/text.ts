@@ -2,6 +2,24 @@
  * Shared text helpers for the UI viewers.
  */
 
+/** Decodes a base64 latin1 payload (the engine's byte-exact wire format). */
+export function b64ToText(b64: string): string {
+	try {
+		return decodeURIComponent(escape(atob(b64)));
+	} catch {
+		return atob(b64);
+	}
+}
+
+/** Pretty-prints JSON bodies; passes anything else through untouched. */
+export function pretty(text: string): string {
+	try {
+		return JSON.stringify(JSON.parse(text), null, 2);
+	} catch {
+		return text;
+	}
+}
+
 /**
  * Renders control characters visibly, raw-wire style: CR and LF become
  * literal `\r` / `\n` markers, tab becomes `\t`, and the remaining C0
