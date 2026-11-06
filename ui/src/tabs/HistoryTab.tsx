@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ExportDialog, ExportMenu } from "../components/ExportMenu";
 import { HtmlFrame } from "../components/HtmlView";
 import { HttpView } from "../components/HttpView";
 import { api } from "../lib/api";
@@ -68,6 +69,12 @@ export function HistoryTab({
 	const [selectedBrowserEvent, setSelectedBrowserEvent] =
 		useState<BrowserEvent | null>(null);
 	const [scrollTop, setScrollTop] = useState(0);
+	// the export dialog: generated script + copy/download (null = closed)
+	const [exported, setExported] = useState<{
+		code: string;
+		format: "curl" | "python";
+		id: number;
+	} | null>(null);
 	const listRef = useRef<HTMLDivElement>(null);
 
 	const refresh = useCallback(async () => {
@@ -375,6 +382,13 @@ export function HistoryTab({
 								>
 									Add to Comparer
 								</button>
+								<ExportMenu
+									flowId={selected.id}
+									run={run}
+									onDone={(code, format) =>
+										setExported({ code, format, id: selected.id })
+									}
+								/>
 							</span>
 						</div>
 						{selected.tls_info !== null && (
@@ -456,6 +470,14 @@ export function HistoryTab({
 					</>
 				)}
 			</div>
+			{exported !== null && (
+				<ExportDialog
+					code={exported.code}
+					format={exported.format}
+					flowLabel={`#${exported.id}`}
+					onClose={() => setExported(null)}
+				/>
+			)}
 		</div>
 	);
 }

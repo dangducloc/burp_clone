@@ -262,6 +262,12 @@ export const api = {
 		}),
 	sitemap: (params?: { in_scope?: boolean }) =>
 		get<Sitemap>(`/v1/sitemap${params?.in_scope ? "?in_scope=1" : ""}`),
+	/** Export a flow's request as a replayable script (curl / Python). */
+	exportRequest: (flowId: number, format: "curl" | "python") =>
+		send<{ format: string; code: string }>("POST", "/v1/export", {
+			flow_id: flowId,
+			format,
+		}),
 	compare: (
 		a: { flow_id: number; side: "req" | "res" },
 		b: { flow_id: number; side: "req" | "res" },
