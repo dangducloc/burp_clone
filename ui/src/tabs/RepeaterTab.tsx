@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HtmlFrame } from "../components/HtmlView";
 import { HttpView, splitMessage } from "../components/HttpView";
 import { api } from "../lib/api";
+import { hostInScope, useScopeRules } from "../lib/hooks";
+import { Icon } from "../lib/icons";
 import {
 	crlfHead,
 	escapeControl,
@@ -191,6 +193,34 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
 	const lastSeq = useRef(0);
 
+	// ADR-9 mirrored in the UI: the target host comes from the request's
+	// Host header (the engine hard-blocks out-of-scope sends regardless)
+	const scopeRules = useScopeRules();
+	const target = (() => {
+		const hostMatch = /^Host:\s*(.+)\s*$/im.exec(active.reqText);
+		const authority = (hostMatch?.[1] ?? "").trim();
+		const at = authority.lastIndexOf(":");
+		const schemeHint =
+			active.scheme ?? (active.port === 443 ? "https" : "http");
+		if (authority === "") {
+			return {
+				scheme: schemeHint,
+				host: "",
+				port: active.port !== undefined ? `:${active.port}` : "",
+				inScope: false,
+			};
+		}
+		const hasPort = at > -1 && /^\d+$/.test(authority.slice(at + 1));
+		const host = hasPort ? authority.slice(0, at) : authority;
+		const port = hasPort ? `:${authority.slice(at + 1)}` : "";
+		return {
+			scheme: schemeHint,
+			host,
+			port,
+			inScope: hostInScope(scopeRules, host),
+		};
+	})();
+
 	// persist tabs on every change so a reload restores them
 	useEffect(() => {
 		saveState(tabs, activeId);
@@ -352,73 +382,102 @@ export function RepeaterTab({ importPayload, run }: Props) {
 				minHeight: 0,
 			}}
 		>
-			<div
-				style={{
-					display: "flex",
-					gap: 6,
-					padding: 6,
-					borderBottom: "1px solid var(--line)",
-					alignItems: "center",
-					flexWrap: "wrap",
-				}}
-			>
-				{tabs.map((t) => (
-					<span key={t.id} style={{ display: "inline-flex" }}>
-						<button
-							type="button"
-							onClick={() => setActiveId(t.id)}
-							style={{ fontWeight: t.id === activeId ? "bold" : undefined }}
-						>
-							{t.name}
-							{t.scheme !== undefined && (
-								<span
-									style={{
-										marginLeft: 6,
-										fontWeight: "normal",
-										color:
-											t.scheme === "https"
-												? "var(--scheme-https)"
-												: "var(--scheme-http)",
-									}}
-								>
-									{t.scheme}
-									{t.port !== undefined && t.port !== 80 && t.port !== 443
-										? `:${t.port}`
-										: ""}
-								</span>
-							)}
-						</button>
-						{tabs.length > 1 && (
+			<div className="rep-topbar">
+				<div className="rep-tabs" role="tablist" aria-label="repeater tabs">
+					{tabs.map((t) => (
+						<span key={t.id} style={{ display: "inline-flex" }}>
 							<button
 								type="button"
-								title="close tab"
-								onClick={() => {
-									setTabs((prev) => {
-										const rest = prev.filter((x) => x.id !== t.id);
-										if (t.id === activeId) setActiveId(rest[0].id);
-										return rest;
-									});
-								}}
+								role="tab"
+								aria-selected={t.id === activeId}
+								className={t.id === activeId ? "rep-tab is-active" : "rep-tab"}
+								onClick={() => setActiveId(t.id)}
 							>
-								×
+								{t.name}
+								{t.scheme !== undefined && (
+									<span
+										style={{
+											marginLeft: 6,
+											fontWeight: "normal",
+											color:
+												t.scheme === "https" ? "var(--green)" : "var(--orange)",
+										}}
+									>
+										{t.scheme}
+										{t.port !== undefined && t.port !== 80 && t.port !== 443
+											? `:${t.port}`
+											: ""}
+									</span>
+								)}
 							</button>
-						)}
-					</span>
-				))}
+							{tabs.length > 1 && (
+								<button
+									type="button"
+									className="icon-btn"
+									aria-label={`close tab ${t.name}`}
+									title="close tab"
+									onClick={() => {
+										setTabs((prev) => {
+											const rest = prev.filter((x) => x.id !== t.id);
+											if (t.id === activeId) setActiveId(rest[0].id);
+											return rest;
+										});
+									}}
+								>
+									<Icon name="x" size={12} />
+								</button>
+							)}
+						</span>
+					))}
+					<button
+						type="button"
+						className="icon-btn"
+						aria-label="new tab"
+						title="new tab"
+						onClick={() => {
+							const t = newTab();
+							setTabs((prev) => [...prev, t]);
+							setActiveId(t.id);
+						}}
+					>
+						<Icon name="plus" size={13} />
+					</button>
+				</div>
+				<span className="rep-spacer" />
+				<label className="muted" htmlFor="rep-target" style={{ fontSize: 12 }}>
+					Target
+				</label>
+				<input
+					id="rep-target"
+					className="mono"
+					style={{ width: 220 }}
+					readOnly
+					value={`${target.scheme}://${target.host}${target.port ?? ""}`}
+					title="derived from the request's Host header"
+				/>
 				<button
 					type="button"
-					onClick={() => {
-						const t = newTab();
-						setTabs((prev) => [...prev, t]);
-						setActiveId(t.id);
-					}}
+					className="primary"
+					disabled={active.sending || !target.inScope}
+					title={
+						target.inScope
+							? "send the request"
+							: "blocked: target is out of scope (ADR-9)"
+					}
+					onClick={() => send(active)}
 				>
-					+
+					<Icon name="play" size={13} />
+					{active.sending ? "Sending…" : "Send"}
 				</button>
-				<span className="muted" style={{ marginLeft: "auto" }}>
-					sends are scope-checked by the engine (ADR-9)
-				</span>
 			</div>
+
+			{!target.inScope && (
+				<div className="rep-guard" role="alert">
+					<Icon name="alert" size={13} />
+					Blocked: target is out of scope (ADR-9). Add an include rule in Scope
+					to send.
+				</div>
+			)}
 
 			<div style={{ display: "flex", flex: 1, minHeight: 0 }}>
 				<div
@@ -473,13 +532,6 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							borderTop: "1px solid var(--line)",
 						}}
 					>
-						<button
-							type="button"
-							disabled={active.sending}
-							onClick={() => send(active)}
-						>
-							{active.sending ? "Sending…" : "Send"}
-						</button>
 						<label className="muted">
 							<input
 								type="checkbox"
