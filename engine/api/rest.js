@@ -1,4 +1,4 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, writeFileSync } from "node:fs";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { z } from "zod";
@@ -16,13 +16,14 @@ import {
 } from "../pipeline/sender.js";
 import {
 	exportProjectSnapshot,
+	mergeProjectSnapshot,
 	removeTempFile,
 	snapshotFilename,
 	tempSnapshotPath,
 } from "../project/snapshot.js";
 import { buildPreview, flowBaseUrl, PREVIEW_CSP } from "../render/index.js";
 import { decodeText } from "../store/blobs.js";
-import { bus } from "../store/bus.js";
+import { bus, emitFlowEvent } from "../store/bus.js";
 import {
 	addAuditEntry,
 	addRule,
@@ -490,6 +491,12 @@ function decodedBody(flow, side, raw) {
  */
 export function createApiApp(opts) {
 	const app = Fastify({ bodyLimit: opts.bodyLimit ?? DEFAULT_BODY_LIMIT });
+	// binary uploads (the project snapshot import) arrive as raw bodies
+	app.addContentTypeParser(
+		["application/octet-stream", "application/x-sqlite3"],
+		{ parseAs: "buffer" },
+		(_req, body, done) => done(null, body),
+	);
 	// the hook registry is DB-backed, so the API and the proxy always agree
 	const hooks = opts.hooks ?? new HookRegistry({ db: opts.db });
 	const intruder =
@@ -523,6 +530,50 @@ export function createApiApp(opts) {
 			}
 			const summary = importHar(opts.db, opts.blobStore ?? null, request.body);
 			return reply.code(200).send(summary);
+		});
+
+		// project snapshot upload: merges the uploaded file's flows into the
+		// live project (nothing is deleted). The body is the raw snapshot
+		// (application/octet-stream) — up to the API body limit.
+		app.post("/v1/project/import", async (request, reply) => {
+			const body = request.body;
+			if (!Buffer.isBuffer(body) || body.length === 0) {
+				return reply.code(400).send({
+					error: "invalid-request",
+					message: "body must be the raw project snapshot file",
+				});
+			}
+			if (opts.blobStore === undefined || opts.blobStore === null) {
+				return reply.code(503).send({ error: "no-blob-store" });
+			}
+			const tempPath = tempSnapshotPath(
+				opts.blobStore.dir,
+				`import-${Date.now()}.sqlite`,
+			);
+			writeFileSync(tempPath, body);
+			try {
+				const stats = mergeProjectSnapshot(
+					opts.db,
+					opts.blobStore.dir,
+					tempPath,
+				);
+				addAuditEntry(opts.db, {
+					actor: "user",
+					action: "project-import",
+					params: JSON.stringify(stats),
+					resultSummary: `merged ${stats.flows} flow(s) from an uploaded snapshot`,
+				});
+				// one nudge is enough — the UI refetches the whole list
+				emitFlowEvent({ kind: "new", id: 0 });
+				return reply.code(200).send(stats);
+			} catch (err) {
+				return reply.code(400).send({
+					error: "invalid-snapshot",
+					message: err instanceof Error ? err.message : String(err),
+				});
+			} finally {
+				removeTempFile(tempPath);
+			}
 		});
 
 		app.get("/v1/flows", async (request, reply) => {

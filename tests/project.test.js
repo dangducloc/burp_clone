@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	exportProjectSnapshot,
+	mergeProjectSnapshot,
 	restoreProjectSnapshot,
 } from "../engine/project/snapshot.js";
 import { BlobStore } from "../engine/store/blobs.js";
@@ -177,5 +178,94 @@ describe("project snapshots", () => {
 			join(restoredDir, "blobs", `${originalRef}.blob`),
 		);
 		expect(restored.equals(original)).toBe(true);
+	});
+});
+
+describe("project merge (live import)", () => {
+	it("merges a snapshot into a live project with fresh ids and linked blobs", () => {
+		const srcBlobs = tempDir("bc-merge-src-");
+		const outDir = tempDir("bc-merge-out-");
+		const snapshotPath = join(outDir, "project.sqlite");
+
+		// the captured project: 2 flows (one with a blob body + a finding)
+		const captured = seedProject(srcBlobs);
+		/** @type {{ id: number }} */
+		const bigRow = /** @type {{ id: number }} */ (
+			captured.prepare("SELECT id FROM flow WHERE target = '/big'").get()
+		);
+		const bigId = bigRow.id;
+		captured
+			.prepare(
+				"INSERT INTO passive_finding (flow_id, ts_ms, check_id, severity, title, detail) VALUES (?, 3, 'cookie-httponly', 'low', 'Cookie without HttpOnly', 'sid')",
+			)
+			.run(bigId);
+		const stats = exportProjectSnapshot(captured, srcBlobs, snapshotPath);
+		expect(stats.flows).toBe(2);
+
+		// the live project already has traffic of its own
+		const liveBlobs = tempDir("bc-merge-live-");
+		const live = seedProject(liveBlobs);
+		/** @type {{ n: number }} */
+		const beforeRow = /** @type {{ n: number }} */ (
+			live.prepare("SELECT COUNT(*) AS n FROM flow").get()
+		);
+		const before = beforeRow.n;
+
+		const merged = mergeProjectSnapshot(live, liveBlobs, snapshotPath);
+		expect(merged.flows).toBe(2);
+		expect(merged.findings).toBe(1);
+		expect(merged.blobs).toBe(1);
+
+		// nothing was lost: old flows keep their ids, imported ones are new
+		const flows = listFlows(live, {});
+		expect(flows.length).toBe(before + 2);
+		const imported = flows.filter((f) => f.target === "/big");
+		expect(imported.length).toBe(2); // one live, one merged
+
+		// the merged blob body resolves through the LIVE blob store
+		/** @type {{ id: number } | undefined} */
+		const mergedBig = imported.find((f) => f.res_body_ref !== null);
+		if (mergedBig === undefined) throw new Error("merged blob flow missing");
+		const body = getFlowBody(
+			live,
+			new BlobStore(liveBlobs),
+			mergedBig.id,
+			"res",
+		);
+		expect(body?.length).toBe(300_000);
+
+		// the finding came across, attached to the imported flow
+		/** @type {{ n: number }} */
+		const findingRow = /** @type {{ n: number }} */ (
+			live
+				.prepare("SELECT COUNT(*) AS n FROM passive_finding WHERE flow_id = ?")
+				.get(mergedBig.id)
+		);
+		expect(findingRow.n).toBe(1);
+		/** @type {{ check_id: string }} */
+		const finding = /** @type {{ check_id: string }} */ (
+			live
+				.prepare("SELECT check_id FROM passive_finding WHERE flow_id = ?")
+				.get(mergedBig.id)
+		);
+		expect(finding.check_id).toBe("cookie-httponly");
+
+		// re-importing the same snapshot adds the flows again (append, not
+		// dedupe) — blobs dedupe on disk because refs are content hashes
+		mergeProjectSnapshot(live, liveBlobs, snapshotPath);
+		const after = listFlows(live, {});
+		expect(after.length).toBe(before + 4);
+	});
+
+	it("refuses to merge a file that is not a snapshot", () => {
+		const outDir = tempDir("bc-merge-out-");
+		const junk = join(outDir, "junk.sqlite");
+		const db = openDb(junk);
+		db.exec("CREATE TABLE t (x)");
+		db.close();
+		const live = openDb(":memory:");
+		expect(() =>
+			mergeProjectSnapshot(live, join(outDir, "blobs"), junk),
+		).toThrow(/not a burpclone project snapshot/);
 	});
 });

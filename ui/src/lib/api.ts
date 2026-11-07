@@ -268,6 +268,27 @@ export const api = {
 			flow_id: flowId,
 			format,
 		}),
+	/** Upload a project snapshot file; its flows are merged into the live
+	 * project (nothing is deleted). */
+	importProject: async (file: File) => {
+		const res = await fetch("/v1/project/import", {
+			method: "POST",
+			headers: { "content-type": "application/octet-stream" },
+			body: file,
+		});
+		if (!res.ok) {
+			const reason = await explain(res);
+			throw new Error(
+				`project import -> ${res.status}${reason === "" ? "" : ` ${reason}`}`,
+			);
+		}
+		return (await res.json()) as {
+			flows: number;
+			findings: number;
+			events: number;
+			blobs: number;
+		};
+	},
 	compare: (
 		a: { flow_id: number; side: "req" | "res" },
 		b: { flow_id: number; side: "req" | "res" },

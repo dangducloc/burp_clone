@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Dropdown } from "./components/Dropdown";
 import { api } from "./lib/api";
 import { useLiveEvents, useTheme } from "./lib/hooks";
@@ -67,6 +67,8 @@ export function App() {
 
 	const [theme, toggleTheme] = useTheme();
 	const [err, setErr] = useState<string | null>(null);
+	// success feedback for non-blocking actions (project import)
+	const [notice, setNotice] = useState<string | null>(null);
 	const [repeaterImport, setRepeaterImport] = useState<{
 		text: string;
 		seq: number;
@@ -104,6 +106,20 @@ export function App() {
 			),
 		[],
 	);
+
+	/** Project snapshot import: a file picker + merge upload. The result
+	 * (and any failure) shows in the same bar as engine errors. */
+	const fileRef = useRef<HTMLInputElement>(null);
+	const importSnapshot = useCallback(async (file: File) => {
+		try {
+			const stats = await api.importProject(file);
+			setNotice(
+				`imported ${stats.flows} flow(s), ${stats.findings} finding(s) from ${file.name}`,
+			);
+		} catch (e: unknown) {
+			setErr(e instanceof Error ? e.message : String(e));
+		}
+	}, []);
 
 	const live = useLiveEvents({
 		onFlow: (kind, id) => setFlowEvent({ seq: Date.now(), kind, id }),
@@ -256,6 +272,27 @@ export function App() {
 					>
 						save project
 					</a>
+					{/* ...and the merge counterpart: pick a snapshot, its flows
+						join the live project without deleting anything */}
+					<input
+						ref={fileRef}
+						type="file"
+						accept=".sqlite,.sqlite3,application/x-sqlite3"
+						hidden
+						onChange={(e) => {
+							const file = e.target.files?.[0];
+							if (file !== undefined) run(importSnapshot(file));
+							e.target.value = "";
+						}}
+					/>
+					<button
+						type="button"
+						className="tb-btn"
+						title="load a project snapshot file; its flows are merged into this project"
+						onClick={() => fileRef.current?.click()}
+					>
+						load project
+					</button>
 					<button
 						type="button"
 						className="tb-btn"
@@ -274,6 +311,14 @@ export function App() {
 					<div className="errbar">
 						<span style={{ flex: 1 }}>{err}</span>
 						<button type="button" onClick={() => setErr(null)}>
+							dismiss
+						</button>
+					</div>
+				)}
+				{notice !== null && (
+					<div className="noticebar">
+						<span style={{ flex: 1 }}>{notice}</span>
+						<button type="button" onClick={() => setNotice(null)}>
 							dismiss
 						</button>
 					</div>
