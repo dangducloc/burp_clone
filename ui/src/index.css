@@ -1,227 +1,259 @@
 /*
- * burpclone design system — white ground, macOS chrome, steel-blue accent.
+ * burpclone design system — compact macOS-native.
  *
- * Subject-grounded choices (see .claude/skills/frontend-design):
- *   - The chrome borrows macOS window dressing: system font stack, a solid
- *     light toolbar with traffic lights, rounded controls, native-feeling
- *     menus. This is a desktop tool that lives next to Terminal and Burp —
- *     it should feel at home there.
- *   - One button style everywhere: the solid macOS push button.
- *   - Steel blue accent on the gray ground. Everything else is semantic:
- *     teal/terracotta/red belong to HTTP status classes and never compete
- *     with the accent.
- *   - Local font stacks only — this tool has to work on an air-gapped lab
- *     machine, so no webfont downloads.
+ * Tokens live in ONE place: .th-dark / .th-light on the app root (also
+ * mirrored on <html> so body + native widgets follow). Legacy variable
+ * names used by older views' inline styles are aliased to the tokens at
+ * the end of each theme block.
  */
 
-:root {
+.th-dark {
+	color-scheme: dark;
+	--bg: #232326;
+	--side: #2b2b2f;
+	--bar: #2a2a2e;
+	--text: #f3f3f5;
+	--text2: #a2a2aa;
+	--line: rgba(255, 255, 255, 0.09);
+	--lineStrong: rgba(255, 255, 255, 0.17);
+	--winLine: rgba(255, 255, 255, 0.16);
+	--field: #1b1b1e;
+	--btn: #3b3b40;
+	--btnHover: #47474d;
+	--btnLine: rgba(255, 255, 255, 0.11);
+	--selNav: rgba(255, 255, 255, 0.11);
+	--navHover: rgba(255, 255, 255, 0.06);
+	--stripe: rgba(255, 255, 255, 0.03);
+	--accent: #6cb6ff;
+	--accentFill: #0b6fe8;
+	--seg: rgba(255, 255, 255, 0.08);
+	--ph: #8e8e96;
+	--green: #5fd38a;
+	--orange: #ffb454;
+	--red: #ff8078;
+	--blue: #6cb6ff;
+	--incBg: rgba(95, 211, 138, 0.16);
+	--excBg: rgba(255, 128, 120, 0.16);
+	--shadow: 0 0.5px 1px rgba(0, 0, 0, 0.45);
+	--ring: rgba(108, 182, 255, 0.55);
+}
+.th-light {
 	color-scheme: light;
-
 	--bg: #ffffff;
-	--bg-content: #ffffff;
-	--bg-toolbar: #ffffff;
-	--bg-input: #ffffff;
-	--bg-hover: rgba(48, 49, 51, 0.05);
-	--line: rgba(48, 49, 51, 0.12);
-	--line-strong: rgba(48, 49, 51, 0.22);
-	--fg: #303133;
-	--fg-dim: #6b7078;
-
-	--accent: #457b9d; /* steel blue on the gray ground */
-	--accent-dim: #7fa3bd;
-	--sel: rgba(69, 123, 157, 0.18);
-	--ok: #217f74; /* teal, darkened for text contrast */
-	--info: #457b9d;
-	--warn: #d1603c; /* terracotta, darkened for text contrast */
-	--err: #e62e37; /* signal red, darkened for text contrast */
-
-	/* syntax + status colors used by the wire panes (HttpView, Repeater) */
-	--method: #8250df; /* request method purple */
-	--scheme-https: #1a7f37;
-	--scheme-http: #9a6700;
-
-	/* HTTP status vocabulary for inline spans (rows, badges, headings) */
-	--st-ok: #1a7f37;
-	--st-redir: #0550ae;
-	--st-warn: #9a6700;
-	--st-err: #cf222e;
-	--st-idle: #5c6b7d;
-
-	/* tinted row backgrounds (selection, diff, match highlights) */
-	--ok-bg: rgba(42, 157, 143, 0.16);
-	--err-bg: rgba(255, 58, 67, 0.14);
-	--sel-bg: #dbe4ee;
-	--info-bg: #ddf1ff;
-
-	/* source tag colors (History left edge / badges) */
-	--src-repeater: #bc4c00;
-	--src-intruder: #cf222e;
-	--src-macro: #1a7f37;
-	--src-import: #0550ae;
-
-	/* surface colors that the dark theme needs to retune */
-	--btn-hover: #f2f3f6;
-	--btn-active: #e2e4e9;
-	--menu-bg: #ffffff;
-	--row-line: #eceef2;
-	--errbar-bg: #ffe3e3;
-
-	--radius: 6px;
-	--radius-menu: 10px;
-
-	font-family:
-		-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
-		"Segoe UI", system-ui, sans-serif;
-	font-size: 13px;
-	-webkit-font-smoothing: antialiased;
+	--side: #e9e9ec;
+	--bar: #f5f5f7;
+	--text: #1d1d1f;
+	--text2: #5e5e66;
+	--line: rgba(0, 0, 0, 0.09);
+	--lineStrong: rgba(0, 0, 0, 0.17);
+	--winLine: rgba(0, 0, 0, 0.2);
+	--field: #ffffff;
+	--btn: #ffffff;
+	--btnHover: #f0f0f3;
+	--btnLine: rgba(0, 0, 0, 0.15);
+	--selNav: rgba(0, 0, 0, 0.09);
+	--navHover: rgba(0, 0, 0, 0.05);
+	--stripe: rgba(0, 0, 0, 0.028);
+	--accent: #0a5ec9;
+	--accentFill: #0a64d8;
+	--seg: rgba(0, 0, 0, 0.065);
+	--ph: #6e6e78;
+	--green: #14773b;
+	--orange: #955000;
+	--red: #c4261d;
+	--blue: #0a5ec9;
+	--incBg: rgba(20, 119, 59, 0.11);
+	--excBg: rgba(196, 38, 29, 0.1);
+	--shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12);
+	--ring: rgba(10, 100, 216, 0.5);
 }
 
-/* dark theme — same layout, retuned surfaces. Set via data-theme on <html>
- * (the toggle in the toolbar); native widgets follow color-scheme. */
-:root[data-theme="dark"] {
-	color-scheme: dark;
-
-	--bg: #1e2126;
-	--bg-content: #1e2126;
-	--bg-toolbar: #23262c;
-	--bg-input: #26292f;
-	--bg-hover: rgba(255, 255, 255, 0.06);
-	--line: rgba(255, 255, 255, 0.13);
-	--line-strong: rgba(255, 255, 255, 0.24);
-	--fg: #d7dae0;
-	--fg-dim: #9aa0a8;
-
-	--accent: #6fa8cc;
-	--accent-dim: #8dbcd9;
-	--sel: rgba(111, 168, 204, 0.22);
-	--ok: #4ec9a4;
-	--info: #6fa8cc;
-	--warn: #e5865f;
-	--err: #f2555e;
-
-	--method: #b392f0;
-	--scheme-https: #57d08b;
-	--scheme-http: #d9a94e;
-
-	--st-ok: #57d08b;
-	--st-redir: #6cb2e0;
-	--st-warn: #d9a94e;
-	--st-err: #f2555e;
-	--st-idle: #8a929c;
-
-	--ok-bg: rgba(78, 201, 164, 0.14);
-	--err-bg: rgba(242, 85, 94, 0.18);
-	--sel-bg: #324357;
-	--info-bg: #2c3d51;
-
-	--src-repeater: #e5865f;
-	--src-intruder: #f2555e;
-	--src-macro: #57d08b;
-	--src-import: #6cb2e0;
-
-	--btn-hover: #2c3037;
-	--btn-active: #343941;
-	--menu-bg: #26292f;
-	--row-line: rgba(255, 255, 255, 0.08);
-	--errbar-bg: #3a2226;
+/* --- legacy aliases: older views reference these names inline --- */
+.th-dark,
+.th-light {
+	--fg: var(--text);
+	--fg-dim: var(--text2);
+	--bg-content: var(--bg);
+	--bg-toolbar: var(--bar);
+	--bg-input: var(--field);
+	--bg-hover: var(--navHover);
+	--btn-hover: var(--btnHover);
+	--btn-active: var(--btnHover);
+	--menu-bg: var(--bar);
+	--row-line: var(--line);
+	--errbar-bg: var(--excBg);
+	--sel: var(--selNav);
+	--sel-bg: var(--selNav);
+	--nav-hover: var(--navHover);
+	--ok: var(--green);
+	--warn: var(--orange);
+	--err: var(--red);
+	--info: var(--blue);
+	--info-bg: var(--incBg);
+	--ok-bg: var(--incBg);
+	--err-bg: var(--excBg);
+	--st-ok: var(--green);
+	--st-redir: var(--blue);
+	--st-warn: var(--orange);
+	--st-err: var(--red);
+	--st-idle: var(--text2);
+	--method: var(--text);
+	--scheme-https: var(--green);
+	--scheme-http: var(--orange);
+	--src-repeater: var(--orange);
+	--src-intruder: var(--red);
+	--src-macro: var(--green);
+	--src-import: var(--blue);
+	--radius: 6px;
+	--radius-menu: 8px;
 }
 
 * {
 	box-sizing: border-box;
 }
 
+html,
 body {
 	margin: 0;
-	background: var(--bg);
-	color: var(--fg);
-	overflow: hidden;
+	height: 100%;
 }
 
-/* the wire panes opt into mono; the chrome stays sans */
+body {
+	background: var(--bg);
+	color: var(--text);
+	overflow: hidden;
+	font-family:
+		-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui,
+		sans-serif;
+	font-size: 13px;
+	line-height: 1.35;
+	-webkit-font-smoothing: antialiased;
+}
+
+/* mono: requests, regex, paths */
 textarea,
 pre,
-code {
-	font-family: "SF Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+code,
+.mono {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
 	font-size: 12px;
 }
+pre,
+.mono-pane {
+	line-height: 1.6;
+}
 
-/* --- one button style everywhere: the solid macOS push button ---
-   (a.tb-btn is the one link that joins it — the toolbar's save project) */
+/* --- buttons: the one native push-button style --- */
 button,
 a.tb-btn {
-	background: var(--bg-input);
-	color: var(--fg);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius);
-	padding: 3px 12px;
-	cursor: pointer;
+	background: var(--btn);
+	color: var(--text);
+	border: 1px solid var(--btnLine);
+	border-radius: 6px;
+	padding: 3px 10px;
+	min-height: 24px;
+	cursor: default;
 	font: inherit;
-	box-shadow: 0 0.5px 1.5px rgba(30, 32, 38, 0.1);
-	transition:
-		background 100ms ease,
-		border-color 100ms ease,
-		box-shadow 100ms ease;
-}
-/* link-specific resets so the link sits flush with the buttons beside it */
-a.tb-btn {
+	font-size: 12.5px;
+	box-shadow: var(--shadow);
+	transition: background 100ms ease;
 	display: inline-flex;
 	align-items: center;
-	text-decoration: none;
-	line-height: 1.4;
+	justify-content: center;
+	gap: 6px;
 }
 button:hover,
 a.tb-btn:hover {
-	background: var(--btn-hover);
+	background: var(--btnHover);
 }
-button:active,
-a.tb-btn:active {
-	background: var(--btn-active);
+button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+/* primary action: accent fill, white text */
+button.primary {
+	background: var(--accentFill);
+	color: #fff;
+	font-weight: 500;
+	border: 1px solid rgba(0, 0, 0, 0.2);
+}
+button.primary:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+/* small square transparent icon buttons */
+.icon-btn {
+	min-height: 0;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	background: transparent;
+	border: none;
 	box-shadow: none;
+	border-radius: 5px;
+	color: var(--text2);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 }
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-	outline: 3px solid rgba(69, 123, 157, 0.4);
-	outline-offset: 1px;
+.icon-btn:hover {
+	background: var(--navHover);
+	color: var(--text);
 }
 
 input,
 select {
-	background: var(--bg-input);
-	color: var(--fg);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius);
-	padding: 3px 8px;
+	background: var(--field);
+	color: var(--text);
+	border: 1px solid var(--lineStrong);
+	border-radius: 6px;
+	height: 26px;
+	padding: 0 9px;
 	font: inherit;
-	transition:
-		border-color 100ms ease,
-		box-shadow 100ms ease;
+	font-size: 12.5px;
+	box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.18);
 }
-input:focus,
-select:focus {
-	border-color: var(--accent-dim);
-	box-shadow: 0 0 0 3px rgba(69, 123, 157, 0.2);
+input::placeholder {
+	color: var(--ph);
+}
+input.mono {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a.tb-btn:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+input:focus:not(:focus-visible),
+select:focus:not(:focus-visible) {
+	border-color: var(--ring);
 	outline: none;
 }
 
-/* native widgets follow the steel-blue accent (checkboxes, radios, progress) */
+/* native widgets follow the accent (checkboxes, radios, progress) */
 input[type="checkbox"],
 input[type="radio"] {
-	accent-color: var(--accent);
+	accent-color: var(--accentFill);
 }
 
 textarea {
-	background: var(--bg-input);
-	color: var(--fg);
+	background: var(--field);
+	color: var(--text);
 	border: 1px solid var(--line);
-	border-radius: var(--radius);
+	border-radius: 6px;
 }
 
-/* --- app shell: sidebar left, toolbar + content right --- */
+/* --- app shell: sidebar left, toolbar / content / status right --- */
 .app {
 	display: flex;
 	height: 100vh;
+	background: var(--bg);
+	border: 1px solid var(--winLine);
+	border-radius: 12px;
+	overflow: hidden;
 }
 .main {
 	flex: 1;
@@ -234,45 +266,44 @@ textarea {
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
+	overflow: auto;
 }
-/* tabs fill the content row */
 .content > * {
 	flex: 1;
 	min-height: 0;
 }
 
-/* --- sidebar (tool navigation) --- */
+/* --- sidebar --- */
 .sidebar {
-	width: 168px;
-	flex: 0 0 168px;
+	width: 188px;
+	flex: 0 0 188px;
 	display: flex;
 	flex-direction: column;
-	background: var(--bg-toolbar);
+	background: var(--side);
 	border-right: 1px solid var(--line);
 	overflow-y: auto;
+	overflow-x: hidden;
 }
-.sidebar-brand {
+.sidebar.collapsed {
+	display: none;
+}
+.sidebar-titlebar {
+	height: 44px;
+	flex: 0 0 44px;
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 12px 14px 10px;
-}
-.sidebar .brand {
-	color: var(--accent);
-	font-weight: 700;
-	letter-spacing: 0.01em;
-	font-size: 13px;
+	justify-content: space-between;
+	padding: 0 8px 0 14px;
 }
 .traffic {
 	display: flex;
-	gap: 6px;
+	gap: 8px;
 	align-items: center;
 }
 .traffic i {
-	width: 10px;
-	height: 10px;
+	width: 12px;
+	height: 12px;
 	border-radius: 50%;
-	box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15);
 }
 .traffic i:nth-child(1) {
 	background: #ff5f57;
@@ -286,67 +317,113 @@ textarea {
 .sidebar-nav {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
-	padding: 4px 8px 12px;
+	gap: 10px;
+	padding: 0 8px 12px;
 }
 .nav-group {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
-	margin-bottom: 10px;
+	gap: 1px;
 }
 .nav-title {
-	font-size: 10px;
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
-	padding: 0 8px 3px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+	padding: 4px 8px 3px;
 	user-select: none;
 }
 .nav-btn {
-	text-align: left;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 26px;
+	padding: 0 8px;
 	background: transparent;
 	border: none;
 	box-shadow: none;
-	border-radius: var(--radius);
-	padding: 4px 8px;
+	border-radius: 6px;
 	font: inherit;
-	color: var(--fg);
-	cursor: pointer;
+	font-size: 13px;
+	color: var(--text);
+	cursor: default;
+	text-align: left;
+}
+.nav-btn svg {
+	color: var(--text2);
 }
 .nav-btn:hover {
-	background: var(--btn-hover);
-}
-.nav-btn:active {
-	background: var(--btn-active);
-	box-shadow: none;
+	background: var(--navHover);
 }
 .nav-btn.is-active {
-	background: var(--sel);
+	background: var(--selNav);
+	font-weight: 500;
+}
+.nav-btn.is-active svg {
 	color: var(--accent);
-	font-weight: 600;
 }
 
-/* --- toolbar (contextual action bar over the content) --- */
+/* --- toolbar (contextual action bar) --- */
 .toolbar {
+	height: 44px;
+	flex: 0 0 44px;
 	display: flex;
 	flex-wrap: wrap;
-	gap: 10px;
-	padding: 7px 14px;
+	gap: 8px;
+	padding: 0 12px 0 16px;
 	align-items: center;
-	background: var(--bg-toolbar);
+	background: var(--bar);
 	border-bottom: 1px solid var(--line);
-	/* positioned + raised: without elevation the positioned history rows
-	 * paint over the toolbar (and its menus) */
 	position: relative;
 	z-index: 20;
 }
+.view-title {
+	font-size: 13px;
+	font-weight: 600;
+}
+.view-subtitle {
+	font-size: 12px;
+	color: var(--text2);
+}
+.tb-btn {
+	padding: 3px 10px;
+}
+.tb-btn svg {
+	color: var(--text2);
+}
 
-/* chevron spins on open — the only motion here, and it answers the click */
+/* --- status bar --- */
+.statusbar {
+	height: 24px;
+	flex: 0 0 24px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 12px;
+	background: var(--bar);
+	border-top: 1px solid var(--line);
+	font-size: 11.5px;
+	color: var(--text2);
+	user-select: none;
+}
+.statusbar .spacer {
+	flex: 1;
+}
+.status-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--green);
+}
+.status-dot.off {
+	background: var(--red);
+}
+
+/* --- chevron spin on open menus --- */
 .chev {
 	display: inline-block;
-	margin-left: 5px;
+	margin-left: 4px;
 	font-size: 9px;
-	color: var(--fg-dim);
+	color: var(--text2);
 	transition: transform 120ms ease;
 }
 .tb-btn[aria-expanded="true"] .chev {
@@ -356,105 +433,301 @@ textarea {
 .search {
 	width: 200px;
 }
-
-/* filter dropdown triggers share the one button style; an applied filter
- * tints the trigger steel blue so the active filter reads at a glance */
 .tb-btn.is-filtering {
 	color: var(--accent);
 	font-weight: 500;
 }
 
-/* --- error banner --- */
+/* --- banners --- */
 .errbar {
 	display: flex;
 	gap: 8px;
 	padding: 6px 14px;
-	background: var(--errbar-bg);
-	color: var(--err);
+	background: var(--excBg);
+	color: var(--red);
 	border-bottom: 1px solid var(--line);
 	align-items: center;
+	font-size: 12px;
 }
 .noticebar {
 	display: flex;
 	gap: 8px;
 	padding: 6px 14px;
-	background: rgba(42, 157, 143, 0.12);
-	color: var(--ok);
+	background: var(--incBg);
+	color: var(--green);
 	border-bottom: 1px solid var(--line);
 	align-items: center;
+	font-size: 12px;
+}
+.inline-error {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	font-size: 12px;
+	color: var(--red);
 }
 
-/* --- history split --- */
+/* --- pills --- */
+.pill {
+	width: 58px;
+	text-align: center;
+	border-radius: 4px;
+	padding: 1px 0;
+	font-size: 11px;
+	font-weight: 600;
+	display: inline-block;
+}
+.pill.include {
+	background: var(--incBg);
+	color: var(--green);
+}
+.pill.exclude {
+	background: var(--excBg);
+	color: var(--red);
+}
+
+/* legacy badge vocabulary (out/har/err source tags) */
+.badge {
+	border-radius: 4px;
+	padding: 0 6px;
+	font-size: 11px;
+	line-height: 16px;
+	display: inline-block;
+}
+.badge.out {
+	background: var(--seg);
+	color: var(--text2);
+}
+.badge.in {
+	background: var(--incBg);
+	color: var(--green);
+}
+.badge.err {
+	background: var(--excBg);
+	color: var(--red);
+}
+.muted {
+	color: var(--text2);
+}
+
+/* --- dropdown menu --- */
+.menu {
+	position: absolute;
+	top: 100%;
+	left: 0;
+	z-index: 30;
+	display: flex;
+	flex-direction: column;
+	background: var(--menu-bg);
+	border-radius: var(--radius-menu);
+	box-shadow:
+		0 10px 34px rgba(0, 0, 0, 0.28),
+		0 0 0 0.5px var(--line);
+	min-width: 170px;
+	padding: 4px;
+	animation: menu-in 120ms ease;
+	transform-origin: top left;
+}
+@keyframes menu-in {
+	from {
+		opacity: 0;
+		transform: translateY(-3px) scale(0.98);
+	}
+}
+.menu button {
+	text-align: left;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 4px;
+	padding: 4px 10px;
+	justify-content: flex-start;
+}
+.menu button:hover {
+	background: var(--navHover);
+}
+
+/* --- history --- */
 .history-split {
 	display: flex;
+	flex-direction: column;
 	flex: 1;
 	min-height: 0;
 }
-.flow-list-pane {
-	width: 52%;
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	border-right: 1px solid var(--line);
-}
-.flow-list {
+.flow-table {
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
 	position: relative;
-	background: var(--bg-content);
+	background: var(--bg);
+}
+.flow-head {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	height: 24px;
+	display: grid;
+	grid-template-columns: 16px 38px 60px 180px minmax(180px, 1fr) 58px 70px;
+	column-gap: 8px;
+	align-items: center;
+	padding: 0 12px;
+	background: var(--bar);
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+	border-bottom: 1px solid var(--line);
+}
+.flow-row {
+	position: absolute;
+	left: 0;
+	width: 100%;
+	display: grid;
+	grid-template-columns: 16px 38px 60px 180px minmax(180px, 1fr) 58px 70px;
+	column-gap: 8px;
+	align-items: center;
+	height: 24px;
+	padding: 0 12px;
+	font-size: 12px;
+	cursor: default;
+	user-select: none;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 0;
+	text-align: left;
+	font-family: inherit;
+}
+.flow-row:nth-child(even):not(.is-selected) {
+	background: var(--stripe);
+}
+.flow-row:not(.is-selected):hover {
+	background: var(--navHover);
+}
+.flow-row .scope-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+.flow-row .scope-dot.out {
+	background: transparent;
+	border: 1.5px solid var(--text2);
+}
+.flow-row.mono-cell {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
+}
+.flow-row .path-cell {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
+}
+.flow-row.is-selected {
+	background: var(--accentFill) !important;
+	color: #fff;
+}
+.flow-row.is-selected .muted,
+.flow-row.is-selected .method {
+	color: #fff;
+}
+.flow-row.is-selected .scope-dot,
+.flow-row.is-selected .scope-dot.out {
+	background: #fff;
+	border-color: #fff;
+}
+.flow-row.is-out {
+	color: var(--text2);
+}
+.method.get {
+	color: var(--blue);
+}
+.method.post {
+	color: var(--orange);
 }
 .flow-list-foot {
 	display: flex;
 	gap: 8px;
 	align-items: center;
-	padding: 4px 8px;
+	padding: 2px 8px;
 	border-top: 1px solid var(--line);
-	background: var(--bg-toolbar);
+	background: var(--bar);
+	font-size: 11.5px;
+	color: var(--text2);
 }
 .flow-list-foot button {
-	padding: 1px 8px;
+	padding: 0 8px;
+	min-height: 20px;
 	font-size: 11px;
 }
-/* virtualized history rows — table-like selection, not push buttons */
-.flow-row {
-	position: absolute;
-	left: 0;
-	width: 100%;
-	display: flex;
-	gap: 8px;
-	align-items: center;
-	padding: 0 8px;
-	cursor: default;
-	user-select: none;
-	border-bottom: 1px solid var(--row-line);
-}
-.flow-row:hover {
-	background: rgba(48, 49, 51, 0.04);
-}
-.flow-row:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: -2px;
+.detail-split {
+	flex: 0 0 232px;
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+	gap: 0;
+	border-top: 1px solid var(--lineStrong);
+	min-height: 0;
+	background: var(--bg);
+	overflow: auto;
 }
 .detail-pane {
-	flex: 1;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
-	background: var(--bg-content);
+	border-right: 1px solid var(--line);
+	overflow: hidden;
 }
-.detail-head {
-	padding: 8px 12px;
+.detail-pane:last-child {
+	border-right: none;
+}
+.pane-head {
+	height: 24px;
+	flex: 0 0 24px;
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 0 12px;
+	background: var(--bar);
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
 	border-bottom: 1px solid var(--line);
-	background: var(--bg-toolbar);
-	word-break: break-word;
 }
 .detail-actions {
 	display: inline-flex;
 	gap: 6px;
-	margin-left: 8px;
-	vertical-align: middle;
+	margin-left: auto;
+	align-items: center;
+}
+.detail-actions button {
+	min-height: 20px;
+	padding: 0 8px;
+	font-size: 11.5px;
+}
+.pane-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 10px 12px;
+}
+.pane-body pre {
+	margin: 0;
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+.body-pane {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+.detail-head {
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bar);
+	font-size: 12px;
+	word-break: break-word;
 }
 .view-bar {
 	display: flex;
@@ -463,16 +736,178 @@ textarea {
 	border-bottom: 1px solid var(--line);
 }
 .view-bar .is-active {
-	font-weight: bold;
+	font-weight: 500;
 	border-color: var(--accent);
 }
-.body-pane {
-	flex: 1;
+
+/* --- segmented theme control --- */
+.segmented {
+	display: inline-flex;
+	padding: 2px;
+	border-radius: 7px;
+	background: var(--seg);
+	gap: 2px;
+}
+.segmented button {
+	width: 26px;
+	height: 20px;
 	min-height: 0;
-	overflow: auto;
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 5px;
+	color: var(--text2);
+	justify-content: center;
+}
+.segmented button[aria-pressed="true"] {
+	background: var(--btn);
+	box-shadow: var(--shadow);
+	color: var(--text);
 }
 
-/* --- sitemap (Burp-style target tree) --- */
+/* --- popup select with chevron --- */
+.select-wrap {
+	position: relative;
+	display: inline-flex;
+}
+.select-wrap select {
+	appearance: none;
+	width: 104px;
+	height: 26px;
+	background: var(--btn);
+	border-color: var(--btnLine);
+	box-shadow: var(--shadow);
+	padding-right: 24px;
+	cursor: default;
+}
+.select-wrap .select-chev {
+	position: absolute;
+	right: 8px;
+	top: 50%;
+	transform: translateY(-50%);
+	pointer-events: none;
+	color: var(--text2);
+	display: inline-flex;
+}
+
+/* --- scope view --- */
+.scope-view {
+	padding: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	max-width: 880px;
+}
+.form-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+.section-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+}
+.section-head .count {
+	margin-left: auto;
+}
+.info-note {
+	display: flex;
+	gap: 8px;
+	font-size: 12px;
+	color: var(--text2);
+	line-height: 1.5;
+	max-width: 640px;
+}
+.info-note svg {
+	margin-top: 1px;
+	flex: 0 0 auto;
+}
+.card {
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	overflow: hidden;
+	box-shadow: var(--shadow);
+	background: var(--bg);
+}
+.card-row {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	height: 32px;
+	padding: 0 8px 0 12px;
+	border-top: 1px solid var(--line);
+	font-size: 12.5px;
+}
+.card-row:first-child {
+	border-top: none;
+}
+.card-row .pattern {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+}
+.card-empty {
+	padding: 12px;
+	font-size: 12.5px;
+	color: var(--text2);
+}
+
+/* --- repeater --- */
+.rep-topbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--line);
+	align-items: center;
+}
+.rep-tabs {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+.rep-tab {
+	max-width: 200px;
+}
+.rep-tab.is-active {
+	font-weight: 500;
+}
+.rep-spacer {
+	flex: 1;
+}
+.rep-guard {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	padding: 6px 12px;
+	background: var(--excBg);
+	color: var(--red);
+	font-size: 12px;
+	border-bottom: 1px solid var(--line);
+}
+.rep-pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	border-right: 1px solid var(--line);
+}
+.rep-pane:last-child {
+	border-right: none;
+}
+
+/* --- sitemap tree --- */
 .sitemap {
 	display: flex;
 	flex: 1;
@@ -491,7 +926,7 @@ textarea {
 	align-items: center;
 	padding: 6px 8px;
 	border-bottom: 1px solid var(--line);
-	background: var(--bg-toolbar);
+	background: var(--bar);
 }
 .sitemap-check {
 	display: inline-flex;
@@ -518,16 +953,16 @@ textarea {
 	padding: 2px 8px;
 	font: inherit;
 	font-size: 12px;
-	cursor: pointer;
-	color: var(--fg);
+	cursor: default;
+	color: var(--text);
 	white-space: nowrap;
 	overflow: hidden;
 }
 .tree-row:hover {
-	background: var(--bg-hover);
+	background: var(--navHover);
 }
 .tree-row.is-selected {
-	background: var(--sel-bg);
+	background: var(--selNav);
 }
 .tree-host {
 	font-weight: 600;
@@ -538,22 +973,22 @@ textarea {
 .tree-chev {
 	display: inline-block;
 	width: 10px;
-	color: var(--fg-dim);
+	color: var(--text2);
 	font-size: 10px;
 }
 .tree-method {
 	color: var(--method);
 	width: 44px;
 	flex: 0 0 44px;
-	font-family: "SF Mono", ui-monospace, Consolas, monospace;
-	font-size: 11px;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
 }
 .tree-name {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 .tree-meta {
-	color: var(--fg-dim);
+	color: var(--text2);
 	font-size: 11px;
 }
 .tree-statuses {
@@ -563,11 +998,11 @@ textarea {
 	padding-right: 8px;
 }
 .tree-status {
-	font-family: "SF Mono", ui-monospace, Consolas, monospace;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
 	font-size: 11px;
 }
 .tree-scheme {
-	font-family: "SF Mono", ui-monospace, Consolas, monospace;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
 	font-size: 11px;
 }
 .sitemap-detail {
@@ -587,7 +1022,7 @@ textarea {
 }
 .sitemap-table td {
 	padding: 3px 8px;
-	border-bottom: 1px solid var(--row-line);
+	border-bottom: 1px solid var(--line);
 }
 
 /* --- export dialog --- */
@@ -598,17 +1033,17 @@ textarea {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: rgba(20, 22, 26, 0.45);
+	background: rgba(0, 0, 0, 0.4);
 }
 .modal {
 	display: flex;
 	flex-direction: column;
 	width: min(760px, 92vw);
 	max-height: 84vh;
-	background: var(--bg-content);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-menu);
-	box-shadow: 0 18px 50px rgba(20, 22, 26, 0.35);
+	background: var(--bg);
+	border: 1px solid var(--lineStrong);
+	border-radius: 8px;
+	box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
 	overflow: hidden;
 }
 .modal-head {
@@ -617,7 +1052,7 @@ textarea {
 	align-items: center;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--line);
-	background: var(--bg-toolbar);
+	background: var(--bar);
 }
 .modal-head .detail-actions {
 	margin-left: auto;
@@ -632,103 +1067,47 @@ textarea {
 	user-select: all;
 }
 
-/* --- macOS dropdown menu --- */
-/* the menu sits in the toolbar's elevated stacking context (z-20), so the
- * virtualized rows can never paint over it.
- * One shared style for every dropdown in the app. */
-.menu {
-	position: absolute;
-	top: 100%;
-	left: 0;
-	z-index: 30;
-	display: flex;
-	flex-direction: column;
-	background: var(--menu-bg);
-	border-radius: var(--radius-menu);
-	box-shadow:
-		0 10px 34px rgba(30, 32, 38, 0.18),
-		0 0 0 0.5px rgba(48, 49, 51, 0.12);
-	min-width: 170px;
-	padding: 4px;
-	animation: menu-in 120ms ease;
-	transform-origin: top left;
+/* syntax colors for the wire panes (HttpView, Repeater editor) */
+.wire-pane .hl-method {
+	color: var(--accent);
 }
-@keyframes menu-in {
-	from {
-		opacity: 0;
-		transform: translateY(-3px) scale(0.98);
-	}
+.wire-pane .hl-scheme-https {
+	color: var(--green);
 }
-.menu button {
-	text-align: left;
+.wire-pane .hl-scheme-http {
+	color: var(--orange);
+}
+
+/* --- scrollbars: thin, overlay style --- */
+::-webkit-scrollbar {
+	width: 10px;
+	height: 10px;
+}
+::-webkit-scrollbar-thumb {
+	background: var(--lineStrong);
+	border-radius: 6px;
+	border: 3px solid transparent;
+	background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+	background: var(--text2);
+	background-clip: padding-box;
+	border: 3px solid transparent;
+}
+::-webkit-scrollbar-track {
 	background: transparent;
-	border: none;
-	box-shadow: none;
-	border-radius: 4px;
-	padding: 4px 10px;
 }
-.menu button:hover {
-	background: var(--sel);
+::-webkit-scrollbar-corner {
+	background: transparent;
 }
 
-/* status vocabulary — the colors mean something */
-.badge {
-	border-radius: 4px;
-	padding: 0 6px;
-	font-size: 11px;
-	line-height: 16px;
-	display: inline-block;
-}
-.badge.out {
-	background: rgba(48, 49, 51, 0.12);
-	color: var(--fg-dim);
-}
-.badge.in {
-	background: rgba(42, 157, 143, 0.16);
-	color: var(--ok);
-}
-.badge.err {
-	background: rgba(255, 58, 67, 0.14);
-	color: var(--err);
+::selection {
+	background: var(--ring);
 }
 
-.muted {
-	color: var(--fg-dim);
-}
-
-/* one orchestrated moment: the connection LED in the header. It pulses
- * only while the engine socket is actually live — attention drawn to state,
- * not decoration. Honors reduced motion. */
-.led {
-	display: inline-block;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	vertical-align: middle;
-	margin-right: 5px;
-}
-.led.on {
-	background: var(--accent);
-	box-shadow: 0 0 6px 1px rgba(69, 123, 157, 0.55);
-	animation: led-pulse 2.4s ease-in-out infinite;
-}
-.led.off {
-	background: var(--err);
-}
-@keyframes led-pulse {
-	0%,
-	100% {
-		opacity: 1;
-	}
-	50% {
-		opacity: 0.45;
-	}
-}
 @media (prefers-reduced-motion: reduce) {
-	.led.on {
-		animation: none;
-	}
-	button {
+	button,
+	a.tb-btn {
 		transition: none;
 	}
 	.chev {
@@ -739,41 +1118,12 @@ textarea {
 	}
 }
 
-/* quiet overlay-style scrollbars that match the pane borders */
-::-webkit-scrollbar {
-	width: 9px;
-	height: 9px;
-}
-::-webkit-scrollbar-thumb {
-	background: rgba(48, 49, 51, 0.22);
-	border-radius: 5px;
-	border: 2px solid transparent;
-	background-clip: padding-box;
-}
-::-webkit-scrollbar-thumb:hover {
-	background: rgba(48, 49, 51, 0.36);
-	background-clip: padding-box;
-	border: 2px solid transparent;
-}
-::-webkit-scrollbar-track {
-	background: transparent;
-}
-::-webkit-scrollbar-corner {
-	background: transparent;
-}
-::-webkit-scrollbar-button {
-	display: none;
-}
-
-::selection {
-	background: rgba(69, 123, 157, 0.26);
-}
-
 /* --- responsive --- */
 @media (max-width: 960px) {
-	/* the sidebar collapses to a horizontal scroll strip above the toolbar */
 	.app {
 		flex-direction: column;
+		border-radius: 0;
+		border: none;
 	}
 	.sidebar {
 		width: 100%;
@@ -785,8 +1135,9 @@ textarea {
 		overflow-x: auto;
 		overflow-y: hidden;
 	}
-	.sidebar-brand {
-		padding: 8px 12px;
+	.sidebar-titlebar {
+		height: 40px;
+		padding: 0 12px;
 	}
 	.sidebar-nav {
 		flex-direction: row;
@@ -797,48 +1148,25 @@ textarea {
 		flex-direction: row;
 		align-items: center;
 		gap: 2px;
-		margin-bottom: 0;
 	}
 	.nav-title {
 		display: none;
 	}
-	.nav-btn {
-		white-space: nowrap;
-	}
-	/* the split becomes a stack: list on top, inspector below */
 	.history-split {
 		flex-direction: column;
 	}
-	.flow-list-pane {
-		width: 100%;
-		flex: 0 0 42vh;
-		border-right: none;
-		border-bottom: 1px solid var(--line);
-	}
-	.toolbar {
-		padding: 8px 10px;
-		row-gap: 6px;
+	.detail-split {
+		flex: 0 0 280px;
 	}
 	.search {
 		width: 140px;
 	}
-}
-
-@media (max-width: 640px) {
-	.toolbar {
-		gap: 6px;
+	.flow-head,
+	.flow-row {
+		grid-template-columns: 16px 38px 60px minmax(120px, 1fr) 58px 70px;
 	}
-	.search {
-		width: 110px;
-		flex: 1 1 100px;
-	}
-	.hide-sm {
+	.flow-head > :nth-child(4),
+	.flow-row > :nth-child(4) {
 		display: none;
-	}
-	.detail-head {
-		padding: 6px 10px;
-	}
-	button {
-		padding: 3px 9px;
 	}
 }
