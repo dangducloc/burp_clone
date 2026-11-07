@@ -145,8 +145,10 @@ code {
 	font-size: 12px;
 }
 
-/* --- one button style everywhere: the solid macOS push button --- */
-button {
+/* --- one button style everywhere: the solid macOS push button ---
+   (a.tb-btn is the one link that joins it — the toolbar's save project) */
+button,
+a.tb-btn {
 	background: var(--bg-input);
 	color: var(--fg);
 	border: 1px solid var(--line-strong);
@@ -160,17 +162,19 @@ button {
 		border-color 100ms ease,
 		box-shadow 100ms ease;
 }
-/* the one link that masquerades as a push button (save project) */
+/* link-specific resets so the link sits flush with the buttons beside it */
 a.tb-btn {
 	display: inline-flex;
 	align-items: center;
 	text-decoration: none;
 	line-height: 1.4;
 }
-button:hover {
+button:hover,
+a.tb-btn:hover {
 	background: var(--btn-hover);
 }
-button:active {
+button:active,
+a.tb-btn:active {
 	background: var(--btn-active);
 	box-shadow: none;
 }
