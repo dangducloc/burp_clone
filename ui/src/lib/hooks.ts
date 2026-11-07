@@ -4,23 +4,49 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import type { ScopeRule } from "./types";
 
 export type Theme = "light" | "dark";
 
 /**
- * Theme: "light" default, persisted; applied to <html data-theme> so the
- * CSS variable overrides and native widgets (color-scheme) both follow.
+ * The scope rules, fetched once per mount and shared by the views that
+ * mirror ADR-9 in the UI (History scope dots, Repeater's send guard).
+ */
+export function useScopeRules(): ScopeRule[] {
+	const [rules, setRules] = useState<ScopeRule[]>([]);
+	useEffect(() => {
+		let cancelled = false;
+		api
+			.listScope()
+			.then((data) => {
+				if (!cancelled) setRules(data.rules);
+			})
+			.catch(() => {
+				// engine offline — no scope mirroring; the engine still enforces
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+	return rules;
+}
+
+/**
+ * Theme: dark default, persisted; applied as a `th-dark` / `th-light`
+ * class on <html> (so body and native widgets follow) — the app root
+ * carries the same class per the design spec.
  */
 export function useTheme(): [Theme, () => void] {
-	const [theme, setTheme] = useState<Theme>(() =>
-		localStorage.getItem("theme") === "dark" ? "dark" : "light",
-	);
-	useEffect(() => {
-		if (theme === "dark") {
-			document.documentElement.dataset.theme = "dark";
-		} else {
-			delete document.documentElement.dataset.theme;
+	const [theme, setTheme] = useState<Theme>(() => {
+		try {
+			return localStorage.getItem("theme") === "light" ? "light" : "dark";
+		} catch {
+			return "dark";
 		}
+	});
+	useEffect(() => {
+		document.documentElement.classList.toggle("th-dark", theme === "dark");
+		document.documentElement.classList.toggle("th-light", theme === "light");
 		try {
 			localStorage.setItem("theme", theme);
 		} catch {
@@ -31,9 +57,31 @@ export function useTheme(): [Theme, () => void] {
 }
 
 /**
+ * Mirrors ADR-9 tier 1 in the UI: a host is in scope when at least one
+ * enabled include rule matches it fully and no enabled exclude rule does.
+ * With no include rules, everything is out of scope. Best-effort only —
+ * the engine stays the source of truth.
+ */
+export function hostInScope(rules: ScopeRule[], host: string): boolean {
+	const active = rules.filter((r) => r.enabled === 1);
+	const includes = active.filter((r) => r.kind === "include");
+	if (includes.length === 0) return false;
+	try {
+		const match = (pattern: string) =>
+			new RegExp(`^(?:${pattern})$`, "i").test(host);
+		return (
+			includes.some((r) => match(r.host_regex)) &&
+			!active.some((r) => r.kind === "exclude" && match(r.host_regex))
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
  * The live WebSocket to /v1/events, with auto-reconnect. The on* callbacks
  * are kept in refs so a reconnecting socket never resubscribes mid-session.
- * Returns the connection state for the LED in the header.
+ * Returns the connection state for the LED in the status bar.
  */
 export function useLiveEvents(handlers: {
 	onFlow: (kind?: string, id?: number) => void;

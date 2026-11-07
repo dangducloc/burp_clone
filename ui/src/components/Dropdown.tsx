@@ -17,7 +17,7 @@ export function Dropdown({
 	label: string;
 	items: [string, string][];
 	onPick: (key: string) => void;
-	active: boolean;
+	active?: boolean;
 	value?: string;
 	isFiltering?: boolean;
 }) {
