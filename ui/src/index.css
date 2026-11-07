@@ -387,7 +387,7 @@ textarea {
 .tb-btn {
 	padding: 3px 10px;
 }
-.tb-btn svg {
+.toolbar .tb-btn svg {
 	color: var(--text2);
 }
 
@@ -625,7 +625,7 @@ textarea {
 	font-size: 11.5px;
 }
 .flow-row.is-selected {
-	background: var(--accentFill) !important;
+	background: var(--accentFill);
 	color: #fff;
 }
 .flow-row.is-selected .muted,
@@ -824,7 +824,7 @@ textarea {
 	line-height: 1.5;
 	max-width: 640px;
 }
-.info-note svg {
+.scope-view .info-note svg {
 	margin-top: 1px;
 	flex: 0 0 auto;
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dropdown } from "./components/Dropdown";
 import { api } from "./lib/api";
-import { useLiveEvents, useTheme } from "./lib/hooks";
+import { useLiveEvents, useScopeRules, useTheme } from "./lib/hooks";
+import { Icon, type IconName } from "./lib/icons";
 import { onPop, pushTab, readTab, type TabName } from "./lib/router";
 import type { FlowDetail, HistoryFilters } from "./lib/types";
 import { BrowserTab } from "./tabs/BrowserTab";
@@ -18,39 +19,56 @@ import { SitemapTab } from "./tabs/SitemapTab";
 
 /** The left navigation: grouped like Burp's tool tree but flatter —
  * every entry is one click away, no dropdowns in the sidebar itself. */
-const NAV_GROUPS: { title: string; items: [TabName, string][] }[] = [
+const NAV_GROUPS: {
+	title: string;
+	items: [TabName, string, IconName][];
+}[] = [
 	{
-		title: "proxy",
+		title: "Proxy",
 		items: [
-			["history", "History"],
-			["intercept", "Intercept"],
+			["history", "History", "history"],
+			["intercept", "Intercept", "intercept"],
 		],
 	},
 	{
-		title: "send",
+		title: "Send",
 		items: [
-			["repeater", "Repeater"],
-			["intruder", "Intruder"],
+			["repeater", "Repeater", "repeater"],
+			["intruder", "Intruder", "intruder"],
 		],
 	},
 	{
-		title: "tools",
+		title: "Tools",
 		items: [
-			["decoder", "Decoder"],
-			["rules", "Match & Replace"],
-			["macros", "Macros"],
-			["comparer", "Comparer"],
-			["sitemap", "Sitemap"],
+			["decoder", "Decoder", "decoder"],
+			["rules", "Match & Replace", "replace"],
+			["macros", "Macros", "macros"],
+			["comparer", "Comparer", "comparer"],
+			["sitemap", "Sitemap", "sitemap"],
 		],
 	},
 	{
-		title: "project",
+		title: "Project",
 		items: [
-			["browser", "Browser"],
-			["scope", "Scope"],
+			["browser", "Browser", "browser"],
+			["scope", "Scope", "scope"],
 		],
 	},
 ];
+
+const VIEW_TITLES: Record<TabName, string> = {
+	history: "History",
+	intercept: "Intercept",
+	repeater: "Repeater",
+	intruder: "Intruder",
+	decoder: "Decoder",
+	rules: "Match & Replace",
+	macros: "Macros",
+	comparer: "Comparer",
+	sitemap: "Sitemap",
+	browser: "Browser",
+	scope: "Scope",
+};
 
 export function App() {
 	// the tab is mirrored to the URL path (/repeater, /intruder, …): it
@@ -126,6 +144,8 @@ export function App() {
 		onIntercept: () => setInterceptVersion((v) => v + 1),
 		onIntruder: () => setIntruderVersion((v) => v + 1),
 	});
+	const scopeRules = useScopeRules();
+	const [sidebarOpen, setSidebarOpen] = useState(true);
 
 	/** Loads a flow's exact request bytes into the Repeater tab. Each import
 	 * opens a NEW tab named after the flow (Burp-style) instead of
@@ -180,27 +200,36 @@ export function App() {
 	);
 
 	return (
-		<div className="app">
-			<aside className="sidebar">
-				<div className="sidebar-brand">
+		<div className={`app ${theme}`}>
+			<aside className={sidebarOpen ? "sidebar" : "sidebar collapsed"}>
+				<div className="sidebar-titlebar">
 					<span className="traffic" aria-hidden="true">
 						<i />
 						<i />
 						<i />
 					</span>
-					<strong className="brand">burpclone</strong>
+					<button
+						type="button"
+						className="icon-btn"
+						aria-label="Toggle sidebar"
+						title="Toggle sidebar"
+						onClick={() => setSidebarOpen((v) => !v)}
+					>
+						<Icon name="sidebar" size={15} />
+					</button>
 				</div>
 				<nav className="sidebar-nav" aria-label="tool navigation">
 					{NAV_GROUPS.map((group) => (
 						<div className="nav-group" key={group.title}>
 							<span className="nav-title">{group.title}</span>
-							{group.items.map(([key, name]) => (
+							{group.items.map(([key, name, icon]) => (
 								<button
 									type="button"
 									key={key}
 									className={tab === key ? "nav-btn is-active" : "nav-btn"}
 									onClick={() => setTab(key)}
 								>
+									<Icon name={icon} size={15} />
 									{name}
 								</button>
 							))}
@@ -210,16 +239,8 @@ export function App() {
 			</aside>
 			<div className="main">
 				<div className="toolbar">
-					<span
-						className="muted"
-						style={{ display: "inline-flex", alignItems: "center" }}
-					>
-						<span
-							className={`led ${live ? "on" : "off"}`}
-							title={live ? "engine connected" : "engine offline"}
-						/>
-						{live ? "tap live" : "tap down"}
-					</span>
+					<span className="view-title">{VIEW_TITLES[tab]}</span>
+					<span className="view-subtitle">burpclone</span>
 					{tab === "history" && (
 						<>
 							<input
@@ -255,7 +276,7 @@ export function App() {
 							/>
 						</>
 					)}
-					<span style={{ flex: 1, minWidth: 8 }} />
+					<span className="rep-spacer" />
 					{tab === "history" && (
 						<button type="button" onClick={() => run(api.openBrowser())}>
 							Open Browser
@@ -270,7 +291,8 @@ export function App() {
 						download
 						title="save the whole project (flows + bodies) to a snapshot file"
 					>
-						save project
+						<Icon name="save" size={13} />
+						Save project
 					</a>
 					{/* ...and the merge counterpart: pick a snapshot, its flows
 						join the live project without deleting anything */}
@@ -287,24 +309,32 @@ export function App() {
 					/>
 					<button
 						type="button"
-						className="tb-btn"
 						title="load a project snapshot file; its flows are merged into this project"
 						onClick={() => fileRef.current?.click()}
 					>
-						load project
+						<Icon name="load" size={13} />
+						Load project
 					</button>
-					<button
-						type="button"
-						className="tb-btn"
-						title={
-							theme === "dark"
-								? "switch to light theme"
-								: "switch to dark theme"
-						}
-						onClick={toggleTheme}
-					>
-						{theme === "dark" ? "light" : "dark"}
-					</button>
+					<div className="segmented">
+						<button
+							type="button"
+							aria-pressed={theme === "light"}
+							aria-label="light theme"
+							title="light theme"
+							onClick={() => theme !== "light" && toggleTheme()}
+						>
+							<Icon name="sun" size={13} />
+						</button>
+						<button
+							type="button"
+							aria-pressed={theme === "dark"}
+							aria-label="dark theme"
+							title="dark theme"
+							onClick={() => theme !== "dark" && toggleTheme()}
+						>
+							<Icon name="moon" size={13} />
+						</button>
+					</div>
 				</div>
 
 				{err !== null && (
@@ -364,6 +394,25 @@ export function App() {
 					) : (
 						<InterceptTab version={interceptVersion} run={run} />
 					)}
+				</div>
+
+				<div className="statusbar">
+					<span
+						className={`status-dot ${live ? "" : "off"}`}
+						aria-hidden="true"
+					/>
+					<span>{live ? "tap live" : "tap down"}</span>
+					<span className="spacer" />
+					<span>
+						{(() => {
+							const active = scopeRules.filter((r) => r.enabled === 1);
+							const inc = active.filter((r) => r.kind === "include").length;
+							const exc = active.filter((r) => r.kind === "exclude").length;
+							return active.length === 0
+								? "Scope empty"
+								: `${active.length} rule${active.length === 1 ? "" : "s"} · ${inc} include, ${exc} exclude`;
+						})()}
+					</span>
 				</div>
 			</div>
 		</div>
