@@ -160,6 +160,13 @@ button {
 		border-color 100ms ease,
 		box-shadow 100ms ease;
 }
+/* the one link that masquerades as a push button (save project) */
+a.tb-btn {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+	line-height: 1.4;
+}
 button:hover {
 	background: var(--btn-hover);
 }

@@ -245,6 +245,17 @@ export function App() {
 							Open Browser
 						</button>
 					)}
+					{/* Burp-style "save project to disk": the browser's download
+						dialog picks the location; the engine streams a snapshot that
+						carries every flow, body and finding in one file */}
+					<a
+						className="tb-btn"
+						href="/v1/project/export"
+						download
+						title="save the whole project (flows + bodies) to a snapshot file"
+					>
+						save project
+					</a>
 					<button
 						type="button"
 						className="tb-btn"

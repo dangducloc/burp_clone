@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { z } from "zod";
@@ -13,10 +14,17 @@ import {
 	OutOfScopeError,
 	sendRaw,
 } from "../pipeline/sender.js";
+import {
+	exportProjectSnapshot,
+	removeTempFile,
+	snapshotFilename,
+	tempSnapshotPath,
+} from "../project/snapshot.js";
 import { buildPreview, flowBaseUrl, PREVIEW_CSP } from "../render/index.js";
 import { decodeText } from "../store/blobs.js";
 import { bus } from "../store/bus.js";
 import {
+	addAuditEntry,
 	addRule,
 	addScopeRule,
 	clearFlows,
@@ -1379,6 +1387,41 @@ export function createApiApp(opts) {
 						: { scheme: flow.scheme === "https" ? "https" : "http" },
 				),
 			};
+		});
+
+		// project snapshot: a self-contained SQLite file (flows + text +
+		// findings + inlined blobs) streamed to the browser's save dialog —
+		// Burp's "save project to disk". Restore is offline (`bc project
+		// restore`); a running engine never swaps its own database.
+		app.get("/v1/project/export", async (_request, reply) => {
+			if (opts.blobStore === undefined || opts.blobStore === null) {
+				return reply.code(503).send({ error: "no-blob-store" });
+			}
+			const name = snapshotFilename();
+			const outPath = tempSnapshotPath(opts.blobStore.dir, name);
+			try {
+				const stats = exportProjectSnapshot(
+					opts.db,
+					opts.blobStore.dir,
+					outPath,
+				);
+				addAuditEntry(opts.db, {
+					actor: "user",
+					action: "project-export",
+					params: JSON.stringify({ name, ...stats }),
+					resultSummary: `exported project snapshot ${name}`,
+				});
+			} catch (err) {
+				return reply.code(500).send({
+					error: "export-failed",
+					message: err instanceof Error ? err.message : String(err),
+				});
+			}
+			reply.header("content-disposition", `attachment; filename="${name}"`);
+			reply.header("content-type", "application/x-sqlite3");
+			return createReadStream(outPath).on("close", () =>
+				removeTempFile(outPath),
+			);
 		});
 
 		/**

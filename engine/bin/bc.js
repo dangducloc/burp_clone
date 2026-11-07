@@ -10,6 +10,11 @@ import {
 import { createBrowserRecorder } from "../browser/recorder.js";
 import { HookRegistry } from "../pipeline/hooks.js";
 import { InterceptQueue } from "../pipeline/intercept.js";
+import {
+	exportProjectSnapshot,
+	restoreProjectSnapshot,
+	snapshotFilename,
+} from "../project/snapshot.js";
 import { startProxyListener } from "../proxy/listener.js";
 import { loadOrCreateCa } from "../proxy/tls/ca.js";
 import { BlobStore } from "../store/blobs.js";
@@ -22,6 +27,10 @@ import { IntruderManager } from "../tools/intruder/manager.js";
 //       proxy + REST/WS API in one process (pair with the UI's Open Browser)
 //   bc browser open [url] [--proxy-port N] [--db path]
 //       proxy + isolated Chrome for Testing in one command
+//   bc project save -o <file> [--db path]
+//       write a self-contained project snapshot (run with the engine stopped)
+//   bc project restore <file> [--db path]
+//       install a snapshot as the project database (run with the engine stopped)
 //
 // When the browser closes in `bc browser open`, the profile is cleaned and
 // the proxy stops.
@@ -46,7 +55,57 @@ commands:
   browser open [url]        start the proxy + open an isolated Chrome for Testing
       [--proxy-port 8080]   proxy listen port (default 8080)
       [--db data/proxy.sqlite]  project database path
-      [--cache-dir data/browsers]  Chrome for Testing cache`);
+      [--cache-dir data/browsers]  Chrome for Testing cache
+  project save -o <file>    export the project to a snapshot file
+      [--db data/proxy.sqlite]
+  project restore <file>    restore a snapshot over the project database
+      [--db data/proxy.sqlite]`);
+}
+
+/**
+ * The project subcommands: offline save/restore of the whole project
+ * (flows, text, findings, macros, audit — plus the blob bodies inlined
+ * into the snapshot file). Run with the engine stopped: a live writer
+ * could produce a torn snapshot.
+ */
+function projectCommand() {
+	const sub = args[1];
+	const dbPath = flagValue("--db") ?? "data/proxy.sqlite";
+	const blobDir = "data/blobs";
+	if (sub === "save") {
+		const out = flagValue("-o") ?? snapshotFilename();
+		const db = openDb(dbPath);
+		const stats = exportProjectSnapshot(db, blobDir, out);
+		db.close();
+		console.log(
+			`snapshot : ${out} (${stats.flows} flows, ${stats.blobs} blob bodies)`,
+		);
+		return;
+	}
+	if (sub === "restore") {
+		const file = firstPositional(args.slice(2));
+		if (file === undefined) {
+			usage();
+			process.exitCode = 1;
+			return;
+		}
+		const stats = restoreProjectSnapshot(file, dbPath, blobDir);
+		console.log(
+			`restored : ${stats.flows} flows, ${stats.blobs} blob bodies -> ${dbPath}`,
+		);
+		return;
+	}
+	usage();
+	process.exitCode = 1;
+}
+
+/** @param {string[]} argv @returns {string | undefined} */
+function firstPositional(argv) {
+	const rest = argv.filter(
+		(a) =>
+			!a.startsWith("-") && a !== flagValue("-o") && a !== flagValue("--db"),
+	);
+	return rest[0];
 }
 
 /** @param {string[]} argv @returns {string | undefined} */
@@ -231,6 +290,10 @@ async function main() {
 			return;
 		}
 		await browserOpen();
+		return;
+	}
+	if (command === "project") {
+		projectCommand();
 		return;
 	}
 	usage();
