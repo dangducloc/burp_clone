@@ -335,6 +335,7 @@ textarea {
 .nav-btn {
 	display: flex;
 	align-items: center;
+	justify-content: flex-start;
 	gap: 8px;
 	height: 26px;
 	padding: 0 8px;
@@ -585,6 +586,7 @@ textarea {
 	grid-template-columns: 16px 38px 60px 180px minmax(180px, 1fr) 58px 70px;
 	column-gap: 8px;
 	align-items: center;
+	justify-content: start;
 	height: 24px;
 	padding: 0 12px;
 	font-size: 12px;
@@ -944,6 +946,7 @@ textarea {
 	display: flex;
 	gap: 6px;
 	align-items: center;
+	justify-content: flex-start;
 	width: 100%;
 	text-align: left;
 	background: transparent;
