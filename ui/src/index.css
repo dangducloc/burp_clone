@@ -617,13 +617,18 @@ textarea {
 	flex-direction: column;
 	flex: 1;
 	min-height: 0;
+	/* container for the flow table columns and the detail split stacking */
+	container-type: inline-size;
+	container-name: history-root;
 }
 .flow-table {
 	flex: 1;
 	min-height: 0;
-	overflow-y: auto;
+	overflow: auto;
 	position: relative;
 	background: var(--bg);
+	/* the one definition of the grid, reused by header and rows */
+	--flow-cols: 16px 38px 60px 180px minmax(180px, 1fr) 58px 70px;
 }
 .flow-head {
 	position: sticky;
@@ -631,7 +636,7 @@ textarea {
 	z-index: 5;
 	height: 24px;
 	display: grid;
-	grid-template-columns: 16px 38px 60px 180px minmax(180px, 1fr) 58px 70px;
+	grid-template-columns: var(--flow-cols);
 	column-gap: 8px;
 	align-items: center;
 	padding: 0 12px;
@@ -641,12 +646,15 @@ textarea {
 	color: var(--text2);
 	border-bottom: 1px solid var(--line);
 }
+.flow-rows {
+	min-width: 0;
+}
 .flow-row {
 	position: absolute;
 	left: 0;
 	width: 100%;
 	display: grid;
-	grid-template-columns: 16px 38px 60px 180px minmax(180px, 1fr) 58px 70px;
+	grid-template-columns: var(--flow-cols);
 	column-gap: 8px;
 	align-items: center;
 	justify-content: start;
@@ -688,6 +696,14 @@ textarea {
 	white-space: nowrap;
 	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
 	font-size: 11.5px;
+	min-width: 0;
+}
+/* muted host shown inside the path cell only while the Host column is
+ * hidden (see the history-root container queries) */
+.flow-row .path-host {
+	display: none;
+	color: var(--text2);
+	margin-right: 6px;
 }
 .flow-row.is-selected {
 	background: var(--accentFill);
@@ -727,7 +743,7 @@ textarea {
 	font-size: 11px;
 }
 .detail-split {
-	flex: 0 0 232px;
+	flex: 0 0 clamp(160px, 32vh, 260px);
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
 	gap: 0;
@@ -1895,5 +1911,52 @@ textarea {
 	.rep-scope {
 		order: 5;
 		flex-basis: 100%;
+	}
+}
+
+/* --- history: container queries --------------------------------------------
+ * The flow table reacts to the History view's own width: columns drop
+ * (Length, then Host) before anything scrolls horizontally. Below 480px
+ * the table keeps a 480px minimum and scrolls inside its box. */
+@container history-root (max-width: 899px) {
+	.flow-table {
+		--flow-cols: 16px 38px 60px 180px minmax(180px, 1fr) 58px;
+	}
+	.flow-head > :nth-child(7),
+	.flow-row > :nth-child(7) {
+		display: none;
+	}
+}
+@container history-root (max-width: 639px) {
+	.flow-table {
+		--flow-cols: 16px 38px 60px minmax(140px, 1fr) 58px;
+	}
+	.flow-head > :nth-child(4),
+	.flow-row > :nth-child(4) {
+		display: none;
+	}
+	.flow-row .path-host {
+		display: inline;
+	}
+	/* below 480px of container width the table keeps a usable minimum and
+	 * scrolls horizontally inside its own box (never the page) */
+	.flow-head,
+	.flow-rows,
+	.flow-row {
+		min-width: 480px;
+	}
+}
+/* the request/response detail split stacks like the Repeater panes */
+@container history-root (max-width: 759px) {
+	.detail-split {
+		grid-template-columns: 1fr;
+	}
+	.detail-pane {
+		border-right: none;
+		border-bottom: 1px solid var(--line);
+	}
+	.detail-pane:last-child {
+		border-right: none;
+		border-bottom: none;
 	}
 }

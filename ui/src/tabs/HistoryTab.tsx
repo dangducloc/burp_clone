@@ -234,7 +234,7 @@ export function HistoryTab({
 						<span>Status</span>
 						<span>Length</span>
 					</div>
-					<div style={{ height: flows.length * ROW_H, position: "relative" }}>
+					<div className="flow-rows" style={{ height: flows.length * ROW_H, position: "relative" }}>
 						{slice.map((flow, i) => {
 							const inScope = hostInScope(scopeRules, flow.host);
 							const cls = [
@@ -278,7 +278,12 @@ export function HistoryTab({
 									>
 										{flow.host}
 									</span>
-									<span className="path-cell">{flow.target}</span>
+									<span className="path-cell">
+									{/* muted host prefix, only revealed by CSS when the
+									 * Host column is hidden at narrow widths */}
+									<span className="path-host">{flow.host}</span>
+									{flow.target}
+								</span>
 									<span
 										className="mono-cell"
 										style={{ color: statusColor(flow) }}
