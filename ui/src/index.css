@@ -938,6 +938,23 @@ textarea {
 	border-bottom: 1px solid var(--line);
 	overflow-x: auto;
 	overflow-y: hidden;
+	scrollbar-width: none;
+	background: var(--bg);
+	/* fading edges when the tabs overflow (the scrollbar itself is hidden) */
+	-webkit-mask-image: linear-gradient(
+		to right,
+		transparent 0,
+		#000 10px,
+		#000 calc(100% - 12px),
+		transparent 100%
+	);
+	mask-image: linear-gradient(
+		to right,
+		transparent 0,
+		#000 10px,
+		#000 calc(100% - 12px),
+		transparent 100%
+	);
 }
 .rep-tabstrip::-webkit-scrollbar {
 	height: 0;
@@ -1012,16 +1029,23 @@ textarea {
 	color: var(--text);
 }
 .rep-tab-new {
-	width: 24px;
+	width: 32px;
 	height: 24px;
 	min-height: 0;
 	padding: 0;
 	flex: 0 0 auto;
 	border: none;
 	box-shadow: none;
-	background: transparent;
 	color: var(--text2);
 	border-radius: 6px;
+	/* stays pinned at the right edge while the tab strip scrolls */
+	position: sticky;
+	right: 0;
+	/* opaque so tabs scrolling underneath disappear behind it; biased left
+	 * so the icon clears the strip's fading edge mask */
+	justify-content: flex-start;
+	padding-left: 7px;
+	background: var(--bg);
 }
 .rep-tab-new:hover {
 	background: var(--navHover);
@@ -1029,6 +1053,7 @@ textarea {
 }
 .rep-targetbar {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
 	padding: 8px 10px;
 	border-bottom: 1px solid var(--line);
@@ -1038,9 +1063,10 @@ textarea {
 	font-size: 12px;
 	color: var(--text2);
 	white-space: nowrap;
+	flex: 0 0 auto;
 }
 .rep-target-input {
-	flex: 1;
+	flex: 1 1 220px;
 	min-width: 0;
 	height: 26px;
 	border-radius: 6px;
@@ -1057,6 +1083,7 @@ textarea {
 	font-size: 11.5px;
 	color: var(--text2);
 	white-space: nowrap;
+	flex: 0 0 auto;
 }
 .rep-scope-dot {
 	width: 7px;
@@ -1092,6 +1119,10 @@ textarea {
 	flex: 1;
 	min-height: 0;
 	min-width: 0;
+	/* container for the whole Repeater tab: the panes stacking decision
+	 * reacts to this width, not the window width */
+	container-type: inline-size;
+	container-name: rep-root;
 }
 .rep-panes {
 	display: grid;
@@ -1106,16 +1137,21 @@ textarea {
 	min-width: 0;
 	min-height: 0;
 	border-right: 1px solid var(--line);
+	/* container so the pane header / footer / code gutter react to the
+	 * pane's own width */
+	container-type: inline-size;
+	container-name: rep-pane;
 }
 .rep-pane:last-child {
 	border-right: none;
 }
 .rep-pane-head {
-	height: 30px;
-	flex: 0 0 30px;
+	min-height: 30px;
+	flex: 0 0 auto;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: 2px 8px;
 	padding: 0 8px 0 12px;
 	background: var(--bar);
 	border-bottom: 1px solid var(--line);
@@ -1185,12 +1221,14 @@ textarea {
 	overflow: hidden;
 }
 .rep-pane-foot {
-	height: 32px;
-	flex: 0 0 32px;
+	min-height: 32px;
+	height: auto;
+	flex: 0 0 auto;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 10px;
-	padding: 0 8px 0 10px;
+	gap: 4px 10px;
+	padding: 4px 8px 4px 10px;
 	background: var(--bar);
 	border-top: 1px solid var(--line);
 	min-width: 0;
@@ -1240,6 +1278,7 @@ textarea {
 	color: var(--text2);
 	cursor: default;
 	white-space: nowrap;
+	flex: 0 0 auto;
 }
 .rep-check input {
 	width: 13px;
@@ -1291,6 +1330,9 @@ textarea {
 	position: relative;
 	display: inline-flex;
 	flex: 0 0 auto;
+}
+.rep-history-count {
+	white-space: nowrap;
 }
 .rep-menu {
 	left: auto;
@@ -1787,14 +1829,15 @@ textarea {
 		height: 22px;
 		flex: 0 0 22px;
 	}
-	.pane-head,
-	.rep-pane-head {
+	.pane-head {
 		height: 26px;
 		flex: 0 0 26px;
 	}
+	.rep-pane-head {
+		min-height: 26px;
+	}
 	.rep-pane-foot {
-		height: 28px;
-		flex: 0 0 28px;
+		min-height: 28px;
 	}
 }
 
@@ -1802,5 +1845,55 @@ textarea {
 	.sidebar,
 	.sidebar-backdrop {
 		transition: none;
+	}
+}
+
+/* --- repeater: container queries -------------------------------------------
+ * The panes react to the Repeater tab's own width (rep-root) and each pane
+ * to its own width (rep-pane), so a 700px window and a 700px half of a
+ * split behave the same. */
+@container rep-root (max-width: 759px) {
+	/* stacked panes: one column, each row at least 240px, separator
+	 * moves from the side to the bottom */
+	.rep-panes {
+		grid-template-columns: 1fr;
+		grid-auto-rows: minmax(240px, 1fr);
+	}
+	.rep-pane {
+		border-right: none;
+		border-bottom: 1px solid var(--line);
+	}
+	.rep-pane:last-child {
+		border-bottom: none;
+	}
+}
+@container rep-pane (max-width: 419px) {
+	/* secondary info hides first: the flow number and the History word */
+	.rep-flow,
+	.rep-history-label {
+		display: none;
+	}
+}
+@container rep-pane (max-width: 479px) {
+	/* narrow pane: the line-number gutter gives up 8px */
+	.rep-code-row {
+		grid-template-columns: 32px minmax(0, 1fr);
+	}
+	.rep-editor-input {
+		padding-left: 32px;
+	}
+}
+/* tabs cap at 180px once the window leaves xl territory */
+@media (max-width: 1023px) {
+	.rep-tab {
+		max-width: 180px;
+	}
+}
+/* sm: the scope indicator drops below the target input (own full row),
+ * Send stays on the input row */
+@media (max-width: 799px) {
+	.rep-scope {
+		order: 5;
+		flex-basis: 100%;
 	}
 }

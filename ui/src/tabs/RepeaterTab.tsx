@@ -637,11 +637,14 @@ export function RepeaterTab({ importPayload, run }: Props) {
 									onKeyDown={(e) => {
 										if (e.key === "Escape") setHistoryOpen(false);
 									}}
-									title="replay a previous send"
-								>
-									History · {active.history.length}
-									<Icon name="chevronsUpDown" size={10} />
-								</button>
+								title="replay a previous send"
+							>
+								<span className="rep-history-label">History</span>
+								<span className="rep-history-count">
+									· {active.history.length}
+								</span>
+								<Icon name="chevronsUpDown" size={10} />
+							</button>
 								{historyOpen && (
 									<div className="menu rep-menu" role="menu">
 										{active.history.map((h) => (
