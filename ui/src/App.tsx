@@ -70,6 +70,9 @@ const VIEW_TITLES: Record<TabName, string> = {
 	scope: "Scope",
 };
 
+/** Whether the sidebar is currently an overlay drawer (sm breakpoint). */
+const isDrawer = () => window.matchMedia("(max-width: 799px)").matches;
+
 export function App() {
 	// the tab is mirrored to the URL path (/repeater, /intruder, …): it
 	// starts from the path, navigation pushes a history entry, and the
@@ -145,7 +148,50 @@ export function App() {
 		onIntruder: () => setIntruderVersion((v) => v + 1),
 	});
 	const scopeRules = useScopeRules();
-	const [sidebarOpen, setSidebarOpen] = useState(true);
+	// narrow windows start with the drawer closed so the content gets the
+	// full width first; wide windows keep the sidebar open
+	const [sidebarOpen, setSidebarOpen] = useState(
+		() => window.innerWidth >= 800,
+	);
+	const toggleRef = useRef<HTMLButtonElement>(null);
+
+	/** Closes the sidebar; on the sm drawer this also hands focus back to
+	 * the toggle button (required for keyboard users). */
+	const closeSidebar = useCallback(() => {
+		setSidebarOpen(false);
+		if (isDrawer()) toggleRef.current?.focus();
+	}, []);
+
+	// the drawer closes on Esc (and refocuses the toggle)
+	useEffect(() => {
+		if (!sidebarOpen || !isDrawer()) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") closeSidebar();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [sidebarOpen, closeSidebar]);
+
+	/** Focus trap for the drawer: Tab cycles inside the sidebar instead of
+	 * reaching the hidden main column behind the backdrop. */
+	const trapSidebarFocus = useCallback((e: React.KeyboardEvent) => {
+		if (e.key !== "Tab" || !isDrawer()) return;
+		const scope = e.currentTarget as HTMLElement;
+		const focusables = scope.querySelectorAll<HTMLElement>(
+			"button:not([disabled]), a[href], input",
+		);
+		if (focusables.length === 0) return;
+		const first = focusables[0];
+		const last = focusables[focusables.length - 1];
+		const active = scope.ownerDocument.activeElement;
+		if (e.shiftKey && active === first) {
+			e.preventDefault();
+			last.focus();
+		} else if (!e.shiftKey && active === last) {
+			e.preventDefault();
+			first.focus();
+		}
+	}, []);
 
 	/** Loads a flow's exact request bytes into the Repeater tab. Each import
 	 * opens a NEW tab named after the flow (Burp-style) instead of
@@ -201,7 +247,17 @@ export function App() {
 
 	return (
 		<div className={`app ${theme}`}>
-			<aside className={sidebarOpen ? "sidebar" : "sidebar collapsed"}>
+			{sidebarOpen && (
+				<div
+					className="sidebar-backdrop"
+					onClick={closeSidebar}
+					aria-hidden="true"
+				/>
+			)}
+			<aside
+				className={sidebarOpen ? "sidebar" : "sidebar collapsed"}
+				onKeyDown={trapSidebarFocus}
+			>
 				<div className="sidebar-titlebar">
 					<span className="traffic" aria-hidden="true">
 						<i />
@@ -212,6 +268,7 @@ export function App() {
 						type="button"
 						className="icon-btn"
 						aria-label="Toggle sidebar"
+						aria-expanded={sidebarOpen}
 						title="Toggle sidebar"
 						onClick={() => setSidebarOpen((v) => !v)}
 					>
@@ -227,10 +284,15 @@ export function App() {
 									type="button"
 									key={key}
 									className={tab === key ? "nav-btn is-active" : "nav-btn"}
-									onClick={() => setTab(key)}
+									title={name}
+									onClick={() => {
+										setTab(key);
+										// picking a tool from the drawer closes it
+										if (isDrawer()) closeSidebar();
+									}}
 								>
 									<Icon name={icon} size={15} />
-									{name}
+									<span className="nav-label">{name}</span>
 								</button>
 							))}
 						</div>
@@ -278,8 +340,13 @@ export function App() {
 					)}
 					<span className="rep-spacer" />
 					{tab === "history" && (
-						<button type="button" onClick={() => run(api.openBrowser())}>
-							Open Browser
+						<button
+							type="button"
+							onClick={() => run(api.openBrowser())}
+							title="open the managed browser"
+						>
+							<Icon name="browser" size={13} />
+							<span className="tb-label">Open Browser</span>
 						</button>
 					)}
 					{/* Burp-style "save project to disk": the browser's download
@@ -292,7 +359,7 @@ export function App() {
 						title="save the whole project (flows + bodies) to a snapshot file"
 					>
 						<Icon name="save" size={13} />
-						Save project
+						<span className="tb-label">Save project</span>
 					</a>
 					{/* ...and the merge counterpart: pick a snapshot, its flows
 						join the live project without deleting anything */}
@@ -313,7 +380,7 @@ export function App() {
 						onClick={() => fileRef.current?.click()}
 					>
 						<Icon name="load" size={13} />
-						Load project
+						<span className="tb-label">Load project</span>
 					</button>
 					<div className="segmented">
 						<button
@@ -401,9 +468,9 @@ export function App() {
 						className={`status-dot ${live ? "" : "off"}`}
 						aria-hidden="true"
 					/>
-					<span>{live ? "tap live" : "tap down"}</span>
+					<span className="status-live">{live ? "tap live" : "tap down"}</span>
 					<span className="spacer" />
-					<span>
+					<span className="status-scope">
 						{(() => {
 							const active = scopeRules.filter((r) => r.enabled === 1);
 							const inc = active.filter((r) => r.kind === "include").length;

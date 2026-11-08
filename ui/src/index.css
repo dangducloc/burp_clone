@@ -248,8 +248,11 @@ textarea {
 
 /* --- app shell: sidebar left, toolbar / content / status right --- */
 .app {
+	/* sidebar width steps down across breakpoints (lg → md rail → sm drawer) */
+	--sidebar-w: 188px;
 	display: flex;
-	height: 100vh;
+	height: 100dvh;
+	min-width: 0;
 	background: var(--bg);
 	border: 1px solid var(--winLine);
 	border-radius: 12px;
@@ -273,18 +276,43 @@ textarea {
 	min-height: 0;
 }
 
+/* visually hidden but kept for screen readers (icon-rail labels) */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* 100dvh fallback for older engines */
+@supports not (height: 100dvh) {
+	.app {
+		height: 100vh;
+	}
+}
+
 /* --- sidebar --- */
 .sidebar {
-	width: 188px;
-	flex: 0 0 188px;
+	width: var(--sidebar-w);
+	flex: 0 0 var(--sidebar-w);
 	display: flex;
 	flex-direction: column;
 	background: var(--side);
 	border-right: 1px solid var(--line);
 	overflow-y: auto;
 	overflow-x: hidden;
+	min-width: 0;
 }
 .sidebar.collapsed {
+	display: none;
+}
+/* dim layer behind the sm overlay drawer; invisible outside sm */
+.sidebar-backdrop {
 	display: none;
 }
 .sidebar-titlebar {
@@ -365,11 +393,11 @@ textarea {
 
 /* --- toolbar (contextual action bar) --- */
 .toolbar {
-	height: 44px;
-	flex: 0 0 44px;
+	min-height: 44px;
+	flex: 0 0 auto;
 	display: flex;
 	flex-wrap: wrap;
-	gap: 8px;
+	gap: 4px 8px;
 	padding: 0 12px 0 16px;
 	align-items: center;
 	background: var(--bar);
@@ -380,10 +408,33 @@ textarea {
 .view-title {
 	font-size: 13px;
 	font-weight: 600;
+	/* the title gives way before the content does: it shrinks, then it
+	 * ellipsises, while buttons keep their hit areas */
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	flex: 0 1 auto;
 }
 .view-subtitle {
 	font-size: 12px;
 	color: var(--text2);
+	flex: 0 0 auto;
+}
+.toolbar > * {
+	flex: 0 0 auto;
+}
+.toolbar .view-title {
+	flex: 0 1 auto;
+}
+.toolbar button,
+.toolbar a.tb-btn {
+	flex: 0 0 auto;
+}
+/* keep toolbar buttons on one text line so labels never clip mid-wrap */
+.toolbar button,
+.toolbar a.tb-btn {
+	white-space: nowrap;
 }
 .tb-btn {
 	padding: 3px 10px;
@@ -408,6 +459,18 @@ textarea {
 }
 .statusbar .spacer {
 	flex: 1;
+}
+.status-live {
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+.status-scope {
+	/* the summary yields first: shrink, then ellipsis — never push the
+	 * status bar taller or clip the live indicator */
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .status-dot {
 	width: 7px;
@@ -1596,55 +1659,148 @@ textarea {
 	}
 }
 
-/* --- responsive --- */
-@media (max-width: 960px) {
+/* --- responsive ------------------------------------------------------------
+ * Window-width breakpoints: xl ≥1280 (current design), lg 1024–1279,
+ * md 800–1023 (icon rail), sm 640–799 (overlay drawer). Component-level
+ * narrowing (panes, table columns) uses container queries near each
+ * component instead of more window breakpoints.
+ */
+@media (max-width: 1279px) {
 	.app {
-		flex-direction: column;
-		border-radius: 0;
-		border: none;
+		--sidebar-w: 172px;
+	}
+	.view-subtitle {
+		display: none;
+	}
+	/* secondary toolbar buttons go icon-only: the label span is hidden,
+	 * aria-label / title still name the action */
+	.toolbar .tb-label {
+		display: none;
+	}
+	.search {
+		width: 150px;
+	}
+}
+
+/* md: sidebar becomes a 52px icon rail — icons centered, labels kept in
+ * the DOM for screen readers but visually hidden, group titles reduced
+ * to a 1px divider, native tooltips via title */
+@media (max-width: 1023px) and (min-width: 800px) {
+	.app {
+		--sidebar-w: 52px;
 	}
 	.sidebar {
-		width: 100%;
-		flex: 0 0 auto;
-		flex-direction: row;
-		align-items: center;
-		border-right: none;
-		border-bottom: 1px solid var(--line);
-		overflow-x: auto;
-		overflow-y: hidden;
+		padding: 0;
+	}
+	.sidebar-titlebar {
+		padding: 0;
+		justify-content: center;
+	}
+	.traffic {
+		display: none;
+	}
+	.sidebar-nav {
+		padding: 0 5px 12px;
+	}
+	.nav-group {
+		align-items: stretch;
+	}
+	.nav-title {
+		height: 1px;
+		padding: 0;
+		margin: 8px 6px;
+		background: var(--lineStrong);
+		font-size: 0;
+		color: transparent;
+		overflow: hidden;
+		user-select: none;
+	}
+	.nav-btn {
+		justify-content: center;
+		gap: 0;
+		padding: 0;
+	}
+	.nav-btn .nav-label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+		border: 0;
+	}
+}
+
+/* sm: the sidebar is an overlay drawer — hidden by default, slides in
+ * over a backdrop; the toggle button opens it, item click / Esc / backdrop
+ * close it (logic in App.tsx) */
+@media (max-width: 799px) {
+	.sidebar {
+		position: fixed;
+		inset: 0 auto 0 0;
+		z-index: 40;
+		width: 220px;
+		flex: 0 0 220px;
+		transform: translateX(-100%);
+		visibility: hidden;
+		transition:
+			transform 160ms ease-out,
+			visibility 160ms;
+		border-right: 1px solid var(--lineStrong);
+		box-shadow: 6px 0 24px rgba(0, 0, 0, 0.25);
+	}
+	.sidebar.collapsed {
+		/* keep it renderable so the slide transition can run */
+		display: flex;
+	}
+	.sidebar:not(.collapsed) {
+		transform: none;
+		visibility: visible;
+	}
+	.sidebar-backdrop {
+		display: block;
+		position: fixed;
+		inset: 0;
+		z-index: 39;
+		background: rgba(0, 0, 0, 0.35);
+	}
+	/* the toolbar may take a second row when the title + buttons compete */
+	.toolbar {
+		min-height: 44px;
+		height: auto;
+		padding-block: 6px;
+	}
+}
+
+/* short windows: compress the chrome so the content keeps the space */
+@media (max-height: 560px) {
+	.toolbar {
+		min-height: 40px;
 	}
 	.sidebar-titlebar {
 		height: 40px;
-		padding: 0 12px;
+		flex: 0 0 40px;
 	}
-	.sidebar-nav {
-		flex-direction: row;
-		align-items: center;
-		padding: 4px 8px;
+	.statusbar {
+		height: 22px;
+		flex: 0 0 22px;
 	}
-	.nav-group {
-		flex-direction: row;
-		align-items: center;
-		gap: 2px;
+	.pane-head,
+	.rep-pane-head {
+		height: 26px;
+		flex: 0 0 26px;
 	}
-	.nav-title {
-		display: none;
+	.rep-pane-foot {
+		height: 28px;
+		flex: 0 0 28px;
 	}
-	.history-split {
-		flex-direction: column;
-	}
-	.detail-split {
-		flex: 0 0 280px;
-	}
-	.search {
-		width: 140px;
-	}
-	.flow-head,
-	.flow-row {
-		grid-template-columns: 16px 38px 60px minmax(120px, 1fr) 58px 70px;
-	}
-	.flow-head > :nth-child(4),
-	.flow-row > :nth-child(4) {
-		display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sidebar,
+	.sidebar-backdrop {
+		transition: none;
 	}
 }
