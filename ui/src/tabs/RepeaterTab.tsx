@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CodeView } from "../components/CodeView";
 import { HtmlFrame } from "../components/HtmlView";
-import { HttpView, splitMessage } from "../components/HttpView";
+import { RequestEditor } from "../components/RequestEditor";
 import { api } from "../lib/api";
 import { hostInScope, useScopeRules } from "../lib/hooks";
 import { Icon } from "../lib/icons";
-import {
-	crlfHead,
-	escapeControl,
-	prettyBody,
-	updateContentLength,
-} from "../lib/text";
+import { crlfHead, prettyBody, updateContentLength } from "../lib/text";
+import { responseLines } from "../lib/tokenize";
 import type { Macro, RepeaterSendResult } from "../lib/types";
 
 interface Props {
@@ -51,77 +48,6 @@ interface RTab {
 }
 
 const STORAGE_KEY = "repeater-tabs-v1";
-
-/** Editable request pane with live syntax highlighting: a transparent-text
- * textarea stacked over an HttpView render of the same string. Both layers
- * share font, padding and wrapping so the glyphs stay aligned; scrolling is
- * mirrored from the textarea (the only layer with real scrollbars). */
-function HighlightEditor({
-	value,
-	onChange,
-	showEsc,
-}: {
-	value: string;
-	onChange: (v: string) => void;
-	showEsc: boolean;
-}) {
-	const preRef = useRef<HTMLPreElement | null>(null);
-	const taRef = useRef<HTMLTextAreaElement | null>(null);
-	const sync = () => {
-		if (preRef.current !== null && taRef.current !== null) {
-			preRef.current.scrollTop = taRef.current.scrollTop;
-			preRef.current.scrollLeft = taRef.current.scrollLeft;
-		}
-	};
-	const { head, body } = splitMessage(value);
-	return (
-		<div style={{ position: "relative", flex: 1, minHeight: 0 }}>
-			<pre
-				ref={preRef}
-				aria-hidden="true"
-				style={{
-					position: "absolute",
-					inset: 0,
-					margin: 0,
-					padding: 8,
-					fontFamily: "monospace",
-					fontSize: 12,
-					lineHeight: "normal",
-					whiteSpace: "pre-wrap",
-					wordBreak: "break-word",
-					overflow: "hidden",
-					pointerEvents: "none",
-				}}
-			>
-				<HttpView head={head} body={body} showEsc={showEsc} />
-			</pre>
-			<textarea
-				ref={taRef}
-				value={value}
-				spellCheck={false}
-				onChange={(e) => onChange(e.target.value)}
-				onScroll={sync}
-				style={{
-					position: "absolute",
-					inset: 0,
-					padding: 8,
-					fontFamily: "monospace",
-					fontSize: 12,
-					lineHeight: "normal",
-					whiteSpace: "pre-wrap",
-					wordBreak: "break-word",
-					background: "transparent",
-					color: "transparent",
-					caretColor: "var(--fg)",
-					resize: "none",
-					border: "none",
-					outline: "none",
-					overflow: "auto",
-				}}
-			/>
-		</div>
-	);
-}
 
 let nextTabId = 1;
 
@@ -187,7 +113,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	const [initial] = useState(loadState);
 	const [tabs, setTabs] = useState<RTab[]>(initial.tabs);
 	const [activeId, setActiveId] = useState(initial.activeId);
-	const [showEsc, setShowEsc] = useState(false);
+	const [showCrLf, setShowCrLf] = useState(false);
 	const [macros, setMacros] = useState<Macro[]>([]);
 	const [macroIds, setMacroIds] = useState<number[]>([]);
 	const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
@@ -416,6 +342,17 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		return m === null ? null : Number(m[1]);
 	})();
 
+	const resLines = useMemo(
+		() =>
+			active.res === null
+				? []
+				: responseLines(active.res.text, {
+						crlf: showCrLf,
+						decodedBody: decodedText,
+					}),
+		[active.res, showCrLf, decodedText],
+	);
+
 	useEffect(() => {
 		if (!isEmpty) return;
 		const onPaste = (e: ClipboardEvent) => {
@@ -562,10 +499,9 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							</div>
 						)}
 						<div className="rep-pane-body">
-							<HighlightEditor
+							<RequestEditor
 								value={active.reqText}
 								onChange={(v) => patch(active.id, { reqText: v })}
-								showEsc={showEsc}
 							/>
 						</div>
 						<footer className="rep-pane-foot">
@@ -632,8 +568,8 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							<button
 								type="button"
 								className="rep-btn rep-crlf"
-								onClick={() => setShowEsc(!showEsc)}
-								title="show \\r, \\n and other control characters"
+								onClick={() => setShowCrLf(!showCrLf)}
+								title="show the CRLF framing of the response head"
 							>
 								\r\n
 							</button>
@@ -642,9 +578,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 									className="rep-history-select"
 									onChange={(e) => {
 										const flowId = Number(e.target.value);
-										const rec = active.history.find(
-											(h) => h.flowId === flowId,
-										);
+										const rec = active.history.find((h) => h.flowId === flowId);
 										if (rec === undefined) return;
 										run(
 											(async () => {
@@ -694,30 +628,9 @@ export function RepeaterTab({ importPayload, run }: Props) {
 									send a request to see the response here
 								</p>
 							) : (
-								<pre
-									style={{
-										margin: 0,
-										padding: 8,
-										overflow: "auto",
-										flex: 1,
-										whiteSpace: "pre-wrap",
-										wordBreak: "break-all",
-									}}
-								>
-									{showEsc && decodedText === null
-										? escapeControl(active.res.text)
-										: (() => {
-												const { head, body } = splitMessage(active.res.text);
-												const shown = decodedText ?? body;
-												return (
-													<HttpView
-														head={head}
-														body={shown}
-														showEsc={showEsc && decodedText === null}
-													/>
-												);
-											})()}
-								</pre>
+								<div className="rep-code-scroll">
+									<CodeView lines={resLines} />
+								</div>
 							)}
 						</div>
 						<footer className="rep-pane-foot">
@@ -745,7 +658,9 @@ function looksLikeRequest(text: string): boolean {
 	const trimmed = text.trim();
 	if (trimmed === "") return false;
 	return (
-		/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s/i.test(trimmed) ||
+		/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s/i.test(
+			trimmed,
+		) ||
 		/^HTTP\/[\d.]+\s/i.test(trimmed) ||
 		/^Host:/im.test(trimmed)
 	);
