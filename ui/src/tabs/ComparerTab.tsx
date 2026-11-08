@@ -105,7 +105,7 @@ export function ComparerTab({ run, importPick }: Props) {
 				<select
 					value={aId}
 					onChange={(e) => setAId(Number(e.target.value))}
-					style={{ width: 380 }}
+					style={{ maxWidth: 380, width: "100%" }}
 				>
 					{options}
 				</select>
@@ -120,7 +120,7 @@ export function ComparerTab({ run, importPick }: Props) {
 				<select
 					value={bId}
 					onChange={(e) => setBId(Number(e.target.value))}
-					style={{ width: 380 }}
+					style={{ maxWidth: 380, width: "100%" }}
 				>
 					{options}
 				</select>

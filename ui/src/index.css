@@ -494,8 +494,12 @@ textarea {
 	transform: rotate(180deg);
 }
 
-.search {
-	width: 200px;
+.toolbar .search {
+	/* fluid: grows with the toolbar, caps at the old fixed width */
+	flex: 1 1 120px;
+	width: auto;
+	min-width: 90px;
+	max-width: 200px;
 }
 .tb-btn.is-filtering {
 	color: var(--accent);
@@ -878,7 +882,10 @@ textarea {
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
+	/* fluid: fill the content area, cap at the reading width */
 	max-width: 880px;
+	width: 100%;
+	min-width: 0;
 }
 .form-row {
 	display: flex;
@@ -903,7 +910,9 @@ textarea {
 	font-size: 12px;
 	color: var(--text2);
 	line-height: 1.5;
-	max-width: 640px;
+	max-width: 880px;
+	width: 100%;
+	min-width: 0;
 }
 .scope-view .info-note svg {
 	margin-top: 1px;
@@ -1735,8 +1744,8 @@ textarea {
 	.toolbar .tb-label {
 		display: none;
 	}
-	.search {
-		width: 150px;
+	.toolbar .search {
+		max-width: 150px;
 	}
 }
 
