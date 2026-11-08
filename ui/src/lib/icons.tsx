@@ -31,6 +31,7 @@ const PATHS = {
 	info: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 7.2v3.4M8 5v.3",
 	chevronDown: "M4 6l4 4 4-4",
 	chevronsUpDown: "M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3",
+	file: "M4.5 1.5h4l3 3v10h-7zM8.5 1.5v3h3M6.5 8h3.5M6.5 10.5h3.5",
 	sidebar: "M2.5 3h11v10h-11zM6 3v10",
 } as const;
 
