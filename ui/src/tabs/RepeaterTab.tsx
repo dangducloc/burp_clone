@@ -313,6 +313,25 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		);
 	}, []);
 
+	/** Closing the active tab hands the focus to its neighbour; closing the
+	 * last one leaves a fresh empty tab behind instead of an empty view. */
+	const closeTab = useCallback(
+		(id: number) => {
+			const idx = tabs.findIndex((t) => t.id === id);
+			if (idx === -1) return;
+			const rest = tabs.filter((t) => t.id !== id);
+			if (rest.length === 0) {
+				const fresh = newTab();
+				setTabs([fresh]);
+				setActiveId(fresh.id);
+				return;
+			}
+			setTabs(rest);
+			if (id === activeId) setActiveId(rest[Math.min(idx, rest.length - 1)].id);
+		},
+		[tabs, activeId],
+	);
+
 	const send = useCallback(
 		(tab: RTab) => {
 			patch(tab.id, { sending: true });
@@ -382,67 +401,54 @@ export function RepeaterTab({ importPayload, run }: Props) {
 				minHeight: 0,
 			}}
 		>
-			<div className="rep-topbar">
-				<div className="rep-tabs" role="tablist" aria-label="repeater tabs">
-					{tabs.map((t) => (
-						<span key={t.id} style={{ display: "inline-flex" }}>
-							<button
-								type="button"
-								role="tab"
-								aria-selected={t.id === activeId}
-								className={t.id === activeId ? "rep-tab is-active" : "rep-tab"}
-								onClick={() => setActiveId(t.id)}
-							>
-								{t.name}
-								{t.scheme !== undefined && (
-									<span
-										style={{
-											marginLeft: 6,
-											fontWeight: "normal",
-											color:
-												t.scheme === "https" ? "var(--green)" : "var(--orange)",
-										}}
-									>
-										{t.scheme}
-										{t.port !== undefined && t.port !== 80 && t.port !== 443
-											? `:${t.port}`
-											: ""}
-									</span>
-								)}
-							</button>
-							{tabs.length > 1 && (
-								<button
-									type="button"
-									className="icon-btn"
-									aria-label={`close tab ${t.name}`}
-									title="close tab"
-									onClick={() => {
-										setTabs((prev) => {
-											const rest = prev.filter((x) => x.id !== t.id);
-											if (t.id === activeId) setActiveId(rest[0].id);
-											return rest;
-										});
-									}}
-								>
-									<Icon name="x" size={12} />
-								</button>
-							)}
-						</span>
-					))}
-					<button
-						type="button"
-						className="icon-btn"
-						aria-label="new tab"
-						title="new tab"
-						onClick={() => {
-							const t = newTab();
-							setTabs((prev) => [...prev, t]);
-							setActiveId(t.id);
-						}}
+			<div className="rep-tabstrip" role="tablist" aria-label="repeater tabs">
+				{tabs.map((t) => (
+					<div
+						key={t.id}
+						className={t.id === activeId ? "rep-tab is-active" : "rep-tab"}
 					>
-						<Icon name="plus" size={13} />
-					</button>
-				</div>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={t.id === activeId}
+							className="rep-tab-title"
+							title={t.name}
+							onClick={() => setActiveId(t.id)}
+						>
+							{t.name}
+						</button>
+						{t.scheme !== undefined && (
+							<span className={`rep-tab-scheme is-${t.scheme}`}>
+								{t.scheme}
+							</span>
+						)}
+						<button
+							type="button"
+							className="rep-tab-close"
+							aria-label={`Close tab ${t.name}`}
+							title="close tab"
+							onClick={() => closeTab(t.id)}
+						>
+							<Icon name="x" size={10} />
+						</button>
+					</div>
+				))}
+				<button
+					type="button"
+					className="rep-tab-new"
+					aria-label="New tab"
+					title="new tab"
+					onClick={() => {
+						const t = newTab();
+						setTabs((prev) => [...prev, t]);
+						setActiveId(t.id);
+					}}
+				>
+					<Icon name="plus" size={12} />
+				</button>
+			</div>
+
+			<div className="rep-topbar">
 				<span className="rep-spacer" />
 				<label className="muted" htmlFor="rep-target" style={{ fontSize: 12 }}>
 					Target

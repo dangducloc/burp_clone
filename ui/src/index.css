@@ -865,6 +865,105 @@ textarea {
 }
 
 /* --- repeater --- */
+.rep-tabstrip {
+	height: 38px;
+	flex: 0 0 38px;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 10px;
+	border-bottom: 1px solid var(--line);
+	overflow-x: auto;
+	overflow-y: hidden;
+}
+.rep-tabstrip::-webkit-scrollbar {
+	height: 0;
+}
+.rep-tab {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: 26px;
+	padding: 0 4px 0 10px;
+	max-width: 260px;
+	flex: 0 1 auto;
+	min-width: 0;
+	border-radius: 6px;
+	color: var(--text2);
+}
+.rep-tab:hover {
+	background: var(--navHover);
+}
+.rep-tab.is-active {
+	background: var(--btn);
+	box-shadow: var(--shadow);
+	outline: 1px solid var(--btnLine);
+	color: var(--text);
+}
+.rep-tab-title {
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	padding: 0;
+	height: 24px;
+	min-height: 0;
+	font-size: 12px;
+	font-weight: 400;
+	color: inherit;
+	line-height: 24px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+.rep-tab.is-active .rep-tab-title {
+	font-weight: 500;
+}
+.rep-tab-scheme {
+	flex: 0 0 auto;
+	font-size: 10.5px;
+	font-weight: 600;
+	padding: 0 5px;
+	border-radius: 4px;
+	background: var(--incBg);
+	color: var(--green);
+}
+.rep-tab-scheme.is-http {
+	background: color-mix(in srgb, var(--orange) 16%, transparent);
+	color: var(--orange);
+}
+.rep-tab-close {
+	width: 18px;
+	height: 18px;
+	min-height: 0;
+	padding: 0;
+	flex: 0 0 auto;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text2);
+	border-radius: 4px;
+}
+.rep-tab-close:hover {
+	background: var(--navHover);
+	color: var(--text);
+}
+.rep-tab-new {
+	width: 24px;
+	height: 24px;
+	min-height: 0;
+	padding: 0;
+	flex: 0 0 auto;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text2);
+	border-radius: 6px;
+}
+.rep-tab-new:hover {
+	background: var(--navHover);
+	color: var(--text);
+}
 .rep-topbar {
 	display: flex;
 	flex-wrap: wrap;
@@ -872,18 +971,6 @@ textarea {
 	padding: 10px 12px;
 	border-bottom: 1px solid var(--line);
 	align-items: center;
-}
-.rep-tabs {
-	display: flex;
-	gap: 4px;
-	align-items: center;
-	flex-wrap: wrap;
-}
-.rep-tab {
-	max-width: 200px;
-}
-.rep-tab.is-active {
-	font-weight: 500;
 }
 .rep-spacer {
 	flex: 1;
