@@ -964,13 +964,51 @@ textarea {
 	background: var(--navHover);
 	color: var(--text);
 }
-.rep-topbar {
+.rep-targetbar {
 	display: flex;
-	flex-wrap: wrap;
 	gap: 8px;
-	padding: 10px 12px;
+	padding: 8px 10px;
 	border-bottom: 1px solid var(--line);
 	align-items: center;
+}
+.rep-target-label {
+	font-size: 12px;
+	color: var(--text2);
+	white-space: nowrap;
+}
+.rep-target-input {
+	flex: 1;
+	min-width: 0;
+	height: 26px;
+	border-radius: 6px;
+	border: 1px solid var(--lineStrong);
+	background: var(--field);
+	box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.18);
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+}
+.rep-scope {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11.5px;
+	color: var(--text2);
+	white-space: nowrap;
+}
+.rep-scope-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+.rep-send {
+	height: 26px;
+	padding: 0 14px;
+	font-weight: 500;
+	border: 1px solid rgba(0, 0, 0, 0.2);
+}
+.rep-send:hover:not(:disabled) {
+	filter: brightness(1.08);
 }
 .rep-spacer {
 	flex: 1;

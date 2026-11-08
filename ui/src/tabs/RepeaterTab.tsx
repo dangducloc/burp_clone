@@ -448,22 +448,26 @@ export function RepeaterTab({ importPayload, run }: Props) {
 				</button>
 			</div>
 
-			<div className="rep-topbar">
-				<span className="rep-spacer" />
-				<label className="muted" htmlFor="rep-target" style={{ fontSize: 12 }}>
+			<div className="rep-targetbar">
+				<label className="rep-target-label" htmlFor="rep-target">
 					Target
 				</label>
 				<input
 					id="rep-target"
-					className="mono"
-					style={{ width: 220 }}
+					className="mono rep-target-input"
 					readOnly
 					value={`${target.scheme}://${target.host}${target.port ?? ""}`}
 					title="derived from the request's Host header"
 				/>
+				{target.inScope && (
+					<span className="rep-scope">
+						<span className="rep-scope-dot" aria-hidden="true" />
+						In scope
+					</span>
+				)}
 				<button
 					type="button"
-					className="primary"
+					className="primary rep-send"
 					disabled={active.sending || !target.inScope}
 					title={
 						target.inScope
@@ -472,7 +476,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 					}
 					onClick={() => send(active)}
 				>
-					<Icon name="play" size={13} />
+					<Icon name="play" size={11} />
 					{active.sending ? "Sending…" : "Send"}
 				</button>
 			</div>
