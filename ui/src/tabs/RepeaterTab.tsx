@@ -45,6 +45,12 @@ interface RTab {
 	res: { status: number | null; text: string; flowId: number } | null;
 	history: SendRecord[];
 	sending: boolean;
+	/** The request text before the Pretty toggle reformatted it, so the
+	 * toggle can be switched back off. */
+	prettyBase?: string;
+	/** The pretty-printed text — the toggle is only "on" while it is still
+	 * what the editor holds. */
+	prettyApplied?: string;
 }
 
 const STORAGE_KEY = "repeater-tabs-v1";
@@ -163,7 +169,8 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	/** The render view is always offered once a response exists — the engine
 	 * decides previewability (html or image), so responses without a stored
 	 * content type work exactly like new ones. */
-	const [resView, setResView] = useState<"text" | "render">("text");
+	const [resView, setResView] = useState<"raw" | "render">("raw");
+	const [historyOpen, setHistoryOpen] = useState(false);
 	const [renderMeta, setRenderMeta] = useState<{
 		renderable: boolean;
 		kind: "html" | "image" | null;
@@ -173,9 +180,10 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	useEffect(() => {
 		void active.id;
 		void active.res?.flowId;
-		setResView("text");
+		setResView("raw");
 		setRenderMeta(null);
 		setDecodedText(null);
+		setHistoryOpen(false);
 	}, [active.id, active.res?.flowId]);
 	// the decoded view: the engine undoes chunked framing + content-encoding
 	// on the recorded flow, so gzip/brotli bodies are readable — always
@@ -258,6 +266,53 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		[tabs, activeId],
 	);
 
+	/** Replays a recorded send: the stored response head and body are put
+	 * back into the pane, exactly like a fresh send would show them. */
+	const replay = useCallback(
+		(flowId: number) => {
+			run(
+				(async () => {
+					const { flow } = await api.getFlow(flowId);
+					const resHead =
+						flow.res_head_b64 === null ? "" : atob(flow.res_head_b64);
+					const bodyText =
+						flow.res_body_len === 0 ? null : await api.getBody(flowId, "res");
+					patch(active.id, {
+						res: {
+							status: flow.status,
+							text: `${resHead}${bodyText === null ? "" : `\n\n${bodyText}`}`,
+							flowId,
+						},
+					});
+				})(),
+			);
+		},
+		[active.id, patch, run],
+	);
+
+	/** Pretty is a toggle: it formats the request body and switching it off
+	 * restores the text the editor held before. */
+	const togglePretty = useCallback(() => {
+		if (
+			active.prettyApplied !== undefined &&
+			active.reqText === active.prettyApplied
+		) {
+			patch(active.id, {
+				reqText: active.prettyBase ?? active.reqText,
+				prettyBase: undefined,
+				prettyApplied: undefined,
+			});
+			return;
+		}
+		const prettied = prettyBody(active.reqText);
+		if (prettied === null) return;
+		patch(active.id, {
+			reqText: prettied,
+			prettyBase: active.reqText,
+			prettyApplied: prettied,
+		});
+	}, [active, patch]);
+
 	const send = useCallback(
 		(tab: RTab) => {
 			patch(tab.id, { sending: true });
@@ -325,17 +380,10 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	const reqMethod = /^([A-Z]+)\s/.exec(reqFirstLine)?.[1] ?? "";
 	const reqPath = /^[A-Z]+\s+(\S+)/.exec(reqFirstLine)?.[1] ?? "";
 	const statusKind =
-		active.res === null
-			? "none"
-			: active.res.status === null
-				? "none"
-				: active.res.status >= 500
-					? "err"
-					: active.res.status >= 400
-						? "warn"
-						: active.res.status >= 300
-							? "info"
-							: "ok";
+		active.res === null ? "none" : statusKindOf(active.res.status);
+	const prettyOn =
+		active.prettyApplied !== undefined &&
+		active.reqText === active.prettyApplied;
 	const contentLength = (() => {
 		if (active.res === null) return null;
 		const m = /^content-length:\s*(\d+)/im.exec(active.res.text);
@@ -532,12 +580,9 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							<button
 								type="button"
 								className="rep-btn"
+								aria-pressed={prettyOn}
 								title="pretty-print the request body (JSON / XML); Content-Length is re-framed on send"
-								onClick={() => {
-									const prettied = prettyBody(active.reqText);
-									if (prettied !== null)
-										patch(active.id, { reqText: prettied });
-								}}
+								onClick={togglePretty}
 							>
 								Pretty
 							</button>
@@ -553,68 +598,83 @@ export function RepeaterTab({ importPayload, run }: Props) {
 								<span className="rep-flow">flow #{active.res.flowId}</span>
 							)}
 							<span className="rep-spacer" />
-							{active.res !== null && (
+							<fieldset className="rep-seg" aria-label="response view">
 								<button
 									type="button"
-									className="rep-btn"
-									onClick={() =>
-										setResView(resView === "render" ? "text" : "render")
-									}
+									className="rep-seg-btn"
+									aria-pressed={resView === "raw"}
+									onClick={() => setResView("raw")}
+								>
+									Raw
+								</button>
+								<button
+									type="button"
+									className="rep-seg-btn"
+									aria-pressed={resView === "render"}
+									onClick={() => setResView("render")}
 									title="render the response in a sandboxed frame (no scripts)"
 								>
 									Render
 								</button>
-							)}
+							</fieldset>
 							<button
 								type="button"
 								className="rep-btn rep-crlf"
+								aria-pressed={showCrLf}
 								onClick={() => setShowCrLf(!showCrLf)}
 								title="show the CRLF framing of the response head"
 							>
 								\r\n
 							</button>
-							{active.history.length > 0 && (
-								<select
-									className="rep-history-select"
-									onChange={(e) => {
-										const flowId = Number(e.target.value);
-										const rec = active.history.find((h) => h.flowId === flowId);
-										if (rec === undefined) return;
-										run(
-											(async () => {
-												const { flow } = await api.getFlow(flowId);
-												const resHead =
-													flow.res_head_b64 === null
-														? ""
-														: atob(flow.res_head_b64);
-												const bodyText =
-													flow.res_body_len === 0
-														? null
-														: await api.getBody(flowId, "res");
-												patch(active.id, {
-													res: {
-														status: flow.status,
-														text: `${resHead}${bodyText === null ? "" : `\n\n${bodyText}`}`,
-														flowId,
-													},
-												});
-											})(),
-										);
+							<span className="rep-history">
+								<button
+									type="button"
+									className="rep-btn"
+									aria-haspopup="menu"
+									aria-expanded={historyOpen}
+									disabled={active.history.length === 0}
+									onClick={() => setHistoryOpen(!historyOpen)}
+									onKeyDown={(e) => {
+										if (e.key === "Escape") setHistoryOpen(false);
 									}}
-									value=""
+									title="replay a previous send"
 								>
-									<option value="">history ({active.history.length})</option>
-									{active.history.map((h) => (
-										<option key={h.flowId} value={h.flowId}>
-											#{h.flowId} {h.status} {h.target}
-										</option>
-									))}
-								</select>
-							)}
+									History · {active.history.length}
+									<Icon name="chevronsUpDown" size={10} />
+								</button>
+								{historyOpen && (
+									<div className="menu rep-menu" role="menu">
+										{active.history.map((h) => (
+											<button
+												key={h.flowId}
+												type="button"
+												role="menuitem"
+												className="rep-menu-item"
+												onClick={() => {
+													setHistoryOpen(false);
+													replay(h.flowId);
+												}}
+											>
+												<span className="rep-menu-flow">#{h.flowId}</span>
+												<span
+													className={`rep-menu-status is-${statusKindOf(h.status)}`}
+												>
+													{h.status}
+												</span>
+												<span className="rep-menu-target">{h.target}</span>
+											</button>
+										))}
+									</div>
+								)}
+							</span>
 						</header>
 						<div className="rep-pane-body">
-							{active.res !== null && resView === "render" ? (
-								renderMeta === null ? (
+							{resView === "render" ? (
+								active.res === null ? (
+									<p className="muted rep-placeholder">
+										no response to render yet
+									</p>
+								) : renderMeta === null ? (
 									<p className="muted rep-placeholder">loading preview…</p>
 								) : renderMeta.renderable ? (
 									<HtmlFrame src={api.renderUrl(active.res.flowId, "res")} />
@@ -650,6 +710,16 @@ export function RepeaterTab({ importPayload, run }: Props) {
 /** @param {string} text */
 function firstLine(text: string): string {
 	return text.split(/\r?\n/, 1)[0] ?? text;
+}
+
+/** The colour band of a status code: 2xx green, 3xx blue, 4xx amber,
+ * 5xx red. The number is always shown next to it. */
+function statusKindOf(status: number | null): string {
+	if (status === null) return "none";
+	if (status >= 500) return "err";
+	if (status >= 400) return "warn";
+	if (status >= 300) return "info";
+	return "ok";
 }
 
 /** Whether a pasted blob looks like a raw HTTP request (so the paste goes
