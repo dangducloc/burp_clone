@@ -301,6 +301,20 @@ export function App() {
 			</aside>
 			<div className="main">
 				<div className="toolbar">
+					{/* sm-only toggle: when the sidebar is an off-canvas drawer its
+					 * own toggle is off-screen too, so the toolbar carries the
+					 * opener (and the focus-return target) */}
+					<button
+						type="button"
+						ref={toggleRef}
+						className="icon-btn drawer-toggle"
+						aria-label="Toggle sidebar"
+						aria-expanded={sidebarOpen}
+						title="Toggle sidebar"
+						onClick={() => setSidebarOpen((v) => !v)}
+					>
+						<Icon name="sidebar" size={15} />
+					</button>
 					<span className="view-title">{VIEW_TITLES[tab]}</span>
 					<span className="view-subtitle">burpclone</span>
 					{tab === "history" && (

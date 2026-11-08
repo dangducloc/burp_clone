@@ -1800,10 +1800,19 @@ textarea {
 	}
 }
 
+/* sm-only toolbar toggle: the sidebar's own toggle is off-canvas when the
+ * drawer is closed, so the toolbar carries the opener */
+.drawer-toggle {
+	display: none;
+}
+
 /* sm: the sidebar is an overlay drawer — hidden by default, slides in
- * over a backdrop; the toggle button opens it, item click / Esc / backdrop
+ * over a backdrop; the toolbar toggle opens it, item click / Esc / backdrop
  * close it (logic in App.tsx) */
 @media (max-width: 799px) {
+	.drawer-toggle {
+		display: inline-flex;
+	}
 	.sidebar {
 		position: fixed;
 		inset: 0 auto 0 0;
