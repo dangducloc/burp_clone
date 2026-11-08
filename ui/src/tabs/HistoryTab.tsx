@@ -328,15 +328,15 @@ export function HistoryTab({
 				{selected === null ? (
 					<div className="detail-pane">
 						<div
-									className="pane-head"
-									title={
-										selectedBrowserEvent !== null
-											? `tab ${selectedBrowserEvent.tab_id ?? "?"} · ${selectedBrowserEvent.resource_type ?? "?"} · confidence ${selectedBrowserEvent.confidence} (browser context, M7)`
-											: undefined
-									}
-								>
-									Request
-								</div>
+							className="pane-head"
+							title={
+								selectedBrowserEvent !== null
+									? `tab ${selectedBrowserEvent.tab_id ?? "?"} Â· ${selectedBrowserEvent.resource_type ?? "?"} Â· confidence ${selectedBrowserEvent.confidence} (browser context, M7)`
+									: undefined
+							}
+						>
+							Request
+						</div>
 						<div className="pane-body muted">select a flow to inspect</div>
 					</div>
 				) : (
