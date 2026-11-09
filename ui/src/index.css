@@ -2635,3 +2635,105 @@ textarea {
 	padding: 1px 8px;
 	margin-right: 4px;
 }
+
+/* composer: inset field card with hint + round send */
+.chat-composer-wrap {
+	flex: 0 0 auto;
+	padding: 8px 20px 14px;
+}
+.chat-composer {
+	max-width: 760px;
+	margin: 0 auto;
+	border: 1px solid var(--lineStrong);
+	border-radius: 12px;
+	background: var(--field);
+	padding: 9px 9px 9px 12px;
+	box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.18);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.chat-composer:focus-within {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+.chat-composer textarea {
+	border: none;
+	background: transparent;
+	color: var(--text);
+	resize: none;
+	padding: 0;
+	line-height: 1.45;
+	font-size: 13px;
+	font-family: inherit;
+	overflow-y: hidden;
+	box-shadow: none;
+}
+.chat-composer textarea:focus-visible {
+	outline: none;
+}
+.chat-composer textarea:disabled {
+	opacity: 0.6;
+}
+.chat-composer textarea::placeholder {
+	color: var(--ph);
+}
+.chat-composer-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.chat-composer-hint {
+	font-size: 11.5px;
+	color: var(--text2);
+	user-select: none;
+}
+.chat-send {
+	width: 26px;
+	height: 26px;
+	min-height: 26px;
+	padding: 0;
+	border-radius: 50%;
+	background: var(--accentFill);
+	color: #fff;
+	border: 1px solid rgba(0, 0, 0, 0.2);
+	flex: 0 0 auto;
+}
+.chat-send:hover:not(:disabled) {
+	background: var(--accentFill);
+	filter: brightness(1.08);
+}
+.chat-send:disabled {
+	opacity: 0.4;
+}
+.chat-send.is-stop {
+	background: var(--btn);
+	color: var(--text);
+	border: 1px solid var(--btnLine);
+}
+.chat-send.is-stop:hover:not(:disabled) {
+	background: var(--btnHover);
+	filter: none;
+}
+/* pinned flows inside the composer card */
+.chat-pins {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.chat-pin {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	font-size: 11px;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	border: 1px solid var(--line);
+	background: var(--seg);
+	border-radius: 10px;
+	padding: 1px 4px 1px 8px;
+}
+.chat-pin .icon-btn {
+	width: 16px;
+	height: 16px;
+}

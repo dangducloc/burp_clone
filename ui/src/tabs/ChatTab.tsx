@@ -172,6 +172,7 @@ export function ChatTab({ run, pinFlow }: Props) {
 	const [atBottom, setAtBottom] = useState(true);
 	const abortRef = useRef<AbortController | null>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
+	const taRef = useRef<HTMLTextAreaElement>(null);
 
 	// initial load: provider descriptor + session list
 	useEffect(() => {
@@ -364,41 +365,98 @@ export function ChatTab({ run, pinFlow }: Props) {
 			? ""
 			: `${new Date(selectedSession.created_ms).toLocaleDateString()} · ${timeLabel(selectedSession.created_ms)}`;
 
+	/** Auto-grow the composer: 2 rows rest height, grows with content up to
+	 * ~8 lines, then the box scrolls instead of the page. */
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the input dep IS the grow trigger
+	useEffect(() => {
+		const el = taRef.current;
+		if (el === null) return;
+		el.style.height = "auto";
+		const max = 150; // ~8 lines at 13px/1.45
+		el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+		el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
+	}, [input]);
+
+	/** Enter sends — unless Shift is held (newline) or an IME composition
+	 * is in flight (isComposing covers both in-flight and confirmed text). */
+	const onComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+		if (e.key !== "Enter" || e.shiftKey) return;
+		if (e.nativeEvent.isComposing) return;
+		e.preventDefault();
+		send();
+	};
+
+	const sendDisabled =
+		input.trim() === "" || (provider !== null && !provider.configured);
+
 	const composer = (
-		<div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
-			<textarea
-				value={input}
-				onChange={(e) => setInput(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter" && !e.shiftKey) {
-						e.preventDefault();
-						send();
+		<div className="chat-composer-wrap">
+			<div className="chat-composer">
+				{pins.length > 0 && (
+					<div className="chat-pins">
+						{pins.map((id) => (
+							<span key={id} className="chat-pin">
+								flow {id}
+								<button
+									type="button"
+									className="icon-btn"
+									aria-label={`Unpin flow ${id}`}
+									title={`Unpin flow ${id}`}
+									onClick={() =>
+										setPins((prev) => prev.filter((p) => p !== id))
+									}
+								>
+									<Icon name="x" size={9} />
+								</button>
+							</span>
+						))}
+					</div>
+				)}
+				<label className="sr-only" htmlFor="chat-input">
+					Ask about the recorded traffic
+				</label>
+				<textarea
+					id="chat-input"
+					ref={taRef}
+					rows={2}
+					value={input}
+					placeholder={
+						provider !== null && !provider.configured
+							? "no LLM provider configured (set .env)"
+							: "Ask about the recorded traffic…"
 					}
-				}}
-				placeholder={
-					provider !== null && !provider.configured
-						? "no LLM provider configured (set .env)"
-						: "ask about the recorded traffic… (Enter sends, Shift+Enter = newline)"
-				}
-				disabled={streaming}
-				rows={2}
-				style={{ flex: 1, resize: "vertical", fontFamily: "inherit" }}
-			/>
-			{streaming ? (
-				<button type="button" onClick={stop}>
-					Stop
-				</button>
-			) : (
-				<button
-					type="button"
-					onClick={send}
-					disabled={
-						input.trim() === "" || (provider !== null && !provider.configured)
-					}
-				>
-					Send
-				</button>
-			)}
+					disabled={streaming}
+					onChange={(e) => setInput(e.target.value)}
+					onKeyDown={onComposerKeyDown}
+				/>
+				<div className="chat-composer-foot">
+					<span className="chat-composer-hint">
+						Enter sends · Shift+Enter newline
+					</span>
+					{streaming ? (
+						<button
+							type="button"
+							className="chat-send is-stop"
+							aria-label="Stop"
+							title="Stop"
+							onClick={stop}
+						>
+							<Icon name="stop" size={11} />
+						</button>
+					) : (
+						<button
+							type="button"
+							className="chat-send"
+							aria-label="Send"
+							title="Send"
+							disabled={sendDisabled}
+							onClick={send}
+						>
+							<Icon name="arrowUp" size={14} />
+						</button>
+					)}
+				</div>
+			</div>
 		</div>
 	);
 
@@ -585,44 +643,7 @@ export function ChatTab({ run, pinFlow }: Props) {
 					)}
 				</div>
 
-				{/* pinned flows + composer */}
-				{pins.length > 0 && (
-					<div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-						<span className="mono-cell muted" style={{ fontSize: 11 }}>
-							pinned:
-						</span>
-						{pins.map((id) => (
-							<span
-								key={id}
-								className="mono-cell"
-								style={{
-									fontSize: 11,
-									padding: "1px 6px",
-									border: "1px solid var(--border, #ccc)",
-									borderRadius: 10,
-								}}
-							>
-								flow {id}
-								<button
-									type="button"
-									onClick={() =>
-										setPins((prev) => prev.filter((p) => p !== id))
-									}
-									title="unpin"
-									style={{
-										padding: "0 2px",
-										border: "none",
-										background: "none",
-										color: "inherit",
-										cursor: "pointer",
-									}}
-								>
-									×
-								</button>
-							</span>
-						))}
-					</div>
-				)}
+				{/* composer (pinned flows ride inside the card) */}
 				{composer}
 			</div>
 		</div>
