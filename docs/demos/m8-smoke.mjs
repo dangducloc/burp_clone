@@ -9,8 +9,6 @@
 // It needs a configured provider (GET /v1/chat/provider). When it reports
 // the stale-code error below, restart the engine (Ctrl+C, pnpm start).
 
-import { Buffer } from "node:buffer";
-
 const base = process.env.BC_API_BASE ?? "http://127.0.0.1:8081";
 
 /** @param {string} path @param {{ method?: string, body?: unknown }} [opts] */
