@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { Icon } from "../lib/icons";
 import type {
 	ChatMessage,
 	ChatProviderInfo,
@@ -85,12 +86,44 @@ function ToolChips({ tools }: { tools: ChatToolCall[] }) {
 	);
 }
 
-function sessionLabel(s: ChatSession): string {
-	const d = new Date(s.created_ms);
-	return `#${s.id} · ${d.toLocaleDateString()} ${d.toLocaleTimeString([], {
+/** "Today · 11/10/2026" / "Yesterday · …" / plain date for older days. */
+function dayLabel(ms: number): string {
+	const d = new Date(ms);
+	const now = new Date();
+	const sameDay = (a: Date, b: Date) =>
+		a.getFullYear() === b.getFullYear() &&
+		a.getMonth() === b.getMonth() &&
+		a.getDate() === b.getDate();
+	const stamp = `${String(d.getMonth() + 1).padStart(2, "0")}/${String(
+		d.getDate(),
+	).padStart(2, "0")}/${d.getFullYear()}`;
+	if (sameDay(d, now)) return `Today · ${stamp}`;
+	if (sameDay(d, new Date(now.getTime() - 86_400_000))) {
+		return `Yesterday · ${stamp}`;
+	}
+	return stamp;
+}
+
+/** Row line 2: "05:25 AM". */
+function timeLabel(ms: number): string {
+	return new Date(ms).toLocaleTimeString([], {
 		hour: "2-digit",
 		minute: "2-digit",
-	})}`;
+	});
+}
+
+/** Groups sessions (newest first) into consecutive same-day runs. */
+function groupSessionsByDay(
+	sessions: ChatSession[],
+): { label: string; items: ChatSession[] }[] {
+	const groups: { label: string; items: ChatSession[] }[] = [];
+	for (const s of sessions) {
+		const label = dayLabel(s.created_ms);
+		const last = groups[groups.length - 1];
+		if (last !== undefined && last.label === label) last.items.push(s);
+		else groups.push({ label, items: [s] });
+	}
+	return groups;
 }
 
 /**
@@ -279,64 +312,60 @@ export function ChatTab({ run, pinFlow }: Props) {
 	);
 
 	return (
-		<div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+		<div className="chat-root">
 			{/* sessions column */}
-			<div
-				style={{
-					width: 190,
-					borderRight: "1px solid var(--border, #ccc)",
-					display: "flex",
-					flexDirection: "column",
-					gap: 6,
-					padding: 8,
-					overflowY: "auto",
-				}}
-			>
-				<button type="button" onClick={newSession}>
-					New chat
-				</button>
-				{sessions.map((s) => (
-					<div
-						key={s.id}
-						style={{
-							display: "flex",
-							alignItems: "center",
-							gap: 4,
-							fontSize: 12,
-							padding: "3px 4px",
-							borderRadius: 4,
-							background:
-								sessionId === s.id
-									? "var(--hover, rgba(128,128,128,0.15))"
-									: undefined,
-						}}
-					>
-						<button
-							type="button"
-							onClick={() => loadSession(s.id)}
-							className="mono-cell"
-							style={{
-								flex: 1,
-								textAlign: "left",
-								background: "none",
-								border: "none",
-								color: "inherit",
-								cursor: "pointer",
-								padding: 0,
-							}}
-						>
-							{sessionLabel(s)}
-						</button>
-						<button
-							type="button"
-							onClick={() => removeSession(s.id)}
-							title="delete this conversation"
-							style={{ padding: "0 4px" }}
-						>
-							×
-						</button>
-					</div>
-				))}
+			<div className="chat-sessions">
+				<div className="chat-sessions-head">
+					<button type="button" className="chat-new" onClick={newSession}>
+						<Icon name="plus" size={13} />
+						New chat
+					</button>
+				</div>
+				<div className="chat-session-list">
+					{groupSessionsByDay(sessions).map((group) => (
+						<div key={group.label}>
+							<div className="chat-day-head">{group.label}</div>
+							{group.items.map((s) => {
+								const selected = sessionId === s.id;
+								const name = s.title.trim() !== "" ? s.title : `Chat #${s.id}`;
+								return (
+									<div
+										key={s.id}
+										className={
+											selected
+												? "chat-session-row is-selected"
+												: "chat-session-row"
+										}
+									>
+										<button
+											type="button"
+											className="chat-session-main"
+											aria-current={selected ? "true" : undefined}
+											onClick={() => loadSession(s.id)}
+										>
+											<span className="chat-session-title">{name}</span>
+											<span className="chat-session-time">
+												{timeLabel(s.created_ms)}
+											</span>
+										</button>
+										<button
+											type="button"
+											className="icon-btn chat-session-del"
+											aria-label={`Delete ${name}`}
+											title={`Delete ${name}`}
+											onClick={() => removeSession(s.id)}
+										>
+											<Icon name="x" size={10} />
+										</button>
+									</div>
+								);
+							})}
+						</div>
+					))}
+					{sessions.length === 0 && (
+						<div className="chat-sessions-empty muted">No chats yet</div>
+					)}
+				</div>
 			</div>
 
 			{/* transcript + composer */}

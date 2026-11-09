@@ -2011,3 +2011,116 @@ textarea {
 		border-bottom: none;
 	}
 }
+
+/* --- chat (M8): sessions column + thread -----------------------------------
+ * macOS-native restyle: two-line session rows under day headers, a quiet
+ * thread column, markdown-rendered assistant text with tool chips. */
+.chat-root {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+}
+
+/* sessions column: 232px, day-grouped rows */
+.chat-sessions {
+	width: 232px;
+	flex: 0 0 232px;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid var(--line);
+	background: var(--bg);
+	min-height: 0;
+}
+.chat-sessions-head {
+	padding: 8px 8px 4px;
+	flex: 0 0 auto;
+}
+.chat-new {
+	width: 100%;
+	height: 28px;
+	min-height: 28px;
+	border-radius: 7px;
+	font-weight: 500;
+}
+.chat-session-list {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 2px 8px 8px;
+}
+.chat-day-head {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+	padding: 6px 8px 4px;
+	user-select: none;
+}
+.chat-session-row {
+	display: flex;
+	align-items: center;
+	height: 40px;
+	padding: 0 6px 0 8px;
+	border-radius: 7px;
+}
+.chat-session-row:hover {
+	background: var(--navHover);
+}
+.chat-session-row.is-selected {
+	background: var(--selNav);
+}
+/* two-line main button: "Chat #8" + time — strip the default push-button */
+.chat-session-main {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	height: auto;
+	padding: 0;
+	background: none;
+	border: none;
+	box-shadow: none;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 1px;
+	text-align: left;
+	font: inherit;
+	color: var(--text);
+}
+.chat-session-main:hover {
+	background: none;
+}
+.chat-session-title {
+	font-size: 12.5px;
+	font-weight: 500;
+	line-height: 1.25;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.chat-session-time {
+	font-size: 11px;
+	color: var(--text2);
+	line-height: 1.25;
+}
+/* the delete button lives on every row but only shows on hover / focus /
+ * for the selected row */
+.chat-session-del {
+	width: 20px;
+	height: 20px;
+	min-height: 0;
+	flex: 0 0 auto;
+	opacity: 0;
+}
+.chat-session-row:hover .chat-session-del,
+.chat-session-row:focus-within .chat-session-del,
+.chat-session-row.is-selected .chat-session-del {
+	opacity: 1;
+}
+.chat-sessions-empty {
+	font-size: 12px;
+	padding: 8px;
+}
