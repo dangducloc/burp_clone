@@ -1,23 +1,34 @@
+import { createReadStream, writeFileSync } from "node:fs";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { z } from "zod";
 import { decodeContent, unchunk } from "../http/decode.js";
 import { findHeader } from "../http/model.js";
-import { parseResponse } from "../http/parser.js";
+import { findHeadEnd, parseRequest, parseResponse } from "../http/parser.js";
 import { importHar } from "../import/har.js";
 import { HookRegistry, isValidHookUrl } from "../pipeline/hooks.js";
 import { isValidRuleRegex } from "../pipeline/rules.js";
-import { isValidRegex } from "../pipeline/scope.js";
+import { isValidRegex, matchScope } from "../pipeline/scope.js";
 import {
 	InvalidRequestError,
 	OutOfScopeError,
 	sendRaw,
 } from "../pipeline/sender.js";
-import { decodeText } from "../store/blobs.js";
-import { bus } from "../store/bus.js";
 import {
+	exportProjectSnapshot,
+	mergeProjectSnapshot,
+	removeTempFile,
+	snapshotFilename,
+	tempSnapshotPath,
+} from "../project/snapshot.js";
+import { buildPreview, flowBaseUrl, PREVIEW_CSP } from "../render/index.js";
+import { decodeText } from "../store/blobs.js";
+import { bus, emitFlowEvent } from "../store/bus.js";
+import {
+	addAuditEntry,
 	addRule,
 	addScopeRule,
+	clearFlows,
 	countFlows,
 	deleteFlows,
 	deleteRule,
@@ -114,9 +125,12 @@ const SCOPE_PATCH = z.object({
 	enabled: z.boolean(),
 });
 
-const DELETE_FLOWS = z.object({
-	ids: z.array(z.number().int().positive()).min(1).max(10000),
-});
+const DELETE_FLOWS = z.union([
+	z
+		.object({ ids: z.array(z.number().int().positive()).min(1).max(10000) })
+		.strict(),
+	z.object({ all: z.literal(true) }).strict(),
+]);
 
 const BROWSER_OPEN = z.object({
 	url: z.url().max(2048).optional(),
@@ -213,6 +227,14 @@ const DECODE_INPUT = z.object({
 
 const BODY_QUERY = z.object({
 	side: z.enum(["req", "res"]).default("res"),
+	decoded: z
+		.enum(["0", "1"])
+		.transform((v) => v === "1")
+		.optional(),
+	meta: z
+		.enum(["0", "1"])
+		.transform((v) => v === "1")
+		.optional(),
 });
 
 const PAYLOAD_SOURCE = z.discriminatedUnion("type", [
@@ -417,6 +439,47 @@ function sendFailure(reply, err) {
  */
 
 /**
+ * The readable view of a stored body: chunked framing removed and
+ * content-encoding undone. The stored bytes stay the source of truth — this
+ * is only a view of them.
+ *
+ * The Content-Type is taken from the stored head when the flow row has none
+ * (flows recorded before the res_content_type column existed) — the head is
+ * kept for every flow, so old ones preview just like new ones.
+ * @param {import("../store/repo.js").FlowRow} flow
+ * @param {"req" | "res"} side
+ * @param {Buffer | null} raw - the stored body bytes
+ * @returns {{ body: Buffer, contentType: string | null }}
+ */
+function decodedBody(flow, side, raw) {
+	let body = raw ?? Buffer.alloc(0);
+	let contentType =
+		side === "req" ? flow.req_content_type : flow.res_content_type;
+	const headBuf = side === "req" ? flow.req_head : flow.res_head;
+	if (headBuf === null || headBuf === undefined) {
+		return { body, contentType };
+	}
+	const headEnd = findHeadEnd(headBuf);
+	if (headEnd === -1) return { body, contentType };
+	const head =
+		side === "req"
+			? parseRequest(headBuf.subarray(0, headEnd))
+			: parseResponse(headBuf.subarray(0, headEnd));
+	const headType = findHeader(head.headers, "content-type");
+	if (headType !== null) contentType = headType;
+	const te = findHeader(head.headers, "transfer-encoding");
+	if (te !== null && /chunked/i.test(te)) {
+		body = unchunk(body).body;
+	}
+	const enc = findHeader(head.headers, "content-encoding");
+	if (enc !== null) {
+		const out = decodeContent(body, enc);
+		if (out.body !== null) body = out.body;
+	}
+	return { body, contentType };
+}
+
+/**
  * Engine REST API (Fastify), versioned under /v1, plus the WebSocket /events
  * stream fed by the in-process store bus (proxy + HAR import emit into it).
  *
@@ -428,6 +491,12 @@ function sendFailure(reply, err) {
  */
 export function createApiApp(opts) {
 	const app = Fastify({ bodyLimit: opts.bodyLimit ?? DEFAULT_BODY_LIMIT });
+	// binary uploads (the project snapshot import) arrive as raw bodies
+	app.addContentTypeParser(
+		["application/octet-stream", "application/x-sqlite3"],
+		{ parseAs: "buffer" },
+		(_req, body, done) => done(null, body),
+	);
 	// the hook registry is DB-backed, so the API and the proxy always agree
 	const hooks = opts.hooks ?? new HookRegistry({ db: opts.db });
 	const intruder =
@@ -461,6 +530,50 @@ export function createApiApp(opts) {
 			}
 			const summary = importHar(opts.db, opts.blobStore ?? null, request.body);
 			return reply.code(200).send(summary);
+		});
+
+		// project snapshot upload: merges the uploaded file's flows into the
+		// live project (nothing is deleted). The body is the raw snapshot
+		// (application/octet-stream) — up to the API body limit.
+		app.post("/v1/project/import", async (request, reply) => {
+			const body = request.body;
+			if (!Buffer.isBuffer(body) || body.length === 0) {
+				return reply.code(400).send({
+					error: "invalid-request",
+					message: "body must be the raw project snapshot file",
+				});
+			}
+			if (opts.blobStore === undefined || opts.blobStore === null) {
+				return reply.code(503).send({ error: "no-blob-store" });
+			}
+			const tempPath = tempSnapshotPath(
+				opts.blobStore.dir,
+				`import-${Date.now()}.sqlite`,
+			);
+			writeFileSync(tempPath, body);
+			try {
+				const stats = mergeProjectSnapshot(
+					opts.db,
+					opts.blobStore.dir,
+					tempPath,
+				);
+				addAuditEntry(opts.db, {
+					actor: "user",
+					action: "project-import",
+					params: JSON.stringify(stats),
+					resultSummary: `merged ${stats.flows} flow(s) from an uploaded snapshot`,
+				});
+				// one nudge is enough — the UI refetches the whole list
+				emitFlowEvent({ kind: "new", id: 0 });
+				return reply.code(200).send(stats);
+			} catch (err) {
+				return reply.code(400).send({
+					error: "invalid-snapshot",
+					message: err instanceof Error ? err.message : String(err),
+				});
+			} finally {
+				removeTempFile(tempPath);
+			}
 		});
 
 		app.get("/v1/flows", async (request, reply) => {
@@ -511,12 +624,25 @@ export function createApiApp(opts) {
 			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
 				return reply.code(400).send({ error: "invalid-request" });
 			}
-			const body = getFlowBody(
-				opts.db,
-				opts.blobStore ?? null,
-				id,
-				parsed.data.side,
-			);
+			const { side, decoded } = parsed.data;
+			if (decoded === true) {
+				// the readable view: chunked framing removed, content-encoding
+				// undone — what the sender's HttpView shows is still raw
+				const flow = getFlow(opts.db, id);
+				if (flow === undefined) {
+					return reply.code(404).send({ error: "not-found" });
+				}
+				const { body } = decodedBody(
+					flow,
+					side,
+					getFlowBody(opts.db, opts.blobStore ?? null, id, side),
+				);
+				return reply
+					.code(200)
+					.header("content-type", "application/octet-stream")
+					.send(body);
+			}
+			const body = getFlowBody(opts.db, opts.blobStore ?? null, id, side);
 			if (body === null) {
 				return reply.code(404).send({ error: "not-found" });
 			}
@@ -526,6 +652,55 @@ export function createApiApp(opts) {
 				.send(body);
 		});
 
+		// The Render preview: the target's document, prepared for display and
+		// served with a CSP that keeps it inert (no scripts, opaque origin,
+		// no forms, no top navigation). The UI shows it in a sandboxed frame.
+		app.get("/v1/flows/:id/render", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			const parsed = BODY_QUERY.safeParse(request.query);
+			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			const { side, meta } = parsed.data;
+			const flow = getFlow(opts.db, id);
+			if (flow === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			const raw = getFlowBody(opts.db, opts.blobStore ?? null, id, side);
+			if (raw === null) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			const { body, contentType } = decodedBody(flow, side, raw);
+			const preview = buildPreview({
+				body,
+				contentType,
+				baseUrl: flowBaseUrl(flow),
+			});
+			if (meta === true) {
+				// what the UI needs to decide how to display the preview
+				return {
+					renderable: preview !== null,
+					kind: preview?.kind ?? null,
+					contentType: preview?.contentType ?? null,
+				};
+			}
+			if (preview === null) {
+				return reply.code(415).send({ error: "not-renderable" });
+			}
+			return reply
+				.code(200)
+				.header("content-type", preview.contentType)
+				.header("x-content-type-options", "nosniff")
+				.header("cache-control", "no-store")
+				.header(
+					"content-security-policy",
+					preview.kind === "image"
+						? "sandbox; default-src 'none'"
+						: PREVIEW_CSP,
+				)
+				.send(preview.body);
+		});
+
 		app.delete("/v1/flows", async (request, reply) => {
 			const parsed = DELETE_FLOWS.safeParse(request.body);
 			if (!parsed.success) {
@@ -533,7 +708,10 @@ export function createApiApp(opts) {
 					.code(400)
 					.send({ error: "invalid-ids", message: parsed.error.message });
 			}
-			const deleted = deleteFlows(opts.db, parsed.data.ids);
+			const deleted =
+				"all" in parsed.data
+					? clearFlows(opts.db)
+					: deleteFlows(opts.db, parsed.data.ids);
 			return { deleted };
 		});
 
@@ -596,7 +774,20 @@ export function createApiApp(opts) {
 			}
 			const ok = deleteScopeRule(opts.db, id);
 			if (!ok) return reply.code(404).send({ error: "not-found" });
-			return { deleted: 1 };
+			// pruning: in-scope flows that no longer match any remaining rule
+			// (their last include rule is gone) are deleted with their text,
+			// findings and links — history and sitemap lose them at once
+			const remaining = listScopeRules(opts.db);
+			const doomed = listFlows(opts.db, { limit: 1_000_000, inScope: true })
+				.filter((f) => !matchScope(remaining, f.host, f.target || "/"))
+				.map((f) => f.id);
+			let flowsDeleted = 0;
+			if (doomed.length > 0) {
+				opts.db.transaction(() => {
+					flowsDeleted = deleteFlows(opts.db, doomed);
+				})();
+			}
+			return { deleted: 1, flows_deleted: flowsDeleted };
 		});
 
 		app.get("/v1/audit", async (request) => {
@@ -1247,6 +1438,41 @@ export function createApiApp(opts) {
 						: { scheme: flow.scheme === "https" ? "https" : "http" },
 				),
 			};
+		});
+
+		// project snapshot: a self-contained SQLite file (flows + text +
+		// findings + inlined blobs) streamed to the browser's save dialog —
+		// Burp's "save project to disk". Restore is offline (`bc project
+		// restore`); a running engine never swaps its own database.
+		app.get("/v1/project/export", async (_request, reply) => {
+			if (opts.blobStore === undefined || opts.blobStore === null) {
+				return reply.code(503).send({ error: "no-blob-store" });
+			}
+			const name = snapshotFilename();
+			const outPath = tempSnapshotPath(opts.blobStore.dir, name);
+			try {
+				const stats = exportProjectSnapshot(
+					opts.db,
+					opts.blobStore.dir,
+					outPath,
+				);
+				addAuditEntry(opts.db, {
+					actor: "user",
+					action: "project-export",
+					params: JSON.stringify({ name, ...stats }),
+					resultSummary: `exported project snapshot ${name}`,
+				});
+			} catch (err) {
+				return reply.code(500).send({
+					error: "export-failed",
+					message: err instanceof Error ? err.message : String(err),
+				});
+			}
+			reply.header("content-disposition", `attachment; filename="${name}"`);
+			reply.header("content-type", "application/x-sqlite3");
+			return createReadStream(outPath).on("close", () =>
+				removeTempFile(outPath),
+			);
 		});
 
 		/**

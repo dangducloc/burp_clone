@@ -140,6 +140,39 @@ describe("REST /v1/flows", () => {
 		expect(bad.statusCode).toBe(400);
 	});
 
+	it("clears the whole history with all:true", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const clear = await a.inject({
+			method: "DELETE",
+			url: "/v1/flows",
+			payload: { all: true },
+		});
+		expect(clear.json()).toEqual({ deleted: 4 });
+		const after = await (
+			await a.inject({ method: "GET", url: "/v1/flows" })
+		).json();
+		expect(after.total).toBe(0);
+		// clearing again is a no-op, and the FTS index is empty with it
+		const again = await a.inject({
+			method: "DELETE",
+			url: "/v1/flows",
+			payload: { all: true },
+		});
+		expect(again.json()).toEqual({ deleted: 0 });
+		const search = await (
+			await a.inject({ method: "GET", url: "/v1/flows?q=wrongpass" })
+		).json();
+		expect(search.total).toBe(0);
+		// the two shapes are exclusive
+		const bad = await a.inject({
+			method: "DELETE",
+			url: "/v1/flows",
+			payload: { all: true, ids: [1] },
+		});
+		expect(bad.statusCode).toBe(400);
+	});
+
 	it("patches annotations (tags, notes, in_scope) but never wire bytes", async () => {
 		const { a, db } = app();
 		seedFlows(db);
@@ -201,7 +234,7 @@ describe("REST /v1/scope", () => {
 		expect(list.rules[0].enabled).toBe(0);
 
 		const del = await a.inject({ method: "DELETE", url: `/v1/scope/${id}` });
-		expect(del.json()).toEqual({ deleted: 1 });
+		expect(del.json()).toEqual({ deleted: 1, flows_deleted: 0 });
 		const gone = await a.inject({ method: "DELETE", url: `/v1/scope/${id}` });
 		expect(gone.statusCode).toBe(404);
 

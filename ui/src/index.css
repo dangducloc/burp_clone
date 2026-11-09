@@ -1,57 +1,2011 @@
-:root {
+/*
+ * burpclone design system — compact macOS-native.
+ *
+ * Tokens live in ONE place: .th-dark / .th-light on the app root (also
+ * mirrored on <html> so body + native widgets follow). Legacy variable
+ * names used by older views' inline styles are aliased to the tokens at
+ * the end of each theme block.
+ */
+
+.th-dark {
 	color-scheme: dark;
-	font-family: "Cascadia Code", Consolas, monospace;
-	font-size: 13px;
+	--bg: #232326;
+	--side: #2b2b2f;
+	--bar: #2a2a2e;
+	--text: #f3f3f5;
+	--text2: #a2a2aa;
+	--line: rgba(255, 255, 255, 0.09);
+	--lineStrong: rgba(255, 255, 255, 0.17);
+	--winLine: rgba(255, 255, 255, 0.16);
+	--field: #1b1b1e;
+	--btn: #3b3b40;
+	--btnHover: #47474d;
+	--btnLine: rgba(255, 255, 255, 0.11);
+	--selNav: rgba(255, 255, 255, 0.11);
+	--navHover: rgba(255, 255, 255, 0.06);
+	--stripe: rgba(255, 255, 255, 0.03);
+	--accent: #6cb6ff;
+	--accentFill: #0b6fe8;
+	--seg: rgba(255, 255, 255, 0.08);
+	--ph: #8e8e96;
+	--green: #5fd38a;
+	--orange: #ffb454;
+	--red: #ff8078;
+	--blue: #6cb6ff;
+	--incBg: rgba(95, 211, 138, 0.16);
+	--excBg: rgba(255, 128, 120, 0.16);
+	--shadow: 0 0.5px 1px rgba(0, 0, 0, 0.45);
+	--ring: rgba(108, 182, 255, 0.55);
+}
+.th-light {
+	color-scheme: light;
+	--bg: #ffffff;
+	--side: #e9e9ec;
+	--bar: #f5f5f7;
+	--text: #1d1d1f;
+	--text2: #5e5e66;
+	--line: rgba(0, 0, 0, 0.09);
+	--lineStrong: rgba(0, 0, 0, 0.17);
+	--winLine: rgba(0, 0, 0, 0.2);
+	--field: #ffffff;
+	--btn: #ffffff;
+	--btnHover: #f0f0f3;
+	--btnLine: rgba(0, 0, 0, 0.15);
+	--selNav: rgba(0, 0, 0, 0.09);
+	--navHover: rgba(0, 0, 0, 0.05);
+	--stripe: rgba(0, 0, 0, 0.028);
+	--accent: #0a5ec9;
+	--accentFill: #0a64d8;
+	--seg: rgba(0, 0, 0, 0.065);
+	--ph: #6e6e78;
+	--green: #14773b;
+	--orange: #955000;
+	--red: #c4261d;
+	--blue: #0a5ec9;
+	--incBg: rgba(20, 119, 59, 0.11);
+	--excBg: rgba(196, 38, 29, 0.1);
+	--shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12);
+	--ring: rgba(10, 100, 216, 0.5);
+}
+
+/* --- legacy aliases: older views reference these names inline --- */
+.th-dark,
+.th-light {
+	--fg: var(--text);
+	--fg-dim: var(--text2);
+	--bg-content: var(--bg);
+	--bg-toolbar: var(--bar);
+	--bg-input: var(--field);
+	--bg-hover: var(--navHover);
+	--btn-hover: var(--btnHover);
+	--btn-active: var(--btnHover);
+	--menu-bg: var(--bar);
+	--row-line: var(--line);
+	--errbar-bg: var(--excBg);
+	--sel: var(--selNav);
+	--sel-bg: var(--selNav);
+	--nav-hover: var(--navHover);
+	--ok: var(--green);
+	--warn: var(--orange);
+	--err: var(--red);
+	--info: var(--blue);
+	--info-bg: var(--incBg);
+	--ok-bg: var(--incBg);
+	--err-bg: var(--excBg);
+	--st-ok: var(--green);
+	--st-redir: var(--blue);
+	--st-warn: var(--orange);
+	--st-err: var(--red);
+	--st-idle: var(--text2);
+	--method: var(--text);
+	--scheme-https: var(--green);
+	--scheme-http: var(--orange);
+	--src-repeater: var(--orange);
+	--src-intruder: var(--red);
+	--src-macro: var(--green);
+	--src-import: var(--blue);
+	--radius: 6px;
+	--radius-menu: 8px;
 }
 
 * {
 	box-sizing: border-box;
 }
 
+html,
 body {
 	margin: 0;
-	background: #14161a;
-	color: #cfd3dc;
+	height: 100%;
 }
 
-button {
-	background: #262a33;
-	color: #cfd3dc;
-	border: 1px solid #3a404d;
-	border-radius: 4px;
-	padding: 2px 8px;
-	cursor: pointer;
+body {
+	background: var(--bg);
+	color: var(--text);
+	overflow: hidden;
+	font-family:
+		-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui,
+		sans-serif;
+	font-size: 13px;
+	line-height: 1.35;
+	-webkit-font-smoothing: antialiased;
+}
+
+/* mono: requests, regex, paths */
+textarea,
+pre,
+code,
+.mono {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+}
+pre,
+.mono-pane {
+	line-height: 1.6;
+}
+
+/* --- buttons: the one native push-button style --- */
+button,
+a.tb-btn {
+	background: var(--btn);
+	color: var(--text);
+	border: 1px solid var(--btnLine);
+	border-radius: 6px;
+	padding: 3px 10px;
+	min-height: 24px;
+	cursor: default;
 	font: inherit;
+	font-size: 12.5px;
+	box-shadow: var(--shadow);
+	transition: background 100ms ease;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
 }
-button:hover {
-	background: #333947;
+button:hover,
+a.tb-btn:hover {
+	background: var(--btnHover);
 }
+button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+/* primary action: accent fill, white text */
+button.primary {
+	background: var(--accentFill);
+	color: #fff;
+	font-weight: 500;
+	border: 1px solid rgba(0, 0, 0, 0.2);
+}
+button.primary:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+/* small square transparent icon buttons */
+.icon-btn {
+	min-height: 0;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 5px;
+	color: var(--text2);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.icon-btn:hover {
+	background: var(--navHover);
+	color: var(--text);
+}
+
 input,
 select {
-	background: #1b1e24;
-	color: #cfd3dc;
-	border: 1px solid #3a404d;
-	border-radius: 4px;
-	padding: 3px 6px;
+	background: var(--field);
+	color: var(--text);
+	border: 1px solid var(--lineStrong);
+	border-radius: 6px;
+	height: 26px;
+	padding: 0 9px;
 	font: inherit;
+	font-size: 12.5px;
+	box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.18);
 }
-.badge {
-	border-radius: 3px;
-	padding: 0 5px;
+input::placeholder {
+	color: var(--ph);
+}
+input.mono {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a.tb-btn:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+input:focus:not(:focus-visible),
+select:focus:not(:focus-visible) {
+	border-color: var(--ring);
+	outline: none;
+}
+
+/* native widgets follow the accent (checkboxes, radios, progress) */
+input[type="checkbox"],
+input[type="radio"] {
+	accent-color: var(--accentFill);
+}
+
+textarea {
+	background: var(--field);
+	color: var(--text);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+/* --- app shell: sidebar left, toolbar / content / status right --- */
+.app {
+	/* sidebar width steps down across breakpoints (lg → md rail → sm drawer) */
+	--sidebar-w: 188px;
+	display: flex;
+	height: 100dvh;
+	min-width: 0;
+	background: var(--bg);
+	border: 1px solid var(--winLine);
+	border-radius: 12px;
+	overflow: hidden;
+}
+.main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+.content {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: auto;
+}
+.content > * {
+	flex: 1;
+	min-height: 0;
+}
+
+/* visually hidden but kept for screen readers (icon-rail labels) */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* 100dvh fallback for older engines */
+@supports not (height: 100dvh) {
+	.app {
+		height: 100vh;
+	}
+}
+
+/* --- sidebar --- */
+.sidebar {
+	width: var(--sidebar-w);
+	flex: 0 0 var(--sidebar-w);
+	display: flex;
+	flex-direction: column;
+	background: var(--side);
+	border-right: 1px solid var(--line);
+	overflow-y: auto;
+	overflow-x: hidden;
+	min-width: 0;
+}
+.sidebar.collapsed {
+	/* desktop (≥800px) collapses by sliding out with a negative margin so
+	 * the width animates and the inner layout never reflows (see the
+	 * shell media queries below); the sm drawer slides with transform.
+	 * pointer-events drop immediately so the sliding-out panel can never
+	 * swallow a click aimed at what is underneath. */
+	visibility: hidden;
+	pointer-events: none;
+}
+.sidebar:not(.collapsed) {
+	visibility: visible;
+}
+/* dim layer behind the sm overlay drawer; invisible outside sm */
+.sidebar-backdrop {
+	display: none;
+}
+.sidebar-titlebar {
+	height: 44px;
+	flex: 0 0 44px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 8px 0 14px;
+}
+.traffic {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+.traffic i {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+}
+.traffic i:nth-child(1) {
+	background: #ff5f57;
+}
+.traffic i:nth-child(2) {
+	background: #febc2e;
+}
+.traffic i:nth-child(3) {
+	background: #28c840;
+}
+.sidebar-nav {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 0 8px 12px;
+}
+.nav-group {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+.nav-title {
 	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+	padding: 4px 8px 3px;
+	user-select: none;
+}
+.nav-btn {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 8px;
+	height: 26px;
+	padding: 0 8px;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 6px;
+	font: inherit;
+	font-size: 13px;
+	color: var(--text);
+	cursor: default;
+	text-align: left;
+}
+.nav-btn svg {
+	color: var(--text2);
+}
+.nav-btn:hover {
+	background: var(--navHover);
+}
+.nav-btn.is-active {
+	background: var(--selNav);
+	font-weight: 500;
+}
+.nav-btn.is-active svg {
+	color: var(--accent);
+}
+
+/* --- toolbar (contextual action bar) --- */
+.toolbar {
+	min-height: 44px;
+	flex: 0 0 auto;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	padding: 0 12px 0 16px;
+	align-items: center;
+	background: var(--bar);
+	border-bottom: 1px solid var(--line);
+	position: relative;
+	z-index: 20;
+}
+.view-title {
+	font-size: 13px;
+	font-weight: 600;
+	/* the title gives way before the content does: it shrinks, then it
+	 * ellipsises, while buttons keep their hit areas */
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	flex: 0 1 auto;
+}
+.view-subtitle {
+	font-size: 12px;
+	color: var(--text2);
+	flex: 0 0 auto;
+}
+.toolbar > * {
+	flex: 0 0 auto;
+}
+.toolbar .view-title {
+	flex: 0 1 auto;
+}
+.toolbar button,
+.toolbar a.tb-btn {
+	flex: 0 0 auto;
+}
+/* keep toolbar buttons on one text line so labels never clip mid-wrap */
+.toolbar button,
+.toolbar a.tb-btn {
+	white-space: nowrap;
+}
+.tb-btn {
+	padding: 3px 10px;
+}
+.toolbar .tb-btn svg {
+	color: var(--text2);
+}
+
+/* --- status bar --- */
+.statusbar {
+	height: 24px;
+	flex: 0 0 24px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 12px;
+	background: var(--bar);
+	border-top: 1px solid var(--line);
+	font-size: 11.5px;
+	color: var(--text2);
+	user-select: none;
+}
+.statusbar .spacer {
+	flex: 1;
+}
+.status-live {
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+.status-scope {
+	/* the summary yields first: shrink, then ellipsis — never push the
+	 * status bar taller or clip the live indicator */
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.status-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--green);
+}
+.status-dot.off {
+	background: var(--red);
+}
+
+/* --- chevron spin on open menus --- */
+.chev {
+	display: inline-block;
+	margin-left: 4px;
+	font-size: 9px;
+	color: var(--text2);
+	transition: transform 120ms ease;
+}
+.tb-btn[aria-expanded="true"] .chev {
+	transform: rotate(180deg);
+}
+
+.toolbar .search {
+	/* fluid: grows with the toolbar, caps at the old fixed width */
+	flex: 1 1 120px;
+	width: auto;
+	min-width: 90px;
+	max-width: 200px;
+}
+.tb-btn.is-filtering {
+	color: var(--accent);
+	font-weight: 500;
+}
+
+/* --- banners --- */
+.errbar {
+	display: flex;
+	gap: 8px;
+	padding: 6px 14px;
+	background: var(--excBg);
+	color: var(--red);
+	border-bottom: 1px solid var(--line);
+	align-items: center;
+	font-size: 12px;
+}
+.noticebar {
+	display: flex;
+	gap: 8px;
+	padding: 6px 14px;
+	background: var(--incBg);
+	color: var(--green);
+	border-bottom: 1px solid var(--line);
+	align-items: center;
+	font-size: 12px;
+}
+.inline-error {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	font-size: 12px;
+	color: var(--red);
+}
+
+/* --- pills --- */
+.pill {
+	width: 58px;
+	text-align: center;
+	border-radius: 4px;
+	padding: 1px 0;
+	font-size: 11px;
+	font-weight: 600;
+	display: inline-block;
+}
+.pill.include {
+	background: var(--incBg);
+	color: var(--green);
+}
+.pill.exclude {
+	background: var(--excBg);
+	color: var(--red);
+}
+
+/* legacy badge vocabulary (out/har/err source tags) */
+.badge {
+	border-radius: 4px;
+	padding: 0 6px;
+	font-size: 11px;
+	line-height: 16px;
+	display: inline-block;
 }
 .badge.out {
-	background: #4a3320;
-	color: #f0b060;
+	background: var(--seg);
+	color: var(--text2);
 }
 .badge.in {
-	background: #1f3a2a;
-	color: #6fd68f;
+	background: var(--incBg);
+	color: var(--green);
 }
 .badge.err {
-	background: #4a2020;
-	color: #ff8080;
+	background: var(--excBg);
+	color: var(--red);
 }
 .muted {
-	color: #7d8590;
+	color: var(--text2);
+}
+
+/* --- dropdown menu --- */
+.menu {
+	position: absolute;
+	top: 100%;
+	left: 0;
+	z-index: 30;
+	display: flex;
+	flex-direction: column;
+	background: var(--menu-bg);
+	border-radius: var(--radius-menu);
+	box-shadow:
+		0 10px 34px rgba(0, 0, 0, 0.28),
+		0 0 0 0.5px var(--line);
+	min-width: 170px;
+	padding: 4px;
+	animation: menu-in 120ms ease;
+	transform-origin: top left;
+}
+@keyframes menu-in {
+	from {
+		opacity: 0;
+		transform: translateY(-3px) scale(0.98);
+	}
+}
+.menu button {
+	text-align: left;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 4px;
+	padding: 4px 10px;
+	justify-content: flex-start;
+}
+.menu button:hover {
+	background: var(--navHover);
+}
+
+/* --- history --- */
+.history-split {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	/* container for the flow table columns and the detail split stacking */
+	container-type: inline-size;
+	container-name: history-root;
+}
+.flow-table {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	position: relative;
+	background: var(--bg);
+	/* the one definition of the grid, reused by header and rows */
+	--flow-cols: 16px 38px 60px 180px minmax(180px, 1fr) 58px 70px;
+}
+.flow-head {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	height: 24px;
+	display: grid;
+	grid-template-columns: var(--flow-cols);
+	column-gap: 8px;
+	align-items: center;
+	padding: 0 12px;
+	background: var(--bar);
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+	border-bottom: 1px solid var(--line);
+}
+.flow-rows {
+	min-width: 0;
+}
+.flow-row {
+	position: absolute;
+	left: 0;
+	width: 100%;
+	display: grid;
+	grid-template-columns: var(--flow-cols);
+	column-gap: 8px;
+	align-items: center;
+	justify-content: start;
+	height: 24px;
+	padding: 0 12px;
+	font-size: 12px;
+	cursor: default;
+	user-select: none;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 0;
+	text-align: left;
+	font-family: inherit;
+}
+.flow-row:nth-child(even):not(.is-selected) {
+	background: var(--stripe);
+}
+.flow-row:not(.is-selected):hover {
+	background: var(--navHover);
+}
+.flow-row .scope-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+.flow-row .scope-dot.out {
+	background: transparent;
+	border: 1.5px solid var(--text2);
+}
+.flow-row.mono-cell {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
+}
+.flow-row .path-cell {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
+	min-width: 0;
+}
+/* muted host shown inside the path cell only while the Host column is
+ * hidden (see the history-root container queries) */
+.flow-row .path-host {
+	display: none;
+	color: var(--text2);
+	margin-right: 6px;
+}
+.flow-row.is-selected {
+	background: var(--accentFill);
+	color: #fff;
+}
+.flow-row.is-selected .muted,
+.flow-row.is-selected .method {
+	color: #fff;
+}
+.flow-row.is-selected .scope-dot,
+.flow-row.is-selected .scope-dot.out {
+	background: #fff;
+	border-color: #fff;
+}
+.flow-row.is-out {
+	color: var(--text2);
+}
+.method.get {
+	color: var(--blue);
+}
+.method.post {
+	color: var(--orange);
+}
+.flow-list-foot {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 2px 8px;
+	border-top: 1px solid var(--line);
+	background: var(--bar);
+	font-size: 11.5px;
+	color: var(--text2);
+}
+.flow-list-foot button {
+	padding: 0 8px;
+	min-height: 20px;
+	font-size: 11px;
+}
+.detail-split {
+	flex: 0 0 clamp(160px, 32vh, 260px);
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+	gap: 0;
+	border-top: 1px solid var(--lineStrong);
+	min-height: 0;
+	background: var(--bg);
+	overflow: auto;
+}
+.detail-pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	border-right: 1px solid var(--line);
+	overflow: hidden;
+}
+.detail-pane:last-child {
+	border-right: none;
+}
+.pane-head {
+	height: 24px;
+	flex: 0 0 24px;
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 0 12px;
+	background: var(--bar);
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+	border-bottom: 1px solid var(--line);
+}
+.detail-actions {
+	display: inline-flex;
+	gap: 6px;
+	margin-left: auto;
+	align-items: center;
+}
+.detail-actions button {
+	min-height: 20px;
+	padding: 0 8px;
+	font-size: 11.5px;
+}
+.pane-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 10px 12px;
+}
+.pane-body pre {
+	margin: 0;
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+.body-pane {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+.detail-head {
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bar);
+	font-size: 12px;
+	word-break: break-word;
+}
+.view-bar {
+	display: flex;
+	gap: 6px;
+	padding: 6px;
+	border-bottom: 1px solid var(--line);
+}
+.view-bar .is-active {
+	font-weight: 500;
+	border-color: var(--accent);
+}
+
+/* --- segmented theme control --- */
+.segmented {
+	display: inline-flex;
+	padding: 2px;
+	border-radius: 7px;
+	background: var(--seg);
+	gap: 2px;
+}
+.segmented button {
+	width: 26px;
+	height: 20px;
+	min-height: 0;
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 5px;
+	color: var(--text2);
+	justify-content: center;
+}
+.segmented button[aria-pressed="true"] {
+	background: var(--btn);
+	box-shadow: var(--shadow);
+	color: var(--text);
+}
+
+/* --- popup select with chevron --- */
+.select-wrap {
+	position: relative;
+	display: inline-flex;
+}
+.select-wrap select {
+	appearance: none;
+	width: 104px;
+	height: 26px;
+	background: var(--btn);
+	border-color: var(--btnLine);
+	box-shadow: var(--shadow);
+	padding-right: 24px;
+	cursor: default;
+}
+.select-wrap .select-chev {
+	position: absolute;
+	right: 8px;
+	top: 50%;
+	transform: translateY(-50%);
+	pointer-events: none;
+	color: var(--text2);
+	display: inline-flex;
+}
+
+/* --- scope view --- */
+.scope-view {
+	padding: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	/* fluid: fill the content area, cap at the reading width */
+	max-width: 880px;
+	width: 100%;
+	min-width: 0;
+}
+.form-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+.section-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+}
+.section-head .count {
+	margin-left: auto;
+}
+.info-note {
+	display: flex;
+	gap: 8px;
+	font-size: 12px;
+	color: var(--text2);
+	line-height: 1.5;
+	max-width: 880px;
+	width: 100%;
+	min-width: 0;
+}
+.scope-view .info-note svg {
+	margin-top: 1px;
+	flex: 0 0 auto;
+}
+.card {
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	overflow: hidden;
+	box-shadow: var(--shadow);
+	background: var(--bg);
+}
+.card-row {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	height: 32px;
+	padding: 0 8px 0 12px;
+	border-top: 1px solid var(--line);
+	font-size: 12.5px;
+}
+.card-row:first-child {
+	border-top: none;
+}
+.card-row .pattern {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+}
+.card-empty {
+	padding: 12px;
+	font-size: 12.5px;
+	color: var(--text2);
+}
+
+/* --- repeater --- */
+.rep-tabstrip {
+	height: 38px;
+	flex: 0 0 38px;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 10px;
+	border-bottom: 1px solid var(--line);
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+	background: var(--bg);
+	/* fading edges when the tabs overflow (the scrollbar itself is hidden) */
+	-webkit-mask-image: linear-gradient(
+		to right,
+		transparent 0,
+		#000 10px,
+		#000 calc(100% - 12px),
+		transparent 100%
+	);
+	mask-image: linear-gradient(
+		to right,
+		transparent 0,
+		#000 10px,
+		#000 calc(100% - 12px),
+		transparent 100%
+	);
+}
+.rep-tabstrip::-webkit-scrollbar {
+	height: 0;
+}
+.rep-tab {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: 26px;
+	padding: 0 4px 0 10px;
+	max-width: 260px;
+	flex: 0 1 auto;
+	min-width: 0;
+	border-radius: 6px;
+	color: var(--text2);
+}
+.rep-tab:hover {
+	background: var(--navHover);
+}
+.rep-tab.is-active {
+	background: var(--btn);
+	box-shadow: var(--shadow);
+	outline: 1px solid var(--btnLine);
+	color: var(--text);
+}
+.rep-tab-title {
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	padding: 0;
+	height: 24px;
+	min-height: 0;
+	font-size: 12px;
+	font-weight: 400;
+	color: inherit;
+	line-height: 24px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+.rep-tab.is-active .rep-tab-title {
+	font-weight: 500;
+}
+.rep-tab-scheme {
+	flex: 0 0 auto;
+	font-size: 10.5px;
+	font-weight: 600;
+	padding: 0 5px;
+	border-radius: 4px;
+	background: var(--incBg);
+	color: var(--green);
+}
+.rep-tab-scheme.is-http {
+	background: color-mix(in srgb, var(--orange) 16%, transparent);
+	color: var(--orange);
+}
+.rep-tab-close {
+	width: 18px;
+	height: 18px;
+	min-height: 0;
+	padding: 0;
+	flex: 0 0 auto;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text2);
+	border-radius: 4px;
+}
+.rep-tab-close:hover {
+	background: var(--navHover);
+	color: var(--text);
+}
+.rep-tab-new {
+	width: 32px;
+	height: 24px;
+	min-height: 0;
+	padding: 0;
+	flex: 0 0 auto;
+	border: none;
+	box-shadow: none;
+	color: var(--text2);
+	border-radius: 6px;
+	/* stays pinned at the right edge while the tab strip scrolls */
+	position: sticky;
+	right: 0;
+	/* opaque so tabs scrolling underneath disappear behind it; biased left
+	 * so the icon clears the strip's fading edge mask */
+	justify-content: flex-start;
+	padding-left: 7px;
+	background: var(--bg);
+}
+.rep-tab-new:hover {
+	background: var(--navHover);
+	color: var(--text);
+}
+.rep-targetbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 8px 10px;
+	border-bottom: 1px solid var(--line);
+	align-items: center;
+}
+.rep-target-label {
+	font-size: 12px;
+	color: var(--text2);
+	white-space: nowrap;
+	flex: 0 0 auto;
+}
+.rep-target-input {
+	flex: 1 1 220px;
+	min-width: 0;
+	height: 26px;
+	border-radius: 6px;
+	border: 1px solid var(--lineStrong);
+	background: var(--field);
+	box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.18);
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+}
+.rep-scope {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11.5px;
+	color: var(--text2);
+	white-space: nowrap;
+	flex: 0 0 auto;
+}
+.rep-scope-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+.rep-send {
+	height: 26px;
+	padding: 0 14px;
+	font-weight: 500;
+	border: 1px solid rgba(0, 0, 0, 0.2);
+}
+.rep-send:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+.rep-spacer {
+	flex: 1;
+}
+.rep-guard {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	padding: 6px 12px;
+	background: var(--excBg);
+	color: var(--red);
+	font-size: 12px;
+	border-bottom: 1px solid var(--line);
+}
+.rep-root {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	/* container for the whole Repeater tab: the panes stacking decision
+	 * reacts to this width, not the window width */
+	container-type: inline-size;
+	container-name: rep-root;
+}
+.rep-panes {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+}
+.rep-pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	border-right: 1px solid var(--line);
+	/* container so the pane header / footer / code gutter react to the
+	 * pane's own width */
+	container-type: inline-size;
+	container-name: rep-pane;
+}
+.rep-pane:last-child {
+	border-right: none;
+}
+.rep-pane-head {
+	min-height: 30px;
+	flex: 0 0 auto;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 8px;
+	padding: 0 8px 0 12px;
+	background: var(--bar);
+	border-bottom: 1px solid var(--line);
+	min-width: 0;
+}
+.rep-pane-title {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+	flex: 0 0 auto;
+}
+.rep-method {
+	flex: 0 0 auto;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--seg);
+	color: var(--blue);
+	border-radius: 4px;
+	padding: 0 6px;
+}
+.rep-path {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
+	color: var(--text2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+}
+.rep-flow {
+	font-size: 12px;
+	color: var(--text2);
+	flex: 0 0 auto;
+}
+.rep-status {
+	flex: 0 0 auto;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
+	font-weight: 600;
+	border-radius: 4px;
+	padding: 1px 7px;
+	background: var(--incBg);
+	color: var(--green);
+}
+.rep-status.is-info {
+	background: color-mix(in srgb, var(--blue) 16%, transparent);
+	color: var(--blue);
+}
+.rep-status.is-warn {
+	background: color-mix(in srgb, var(--orange) 16%, transparent);
+	color: var(--orange);
+}
+.rep-status.is-err {
+	background: color-mix(in srgb, var(--red) 16%, transparent);
+	color: var(--red);
+}
+.rep-status.is-none {
+	background: var(--seg);
+	color: var(--text2);
+	font-weight: 500;
+}
+.rep-pane-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.rep-pane-foot {
+	min-height: 32px;
+	height: auto;
+	flex: 0 0 auto;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	padding: 4px 8px 4px 10px;
+	background: var(--bar);
+	border-top: 1px solid var(--line);
+	min-width: 0;
+}
+.rep-macros {
+	display: flex;
+	gap: 8px;
+	padding: 3px 10px;
+	flex-wrap: wrap;
+	align-items: center;
+	background: var(--bar);
+	border-bottom: 1px solid var(--line);
+	font-size: 12px;
+}
+.rep-placeholder {
+	margin: 0;
+	padding: 12px;
+	text-align: center;
+}
+.rep-empty {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+}
+.rep-empty-icon {
+	color: var(--text2);
+	opacity: 0.75;
+}
+.rep-empty-title {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--text);
+}
+.rep-empty-hint {
+	font-size: 12px;
+	color: var(--text2);
+}
+.rep-check {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--text2);
+	cursor: default;
+	white-space: nowrap;
+	flex: 0 0 auto;
+}
+.rep-check input {
+	width: 13px;
+	height: 13px;
+	margin: 0;
+	accent-color: var(--accentFill);
+}
+.rep-btn {
+	height: 22px;
+	min-height: 22px;
+	padding: 0 10px;
+	border-radius: 5px;
+	font-size: 11.5px;
+}
+.rep-btn[aria-pressed="true"] {
+	background: var(--selNav);
+}
+.rep-crlf {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11px;
+}
+.rep-seg {
+	display: inline-flex;
+	flex: 0 0 auto;
+	gap: 2px;
+	padding: 2px;
+	margin: 0;
+	border: none;
+	border-radius: 7px;
+	background: var(--seg);
+}
+.rep-seg-btn {
+	height: 18px;
+	min-height: 18px;
+	padding: 0 8px;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text2);
+	font-size: 11px;
+	border-radius: 5px;
+}
+.rep-seg-btn[aria-pressed="true"] {
+	background: var(--btn);
+	color: var(--text);
+	box-shadow: var(--shadow);
+}
+.rep-history {
+	position: relative;
+	display: inline-flex;
+	flex: 0 0 auto;
+}
+.rep-history-count {
+	white-space: nowrap;
+}
+.rep-menu {
+	left: auto;
+	right: 0;
+	min-width: 260px;
+	max-height: 260px;
+	overflow: auto;
+}
+.rep-menu-item {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	font-size: 11.5px;
+}
+.rep-menu-flow {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	color: var(--text2);
+	flex: 0 0 auto;
+}
+.rep-menu-status {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-weight: 600;
+	flex: 0 0 auto;
+	color: var(--green);
+}
+.rep-menu-status.is-info {
+	color: var(--blue);
+}
+.rep-menu-status.is-warn {
+	color: var(--orange);
+}
+.rep-menu-status.is-err {
+	color: var(--red);
+}
+.rep-menu-target {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.rep-foot-text {
+	font-size: 11.5px;
+	color: var(--text2);
+}
+
+/* --- code view: line numbers, tokens, monospace everywhere --- */
+.rep-code {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+	line-height: 19px;
+	color: var(--text);
+}
+.rep-code-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 6px 0;
+}
+.rep-code-row {
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr);
+	min-height: 19px;
+	align-items: start;
+}
+.rep-code-row:hover {
+	background: var(--navHover);
+}
+.rep-code-num {
+	text-align: right;
+	padding-right: 12px;
+	color: var(--text2);
+	opacity: 0.8;
+	user-select: none;
+	font-variant-numeric: tabular-nums;
+}
+.rep-code-text {
+	padding-right: 12px;
+	white-space: pre-wrap;
+	word-break: break-all;
+	overflow-wrap: break-word;
+}
+.rep-code-crlf {
+	opacity: 0.75;
+}
+.tk-name,
+.tk-tag,
+.tk-attr {
+	color: var(--blue);
+}
+.tk-sep,
+.tk-dim,
+.tk-comment {
+	color: var(--text2);
+}
+.tk-str {
+	color: var(--green);
+}
+.tk-lit {
+	color: var(--orange);
+}
+.tk-num {
+	color: var(--accent);
+}
+.tk-status {
+	color: var(--green);
+}
+.tk-warn {
+	color: var(--orange);
+}
+.tk-err {
+	color: var(--red);
+}
+
+/* --- request editor: transparent textarea over the code view --- */
+.rep-editor {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+}
+.rep-editor:focus-within {
+	box-shadow: inset 0 0 0 1px var(--ring);
+}
+.rep-editor-render {
+	position: absolute;
+	top: 0;
+	left: 0;
+	bottom: 0;
+	overflow: hidden;
+	pointer-events: none;
+	padding-top: 6px;
+	background: var(--bg);
+}
+.rep-editor-input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	padding: 6px 12px 6px 40px;
+	border: none;
+	border-radius: 0;
+	outline: none;
+	resize: none;
+	background: transparent;
+	color: transparent;
+	caret-color: var(--accent);
+	overflow: auto;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 12px;
+	line-height: 19px;
+	white-space: pre-wrap;
+	word-break: break-all;
+	overflow-wrap: break-word;
+}
+.rep-editor-input:focus-visible {
+	outline: none;
+}
+
+/* --- sitemap tree --- */
+.sitemap {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+.sitemap-tree {
+	width: 55%;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid var(--line);
+}
+.sitemap-controls {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bar);
+}
+.sitemap-check {
+	display: inline-flex;
+	gap: 5px;
+	align-items: center;
+	font-size: 12px;
+}
+.sitemap-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 4px 0;
+}
+.tree-row {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	justify-content: flex-start;
+	width: 100%;
+	text-align: left;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 3px;
+	padding: 2px 8px;
+	font: inherit;
+	font-size: 12px;
+	cursor: default;
+	color: var(--text);
+	white-space: nowrap;
+	overflow: hidden;
+}
+.tree-row:hover {
+	background: var(--navHover);
+}
+.tree-row.is-selected {
+	background: var(--selNav);
+}
+.tree-host {
+	font-weight: 600;
+}
+.tree-folder {
+	color: var(--accent);
+}
+.tree-chev {
+	display: inline-block;
+	width: 10px;
+	color: var(--text2);
+	font-size: 10px;
+}
+.tree-method {
+	color: var(--method);
+	width: 44px;
+	flex: 0 0 44px;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
+}
+.tree-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.tree-meta {
+	color: var(--text2);
+	font-size: 11px;
+}
+.tree-statuses {
+	display: inline-flex;
+	gap: 4px;
+	margin-left: auto;
+	padding-right: 8px;
+}
+.tree-status {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11px;
+}
+.tree-scheme {
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11px;
+}
+.sitemap-detail {
+	flex: 1;
+	min-width: 0;
+	overflow-y: auto;
+	padding: 8px;
+}
+.sitemap-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+.sitemap-table th {
+	padding: 3px 8px;
+	border-bottom: 1px solid var(--line);
+}
+.sitemap-table td {
+	padding: 3px 8px;
+	border-bottom: 1px solid var(--line);
+}
+
+/* --- export dialog --- */
+.modal-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.4);
+}
+.modal {
+	display: flex;
+	flex-direction: column;
+	width: min(760px, 92vw);
+	max-height: 84vh;
+	background: var(--bg);
+	border: 1px solid var(--lineStrong);
+	border-radius: 8px;
+	box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+	overflow: hidden;
+}
+.modal-head {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bar);
+}
+.modal-head .detail-actions {
+	margin-left: auto;
+}
+.modal-code {
+	flex: 1;
+	margin: 0;
+	padding: 10px 12px;
+	overflow: auto;
+	white-space: pre-wrap;
+	word-break: break-all;
+	user-select: all;
+}
+
+/* syntax colors for the wire panes (HttpView, Repeater editor) */
+.wire-pane .hl-method {
+	color: var(--accent);
+}
+.wire-pane .hl-scheme-https {
+	color: var(--green);
+}
+.wire-pane .hl-scheme-http {
+	color: var(--orange);
+}
+
+/* --- scrollbars: thin, overlay style --- */
+::-webkit-scrollbar {
+	width: 10px;
+	height: 10px;
+}
+::-webkit-scrollbar-thumb {
+	background: var(--lineStrong);
+	border-radius: 6px;
+	border: 3px solid transparent;
+	background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+	background: var(--text2);
+	background-clip: padding-box;
+	border: 3px solid transparent;
+}
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+::-webkit-scrollbar-corner {
+	background: transparent;
+}
+
+::selection {
+	background: var(--ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	button,
+	a.tb-btn {
+		transition: none;
+	}
+	.chev {
+		transition: none;
+	}
+	.menu {
+		animation: none;
+	}
+}
+
+/* --- responsive ------------------------------------------------------------
+ * Window-width breakpoints: xl ≥1280 (current design), lg 1024–1279,
+ * md 800–1023 (icon rail), sm 640–799 (overlay drawer). Component-level
+ * narrowing (panes, table columns) uses container queries near each
+ * component instead of more window breakpoints.
+ */
+@media (max-width: 1279px) {
+	.app {
+		--sidebar-w: 172px;
+	}
+	.view-subtitle {
+		display: none;
+	}
+	/* secondary toolbar buttons go icon-only: the label span is hidden,
+	 * aria-label / title still name the action */
+	.toolbar .tb-label {
+		display: none;
+	}
+	.toolbar .search {
+		max-width: 150px;
+	}
+}
+
+/* md: sidebar becomes a 52px icon rail — icons centered, labels kept in
+ * the DOM for screen readers but visually hidden, group titles reduced
+ * to a 1px divider, native tooltips via title */
+@media (max-width: 1023px) and (min-width: 800px) {
+	.app {
+		--sidebar-w: 52px;
+	}
+	.sidebar {
+		padding: 0;
+	}
+	.sidebar-titlebar {
+		padding: 0;
+		justify-content: center;
+	}
+	.traffic {
+		display: none;
+	}
+	.sidebar-nav {
+		padding: 0 5px 12px;
+	}
+	.nav-group {
+		align-items: stretch;
+	}
+	.nav-title {
+		height: 1px;
+		padding: 0;
+		margin: 8px 6px;
+		background: var(--lineStrong);
+		font-size: 0;
+		color: transparent;
+		overflow: hidden;
+		user-select: none;
+	}
+	.nav-btn {
+		justify-content: center;
+		gap: 0;
+		padding: 0;
+	}
+	.nav-btn .nav-label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+		border: 0;
+	}
+}
+
+/* sm-only toolbar toggle: the sidebar's own toggle is off-canvas when the
+ * drawer is closed, so the toolbar carries the opener */
+.drawer-toggle {
+	display: none;
+}
+@media (max-width: 799px) {
+	.drawer-toggle {
+		display: inline-flex;
+	}
+}
+
+/* sm: the sidebar is an overlay drawer — hidden by default, slides in
+ * over a backdrop; the toolbar toggle opens it, item click / Esc / backdrop
+ * close it (logic in App.tsx) */
+@media (max-width: 799px) {
+	.sidebar {
+		position: fixed;
+		inset: 0 auto 0 0;
+		z-index: 40;
+		width: 220px;
+		flex: 0 0 220px;
+		transform: translateX(-100%);
+		visibility: hidden;
+		transition:
+			transform 160ms ease-out,
+			visibility 160ms;
+		border-right: 1px solid var(--lineStrong);
+		box-shadow: 6px 0 24px rgba(0, 0, 0, 0.25);
+	}
+	.sidebar:not(.collapsed) {
+		transform: none;
+		visibility: visible;
+	}
+	.sidebar-backdrop {
+		display: block;
+		position: fixed;
+		inset: 0;
+		z-index: 39;
+		background: rgba(0, 0, 0, 0.35);
+	}
+	/* the toolbar may take a second row when the title + buttons compete */
+	.toolbar {
+		min-height: 44px;
+		height: auto;
+		padding-block: 6px;
+	}
+}
+
+/* desktop collapse: slide the sidebar out with a negative margin (the
+ * inner width never changes, so nothing reflows mid-animation); visibility
+ * flips after the slide so the element leaves the tab order only once it
+ * is really gone. The toolbar toggle reappears while collapsed. */
+@media (min-width: 800px) {
+	.sidebar {
+		transition:
+			margin-left 160ms ease-out,
+			border-color 160ms ease-out,
+			visibility 0s;
+	}
+	.sidebar.collapsed {
+		margin-left: calc(-1 * var(--sidebar-w));
+		border-right-color: transparent;
+		transition:
+			margin-left 160ms ease-out,
+			border-color 160ms ease-out,
+			visibility 0s 160ms;
+	}
+	.sidebar.collapsed ~ .main .drawer-toggle {
+		display: inline-flex;
+	}
+}
+
+/* short windows: compress the chrome so the content keeps the space */
+@media (max-height: 560px) {
+	.toolbar {
+		min-height: 40px;
+	}
+	.sidebar-titlebar {
+		height: 40px;
+		flex: 0 0 40px;
+	}
+	.statusbar {
+		height: 22px;
+		flex: 0 0 22px;
+	}
+	.pane-head {
+		height: 26px;
+		flex: 0 0 26px;
+	}
+	.rep-pane-head {
+		min-height: 26px;
+	}
+	.rep-pane-foot {
+		min-height: 28px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sidebar,
+	.sidebar-backdrop {
+		transition: none;
+	}
+}
+
+/* --- repeater: container queries -------------------------------------------
+ * The panes react to the Repeater tab's own width (rep-root) and each pane
+ * to its own width (rep-pane), so a 700px window and a 700px half of a
+ * split behave the same. */
+@container rep-root (max-width: 759px) {
+	/* stacked panes: one column, each row at least 240px, separator
+	 * moves from the side to the bottom */
+	.rep-panes {
+		grid-template-columns: 1fr;
+		grid-auto-rows: minmax(240px, 1fr);
+	}
+	.rep-pane {
+		border-right: none;
+		border-bottom: 1px solid var(--line);
+	}
+	.rep-pane:last-child {
+		border-bottom: none;
+	}
+}
+@container rep-pane (max-width: 419px) {
+	/* secondary info hides first: the flow number and the History word */
+	.rep-flow,
+	.rep-history-label {
+		display: none;
+	}
+}
+@container rep-pane (max-width: 479px) {
+	/* narrow pane: the line-number gutter gives up 8px */
+	.rep-code-row {
+		grid-template-columns: 32px minmax(0, 1fr);
+	}
+	.rep-editor-input {
+		padding-left: 32px;
+	}
+}
+/* tabs cap at 180px once the window leaves xl territory */
+@media (max-width: 1023px) {
+	.rep-tab {
+		max-width: 180px;
+	}
+}
+/* sm: the scope indicator drops below the target input (own full row),
+ * Send stays on the input row */
+@media (max-width: 799px) {
+	.rep-scope {
+		order: 5;
+		flex-basis: 100%;
+	}
+}
+
+/* --- history: container queries --------------------------------------------
+ * The flow table reacts to the History view's own width: columns drop
+ * (Length, then Host) before anything scrolls horizontally. Below 480px
+ * the table keeps a 480px minimum and scrolls inside its box. */
+@container history-root (max-width: 899px) {
+	.flow-table {
+		--flow-cols: 16px 38px 60px 180px minmax(180px, 1fr) 58px;
+	}
+	.flow-head > :nth-child(7),
+	.flow-row > :nth-child(7) {
+		display: none;
+	}
+}
+@container history-root (max-width: 639px) {
+	.flow-table {
+		--flow-cols: 16px 38px 60px minmax(140px, 1fr) 58px;
+	}
+	.flow-head > :nth-child(4),
+	.flow-row > :nth-child(4) {
+		display: none;
+	}
+	.flow-row .path-host {
+		display: inline;
+	}
+	/* below 480px of container width the table keeps a usable minimum and
+	 * scrolls horizontally inside its own box (never the page) */
+	.flow-head,
+	.flow-rows,
+	.flow-row {
+		min-width: 480px;
+	}
+}
+/* the request/response detail split stacks like the Repeater panes */
+@container history-root (max-width: 759px) {
+	.detail-split {
+		grid-template-columns: 1fr;
+	}
+	.detail-pane {
+		border-right: none;
+		border-bottom: 1px solid var(--line);
+	}
+	.detail-pane:last-child {
+		border-right: none;
+		border-bottom: none;
+	}
 }

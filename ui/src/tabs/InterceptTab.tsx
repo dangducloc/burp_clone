@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import type { InterceptItem, InterceptItemDetail } from "./types";
+import { api } from "../lib/api";
+import { crlfHead } from "../lib/text";
+import type { InterceptItem, InterceptItemDetail } from "../lib/types";
 
 interface Props {
 	/** Bumped by the app on every intercept WS event; refetches the queue. */
@@ -21,19 +22,6 @@ interface Editor {
 function metaStr(item: InterceptItem, key: string): string {
 	const v = item.meta[key];
 	return v === undefined || v === null ? "" : String(v);
-}
-
-/**
- * The DOM textarea API strips \r (HTML spec), so anything typed or pasted
- * ends up LF-only — most servers reject that. Normalize the head back to
- * CRLF on send; the body is left untouched (binary-safe).
- * @param {string} text
- * @returns {string}
- */
-function crlfHead(text: string): string {
-	const m = /\r?\n\r?\n/.exec(text);
-	const headEnd = m === null ? text.length : (m.index ?? 0) + m[0].length;
-	return text.slice(0, headEnd).replace(/\r?\n/g, "\r\n") + text.slice(headEnd);
 }
 
 /** Intercept queue (M5): each held request/response waits here until the
@@ -104,7 +92,7 @@ export function InterceptTab({ version, run }: Props) {
 			<div
 				style={{
 					width: "46%",
-					borderRight: "1px solid #2c313a",
+					borderRight: "1px solid var(--line)",
 					display: "flex",
 					flexDirection: "column",
 				}}
@@ -115,7 +103,7 @@ export function InterceptTab({ version, run }: Props) {
 						gap: 8,
 						padding: 8,
 						alignItems: "center",
-						borderBottom: "1px solid #2c313a",
+						borderBottom: "1px solid var(--line)",
 					}}
 				>
 					<span className={`badge ${enabled ? "in" : "out"}`}>
@@ -159,9 +147,9 @@ export function InterceptTab({ version, run }: Props) {
 								padding: "4px 8px",
 								cursor: "pointer",
 								textAlign: "left",
-								background: sel?.id === item.id ? "#262a33" : undefined,
+								background: sel?.id === item.id ? "var(--sel-bg)" : undefined,
 								border: "none",
-								borderBottom: "1px solid #1b1e24",
+								borderBottom: "1px solid var(--bg-input)",
 								alignItems: "center",
 							}}
 						>
@@ -207,7 +195,7 @@ export function InterceptTab({ version, run }: Props) {
 								gap: 6,
 								padding: 8,
 								alignItems: "center",
-								borderBottom: "1px solid #2c313a",
+								borderBottom: "1px solid var(--line)",
 							}}
 						>
 							<strong>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import type { Macro } from "./types";
+import { api } from "../lib/api";
+import { crlfHead } from "../lib/text";
+import type { Macro } from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */
@@ -77,7 +78,7 @@ export function MacrosTab({ run }: Props) {
 	const save = useCallback(() => {
 		const payload = {
 			name,
-			raw_b64: btoa(reqText),
+			raw_b64: btoa(crlfHead(reqText)),
 			extractions: extractions.filter((e) => e.name !== ""),
 			notes,
 		};
@@ -119,7 +120,7 @@ export function MacrosTab({ run }: Props) {
 				style={{
 					width: "30%",
 					overflowY: "auto",
-					borderRight: "1px solid #2c313a",
+					borderRight: "1px solid var(--line)",
 					padding: 8,
 				}}
 			>
@@ -277,8 +278,8 @@ export function MacrosTab({ run }: Props) {
 						style={{
 							margin: 0,
 							padding: 8,
-							background: "#1b1e24",
-							border: "1px solid #2c313a",
+							background: "var(--bg-input)",
+							border: "1px solid var(--line)",
 							overflow: "auto",
 							maxHeight: 160,
 							whiteSpace: "pre-wrap",

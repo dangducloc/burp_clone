@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
-import type { BrowserEvent, BrowserTab as BrowserTabInfo } from "./types";
+import { api } from "../lib/api";
+import type { BrowserEvent, BrowserTab as BrowserTabInfo } from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */

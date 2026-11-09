@@ -70,6 +70,8 @@ const MIGRATIONS_DIR = join(__dirname, "migrations");
  * @property {number | null} [durationMs]
  * @property {Buffer | null} [resHead] - response head bytes, stored once at finish
  * @property {import("./blobs.js").StoredBody | null} [resBody] - stored response body form
+ * @property {string | null} [reqContentType] - Content-Type of the request body
+ * @property {string | null} [resContentType] - Content-Type of the response body
  */
 
 /**
@@ -251,7 +253,9 @@ export function finishFlow(db, id, patch = {}) {
 			 SET state = @state, error = @error, status = COALESCE(@status, status), duration_ms = @durationMs,
 			     res_head = COALESCE(@resHead, res_head), res_body = @resBody, res_body_ref = @resBodyRef,
 			     res_body_len = @resBodyLen, res_body_seen = @resBodySeen,
-			     res_body_truncated = @resBodyTruncated
+			     res_body_truncated = @resBodyTruncated,
+			     req_content_type = COALESCE(@reqContentType, req_content_type),
+			     res_content_type = COALESCE(@resContentType, res_content_type)
 			 WHERE id = @id AND state = 'pending'`,
 		)
 		.run({
@@ -266,6 +270,8 @@ export function finishFlow(db, id, patch = {}) {
 			resBodyLen: body.len,
 			resBodySeen: body.seen,
 			resBodyTruncated: body.truncated,
+			reqContentType: patch.reqContentType ?? null,
+			resContentType: patch.resContentType ?? null,
 		});
 	return info.changes === 1;
 }
@@ -634,6 +640,19 @@ export function deleteFlows(db, ids) {
 	const info = db
 		.prepare(`DELETE FROM flow WHERE id IN (${placeholders})`)
 		.run(...ids);
+	return Number(info.changes);
+}
+
+/**
+ * Deletes every flow (history clear). Same semantics as {@link deleteFlows}
+ * but without the id-list limit — a large project has more flows than the
+ * 10 000 parameter cap a bulk delete can carry.
+ * @param {import("better-sqlite3").Database} db
+ * @returns {number} number of flows deleted
+ */
+export function clearFlows(db) {
+	db.prepare("DELETE FROM flow_text").run();
+	const info = db.prepare("DELETE FROM flow").run();
 	return Number(info.changes);
 }
 

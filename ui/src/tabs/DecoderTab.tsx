@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "./api";
+import { api } from "../lib/api";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */

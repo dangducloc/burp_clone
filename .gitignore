@@ -25,3 +25,4 @@ profiles/
 graphify-out/
 tests/fuzz/corpus/
 .playwright-mcp/
+.agents/

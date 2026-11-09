@@ -97,8 +97,33 @@ export const api = {
 		const res = await fetch(`/v1/flows/${id}/body?side=${side}`);
 		return res.ok ? res.text() : null;
 	},
+	/** Decoded view: chunked framing removed, content-encoding undone —
+	 * readable text for gzip/brotli bodies (the raw views stay byte-faithful). */
+	getBodyDecoded: async (
+		id: number,
+		side: "req" | "res",
+	): Promise<string | null> => {
+		const res = await fetch(`/v1/flows/${id}/body?side=${side}&decoded=1`);
+		return res.ok ? res.text() : null;
+	},
+	/** The Render preview: the engine serves the prepared document (decoded
+	 * body, base injected, inert CSP) from this URL. */
+	renderUrl: (id: number, side: "req" | "res") =>
+		`/v1/flows/${id}/render?side=${side}`,
+	/** Whether the engine can preview the body (html or image), and as what. */
+	renderMeta: async (id: number, side: "req" | "res") => {
+		const res = await fetch(`/v1/flows/${id}/render?side=${side}&meta=1`);
+		if (!res.ok) return { renderable: false, kind: null };
+		return (await res.json()) as {
+			renderable: boolean;
+			kind: "html" | "image" | null;
+		};
+	},
 	deleteFlows: (ids: number[]) =>
 		send<{ deleted: number }>("DELETE", "/v1/flows", { ids }),
+	/** History clear: deletes every flow at once (no id-list cap). */
+	clearFlows: () =>
+		send<{ deleted: number }>("DELETE", "/v1/flows", { all: true }),
 	patchFlow: (
 		id: number,
 		patch: { tags?: string[]; notes?: string; in_scope?: boolean },
@@ -166,7 +191,10 @@ export const api = {
 			input_b64: inputB64,
 		}),
 	openBrowser: (url?: string) =>
-		send<{ pid: number }>("POST", "/v1/browser/open", { url }),
+		send<{
+			pid: number;
+			debugPort?: number;
+		}>("POST", "/v1/browser/open", { url }),
 	browserTabs: () => get<{ tabs: BrowserTab[] }>("/v1/browser/tabs"),
 	startIntruderJob: (body: {
 		raw_b64: string;
@@ -232,7 +260,35 @@ export const api = {
 			raw_b64: rawB64,
 			macro_ids: macroIds,
 		}),
-	sitemap: () => get<Sitemap>("/v1/sitemap"),
+	sitemap: (params?: { in_scope?: boolean }) =>
+		get<Sitemap>(`/v1/sitemap${params?.in_scope ? "?in_scope=1" : ""}`),
+	/** Export a flow's request as a replayable script (curl / Python). */
+	exportRequest: (flowId: number, format: "curl" | "python") =>
+		send<{ format: string; code: string }>("POST", "/v1/export", {
+			flow_id: flowId,
+			format,
+		}),
+	/** Upload a project snapshot file; its flows are merged into the live
+	 * project (nothing is deleted). */
+	importProject: async (file: File) => {
+		const res = await fetch("/v1/project/import", {
+			method: "POST",
+			headers: { "content-type": "application/octet-stream" },
+			body: file,
+		});
+		if (!res.ok) {
+			const reason = await explain(res);
+			throw new Error(
+				`project import -> ${res.status}${reason === "" ? "" : ` ${reason}`}`,
+			);
+		}
+		return (await res.json()) as {
+			flows: number;
+			findings: number;
+			events: number;
+			blobs: number;
+		};
+	},
 	compare: (
 		a: { flow_id: number; side: "req" | "res" },
 		b: { flow_id: number; side: "req" | "res" },
