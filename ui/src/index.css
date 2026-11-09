@@ -309,7 +309,16 @@ textarea {
 	min-width: 0;
 }
 .sidebar.collapsed {
-	display: none;
+	/* desktop (≥800px) collapses by sliding out with a negative margin so
+	 * the width animates and the inner layout never reflows (see the
+	 * shell media queries below); the sm drawer slides with transform.
+	 * pointer-events drop immediately so the sliding-out panel can never
+	 * swallow a click aimed at what is underneath. */
+	visibility: hidden;
+	pointer-events: none;
+}
+.sidebar:not(.collapsed) {
+	visibility: visible;
 }
 /* dim layer behind the sm overlay drawer; invisible outside sm */
 .sidebar-backdrop {
@@ -1805,14 +1814,16 @@ textarea {
 .drawer-toggle {
 	display: none;
 }
+@media (max-width: 799px) {
+	.drawer-toggle {
+		display: inline-flex;
+	}
+}
 
 /* sm: the sidebar is an overlay drawer — hidden by default, slides in
  * over a backdrop; the toolbar toggle opens it, item click / Esc / backdrop
  * close it (logic in App.tsx) */
 @media (max-width: 799px) {
-	.drawer-toggle {
-		display: inline-flex;
-	}
 	.sidebar {
 		position: fixed;
 		inset: 0 auto 0 0;
@@ -1826,10 +1837,6 @@ textarea {
 			visibility 160ms;
 		border-right: 1px solid var(--lineStrong);
 		box-shadow: 6px 0 24px rgba(0, 0, 0, 0.25);
-	}
-	.sidebar.collapsed {
-		/* keep it renderable so the slide transition can run */
-		display: flex;
 	}
 	.sidebar:not(.collapsed) {
 		transform: none;
@@ -1847,6 +1854,30 @@ textarea {
 		min-height: 44px;
 		height: auto;
 		padding-block: 6px;
+	}
+}
+
+/* desktop collapse: slide the sidebar out with a negative margin (the
+ * inner width never changes, so nothing reflows mid-animation); visibility
+ * flips after the slide so the element leaves the tab order only once it
+ * is really gone. The toolbar toggle reappears while collapsed. */
+@media (min-width: 800px) {
+	.sidebar {
+		transition:
+			margin-left 160ms ease-out,
+			border-color 160ms ease-out,
+			visibility 0s;
+	}
+	.sidebar.collapsed {
+		margin-left: calc(-1 * var(--sidebar-w));
+		border-right-color: transparent;
+		transition:
+			margin-left 160ms ease-out,
+			border-color 160ms ease-out,
+			visibility 0s 160ms;
+	}
+	.sidebar.collapsed ~ .main .drawer-toggle {
+		display: inline-flex;
 	}
 }
 

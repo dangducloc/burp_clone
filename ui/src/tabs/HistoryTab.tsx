@@ -251,7 +251,7 @@ export function HistoryTab({
 									className={cls}
 									style={{ top: (start + i) * ROW_H }}
 									onClick={() => run(openFlow(flow.id))}
-									title={`${flow.source} � ${flow.method} ${flow.scheme}://${flow.host}${flow.target}`}
+									title={`${flow.source} - ${flow.method} ${flow.scheme}://${flow.host}${flow.target}`}
 								>
 									<span
 										className={inScope ? "scope-dot" : "scope-dot out"}
@@ -293,7 +293,7 @@ export function HistoryTab({
 									<span className="mono-cell">
 										{flow.res_body_len > 0
 											? `${Math.max(1, Math.round(flow.res_body_len / 1024))}k`
-											: "�"}
+											: "-"}
 									</span>
 								</button>
 							);
@@ -358,7 +358,7 @@ export function HistoryTab({
 										onClick={() => sendToRepeater(selected)}
 										title="send this request to Repeater"
 									>
-										? Repeater
+										+ Repeater
 									</button>
 									<button
 										type="button"
@@ -440,7 +440,7 @@ export function HistoryTab({
 							<div className="pane-body">
 								{view === "render" && renderable ? (
 									renderMeta === null ? (
-										<span className="muted">loading preview�</span>
+										<span className="muted">loading preview-</span>
 									) : renderMeta.renderable ? (
 										<HtmlFrame src={api.renderUrl(selected.id, "res")} />
 									) : (

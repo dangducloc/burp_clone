@@ -270,7 +270,9 @@ export function App() {
 						aria-label="Toggle sidebar"
 						aria-expanded={sidebarOpen}
 						title="Toggle sidebar"
-						onClick={() => setSidebarOpen((v) => !v)}
+						onClick={() =>
+							sidebarOpen ? closeSidebar() : setSidebarOpen(true)
+						}
 					>
 						<Icon name="sidebar" size={15} />
 					</button>
@@ -301,9 +303,9 @@ export function App() {
 			</aside>
 			<div className="main">
 				<div className="toolbar">
-					{/* sm-only toggle: when the sidebar is an off-canvas drawer its
-					 * own toggle is off-screen too, so the toolbar carries the
-					 * opener (and the focus-return target) */}
+					{/* sidebar opener: always visible on the sm drawer (the
+					 * sidebar's own toggle is off-canvas when it is closed) and
+					 * on wider windows whenever the sidebar is collapsed */}
 					<button
 						type="button"
 						ref={toggleRef}
