@@ -1,4 +1,9 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+	parseSitemapFromMarkdown,
+	SitemapCard,
+} from "../components/ChatSitemap";
+import { Markdown } from "../components/Markdown";
 import { api } from "../lib/api";
 import { Icon } from "../lib/icons";
 import type {
@@ -15,73 +20,90 @@ interface Props {
 	pinFlow: { flowId: number; seq: number } | null;
 }
 
-/**
- * Flattens model markdown to safe text: link/image syntax becomes plain
- * text. The chat renders NO anchors and NO images — the M8 rule that the
- * chat UI never renders remote images or links is enforced by construction
- * (there is no HTML renderer, no dangerouslySetInnerHTML, anywhere).
- */
-function flattenMarkdown(text: string): string {
-	return text
-		.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, "[image not rendered: $2]")
-		.replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, "$1 ($2)");
+/** "15701" reads better as "15.7 KB" (decimal, like the status bar). */
+function fmtBytes(n: number): string {
+	return n >= 1000 ? `${(n / 1000).toFixed(1)} KB` : `${n} B`;
 }
 
-/** Assistant text: fenced blocks become <code>, the rest pre-wrapped text. */
-function AssistantText({ text }: { text: string }) {
-	const parts = flattenMarkdown(text).split("```");
+/**
+ * One chip per tool call, above the assistant text that used it. The pill
+ * expands to the tool's input JSON — raw tool OUTPUT is not persisted
+ * engine-side (only byte counts), so the panel shows what the model asked
+ * for; get_sitemap data is visualized by the sitemap card in the answer.
+ */
+function ToolChipList({ tools }: { tools: ChatToolCall[] }) {
+	if (tools.length === 0) return null;
 	return (
-		<>
-			{parts.map((part, i) => {
-				const fenced = i % 2 === 1;
-				// biome-ignore lint/suspicious/noArrayIndexKey: static markdown
-				// split — the parts never reorder and hold no state
-				return (
-					<Fragment key={i}>
-						{fenced ? (
-							<pre
-								style={{
-									margin: "4px 0",
-									padding: 8,
-									overflowX: "auto",
-									fontSize: 12,
-									border: "1px solid var(--border, #ccc)",
-									borderRadius: 6,
-									whiteSpace: "pre",
-								}}
-							>
-								<code>{part.replace(/^\w*\n/, "")}</code>
-							</pre>
-						) : (
-							<span style={{ whiteSpace: "pre-wrap" }}>{part}</span>
-						)}
-					</Fragment>
-				);
-			})}
-		</>
+		<div className="chat-tools">
+			{tools.map((t) => (
+				<details key={t.id} className="chat-tool">
+					<summary className="chat-tool-chip">
+						<span
+							className={`chat-tool-state ${t.bytes > 0 ? "done" : "run"}`}
+							aria-hidden="true"
+						>
+							{t.bytes > 0 ? "✓" : <span className="chat-spin" />}
+						</span>
+						<span className="chat-tool-name">{t.name}</span>
+						<span className="chat-tool-size">
+							{t.bytes > 0 ? fmtBytes(t.bytes) : "…"}
+						</span>
+					</summary>
+					<pre className="chat-tool-out">
+						{JSON.stringify(t.input, null, 2)}
+					</pre>
+					<div className="chat-tool-note muted">
+						tool output is not persisted — the engine re-fetches it on demand
+					</div>
+				</details>
+			))}
+		</div>
 	);
 }
 
-function ToolChips({ tools }: { tools: ChatToolCall[] }) {
-	if (tools.length === 0) return null;
+/** Assistant turn: chips, markdown (or sitemap cards), quiet actions row. */
+function AssistantMessage({
+	m,
+	showUsage,
+}: {
+	m: ChatMessage;
+	showUsage: boolean;
+}) {
+	const parsed = parseSitemapFromMarkdown(m.content);
+	const usageVisible =
+		showUsage ||
+		(m.usage !== null &&
+			(m.usage.promptTokens > 0 || m.usage.completionTokens > 0));
+	const copy = () => {
+		void navigator.clipboard.writeText(m.content).catch(() => {});
+	};
 	return (
-		<div style={{ display: "flex", flexWrap: "wrap", gap: 4, margin: "4px 0" }}>
-			{tools.map((t) => (
-				<span
-					key={t.id}
-					className="mono-cell muted"
-					title={JSON.stringify(t.input)}
-					style={{
-						fontSize: 11,
-						padding: "1px 6px",
-						border: "1px solid var(--border, #ccc)",
-						borderRadius: 10,
-					}}
+		<div className="chat-msg-assistant">
+			<ToolChipList tools={m.tool_calls} />
+			{parsed === null ? (
+				<Markdown text={m.content} />
+			) : (
+				<>
+					{parsed.rest !== "" && <Markdown text={parsed.rest} />}
+					<SitemapCard hosts={parsed.hosts} />
+				</>
+			)}
+			<div className="chat-msg-actions">
+				<button
+					type="button"
+					className="icon-btn"
+					aria-label="Copy message"
+					title="Copy message"
+					onClick={copy}
 				>
-					{t.name}
-					{t.bytes > 0 ? ` · ${t.bytes}B` : " …"}
-				</span>
-			))}
+					<Icon name="copy" size={12} />
+				</button>
+				{usageVisible && m.usage !== null && (
+					<span className="chat-usage">
+						{m.usage.promptTokens} + {m.usage.completionTokens} tok
+					</span>
+				)}
+			</div>
 		</div>
 	);
 }
@@ -489,95 +511,68 @@ export function ChatTab({ run, pinFlow }: Props) {
 					>
 						<div className="chat-thread-col">
 							{messages.length === 0 && !streaming && (
-								<div className="pane-body muted">
-									Ask questions about the recorded traffic. The assistant sees
-									tool outputs only — wrapped as untrusted data, size-capped.
+								<div className="chat-empty">
+									<Icon name="chat" size={22} className="chat-empty-icon" />
+									<div className="chat-empty-title">
+										Ask about the recorded traffic
+									</div>
+									<div className="chat-empty-hint">
+										The assistant reads the proxy history through read-only
+										tools. Tool outputs are wrapped as untrusted data and
+										size-capped.
+									</div>
 								</div>
 							)}
 							{messages.map((m) => (
-								<div key={m.id}>
+								<div key={m.id} className="chat-msg">
 									{m.pinned_flow_ids.length > 0 && (
-										<div className="mono-cell muted" style={{ fontSize: 11 }}>
+										<div className="chat-pins-note">
 											pinned flows: {m.pinned_flow_ids.join(", ")}
 										</div>
 									)}
-									<div
-										style={{
-											alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-											maxWidth: "90%",
-											padding: "6px 10px",
-											borderRadius: 8,
-											border: "1px solid var(--border, #ccc)",
-											background:
-												m.role === "user"
-													? "var(--hover, rgba(128,128,128,0.12))"
-													: undefined,
-										}}
-									>
-										{m.role === "assistant" ? (
-											<AssistantText text={m.content} />
-										) : (
-											<span style={{ whiteSpace: "pre-wrap" }}>
-												{m.content}
-											</span>
-										)}
-									</div>
-									{m.role === "assistant" && (
-										<>
-											<ToolChips tools={m.tool_calls} />
-											{m.usage !== null && (
-												<div
-													className="mono-cell muted"
-													style={{ fontSize: 11 }}
-												>
-													{m.usage.promptTokens}+{m.usage.completionTokens} tok
-												</div>
-											)}
-										</>
+									{m.role === "user" ? (
+										<div className="chat-msg-user">{m.content}</div>
+									) : (
+										<AssistantMessage m={m} showUsage={showUsage} />
 									)}
 								</div>
 							))}
 
 							{/* live turn while streaming */}
 							{streaming && (
-								<div>
+								<div className="chat-msg">
 									{pendingUser !== null && (
-										<div
-											style={{
-												alignSelf: "flex-end",
-												maxWidth: "90%",
-												padding: "6px 10px",
-												borderRadius: 8,
-												border: "1px solid var(--border, #ccc)",
-												background: "var(--hover, rgba(128,128,128,0.12))",
-											}}
-										>
-											<span style={{ whiteSpace: "pre-wrap" }}>
-												{pendingUser}
-											</span>
-										</div>
+										<div className="chat-msg-user">{pendingUser}</div>
 									)}
-									<ToolChips tools={liveTools} />
-									{liveText !== "" && (
-										<div
-											style={{
-												maxWidth: "90%",
-												padding: "6px 10px",
-												borderRadius: 8,
-												border: "1px solid var(--border, #ccc)",
-											}}
-										>
-											<AssistantText text={liveText} />
+									<ToolChipList tools={liveTools} />
+									{liveText !== "" ? (
+										<div className="chat-msg-assistant">
+											<Markdown text={liveText} />
+										</div>
+									) : (
+										<div className="chat-thinking">
+											<span className="chat-dots" aria-hidden="true">
+												<i />
+												<i />
+												<i />
+											</span>
+											Thinking
 										</div>
 									)}
 								</div>
 							)}
 
 							{streamError !== null && (
-								<div className="errorbar">
+								<div className="chat-error">
+									<Icon name="alert" size={13} />
 									<span style={{ flex: 1 }}>{streamError}</span>
-									<button type="button" onClick={() => setStreamError(null)}>
-										dismiss
+									<button
+										type="button"
+										className="icon-btn"
+										aria-label="Dismiss error"
+										onClick={() => setStreamError(null)}
+									>
+										<Icon name="x" size={10} />
 									</button>
 								</div>
 							)}
