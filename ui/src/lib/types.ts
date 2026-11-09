@@ -258,3 +258,55 @@ export interface HistoryFilters {
 	source: string;
 	inScope: string;
 }
+
+// ---- chat (M8, read-only) ----------------------------------------------
+
+export interface ChatSession {
+	id: number;
+	created_ms: number;
+	title: string;
+}
+
+export interface ChatToolCall {
+	id: string;
+	name: string;
+	input: unknown;
+	bytes: number;
+}
+
+export interface ChatUsage {
+	promptTokens: number;
+	completionTokens: number;
+}
+
+export interface ChatMessage {
+	id: number;
+	ts_ms: number;
+	role: "user" | "assistant";
+	content: string;
+	tool_calls: ChatToolCall[];
+	usage: ChatUsage | null;
+	pinned_flow_ids: number[];
+}
+
+export interface ChatProviderInfo {
+	configured: boolean;
+	id?: string;
+	model?: string;
+}
+
+/** One SSE frame of a chat run (mirrors the engine's ChatEvent). */
+export type ChatStreamEvent =
+	| { type: "start"; userMessageId: number }
+	| { type: "round"; round: number }
+	| { type: "delta"; text: string }
+	| { type: "tool-call"; id: string; name: string; input: unknown }
+	| { type: "tool-result"; id: string; name: string; bytes: number }
+	| {
+			type: "done";
+			messageId: number;
+			usage: ChatUsage;
+			toolCalls: ChatToolCall[];
+			rounds: number;
+	  }
+	| { type: "error"; code?: string; message: string };

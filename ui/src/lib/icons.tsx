@@ -33,6 +33,7 @@ const PATHS = {
 	chevronsUpDown: "M5 6.2L8 3.2l3 3M5 9.8l3 3 3-3",
 	file: "M4.5 1.5h4l3 3v10h-7zM8.5 1.5v3h3M6.5 8h3.5M6.5 10.5h3.5",
 	sidebar: "M2.5 3h11v10h-11zM6 3v10",
+	chat: "M2.5 3.5h11v7.5H7.5L4.5 14v-3h-2zM5 6.5h6M5 8.5h4",
 } as const;
 
 export type IconName = keyof typeof PATHS;

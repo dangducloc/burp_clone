@@ -38,6 +38,18 @@ import { IntruderManager } from "../tools/intruder/manager.js";
 const args = process.argv.slice(2);
 const command = args[0];
 
+// The chatbot provider (M8) is configured through .env — load it before any
+// command dispatch so `bc serve` / `bc mcp` get the keys without --env-file
+// flags. Imports above have no env reads at module top level, and the
+// provider config is read lazily at request time, so this ordering holds.
+// A missing .env is fine (loadEnvFile throws); real environment variables
+// were already set and are not overridden.
+try {
+	process.loadEnvFile(".env");
+} catch {
+	// no .env file — everything stays defaultable
+}
+
 /** @param {string} name @returns {string | undefined} */
 function flagValue(name) {
 	const index = args.indexOf(name);

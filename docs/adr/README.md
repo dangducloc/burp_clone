@@ -4,9 +4,9 @@
 
 Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reached.
 
-## Status (2026-10-29)
+## Status (2026-11-09)
 
-Gate A **PASS** (2026-10-21) and Gate B **PASS** (2026-10-25). ADR-7 and ADR-S1 are the only two still unwritten, and both belong to the optional AI phase — which starts only after M10/M12 and only if the S1 spike says yes.
+Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09) — the AI phase (M8 → M11, Gate C) has started. ADR-7 is the only ADR still unwritten; it lands at M11.
 
 ## Planned ADR index
 
@@ -27,9 +27,9 @@ Gate A **PASS** (2026-10-21) and Gate B **PASS** (2026-10-25). ADR-7 and ADR-S1 
 | ADR-11 | RE2 for all regex on untrusted data | Done at M5 — [adr-011](./adr-011-re2-untrusted-regex.md) |
 | ADR-12 | Dual goal: learning wins over product on conflict | Done (formalized at Gate B) — [adr-012](./adr-012-dual-goal-learning-first.md) |
 | ADR-13 | Intruder job/result persistence + worker pool over the shared sender | Done at M9 — [adr-013](./adr-013-intruder-job-persistence-and-pool.md) |
-| ADR-S1 | S1 spike outcome (go/no-go on the chatbot) | Pending — start of the AI phase |
+| ADR-S1 | S1 spike outcome (go/no-go on the chatbot) | Done — [adr-s1](./adr-s1-chatbot-go-no-go.md) |
 
-Only ADR-7 and ADR-S1 remain pending; both belong to the (optional) AI phase.
+Only ADR-7 (M11) remains.
 
 ## ADRs still to be written for upcoming milestones
 

@@ -4,7 +4,7 @@ Local-first web pentest tool: HTTP(S) MITM proxy + isolated Chromium browser + A
 
 Full roadmap and architecture: [PLAN.md](./PLAN.md) (v5 — core clone first, AI assistant last).
 
-**Status (2026-11-02):** M0–M7, M9, M10 and M12 shipped. **Gate A PASS** (2026-10-21, trustworthy proxy) and **Gate B PASS** (2026-10-25, clone usable end-to-end without AI). 296 tests green, lint + typecheck clean. Next: the optional S1 chatbot-on-HAR spike decides whether the AI phase starts at all.
+**Status (2026-11-09):** M0–M7, M9, M10 and M12 shipped. **Gate A PASS** (2026-10-21, trustworthy proxy), **Gate B PASS** (2026-10-25, clone usable end-to-end without AI), **S1 spike: GO** (2026-11-09 — see [ADR-S1](./docs/adr/adr-s1-chatbot-go-no-go.md); 15/15 eval correct without dumping bodies). 296 tests green, lint + typecheck clean. Next: M8 read-only chatbot (Vercel AI SDK, eval set as regression baseline).
 
 ## Requirements
 
@@ -56,6 +56,33 @@ The UI opens with `bc serve` running; the **Open Browser** button then launches 
 | Hooks (observe-only, ADR-14) | `GET/POST /v1/hooks`, `PATCH/DELETE /v1/hooks/:id` — webhooks get a JSON snapshot, credential headers are redacted by default; the config survives a restart |
 | MCP server | `pnpm bc mcp` — stdio server with the same tools as the REST API; out-of-scope sends are refused by the engine and audited |
 
+## Chat (M8, read-only)
+
+The Chat tab asks questions about recorded traffic. Read-only tools only
+(`search_history`, `get_response`, `get_sitemap`, `diff_responses`), every
+tool call audited (`actor = agent`), outputs size-capped and wrapped as
+`<untrusted_http_data>`; credential headers are redacted (Set-Cookie keeps
+its cookie names). Pin flows from History ("+ Chat") as question context.
+
+| Setting (`.env`, loaded by `bc`) | Meaning |
+| --- | --- |
+| `BC_LLM_PROVIDER` | `nim` (default) or `local` — both are OpenAI-compatible |
+| `NVIDIA_API_KEY` | NIM key (the misspelled `NVDIA_NIM_API_KEY` is tolerated) |
+| `BC_NIM_MODEL` | default `z-ai/glm-5.3-flash` (S1's best) |
+| `BC_LOCAL_BASE_URL` / `BC_LOCAL_MODEL` | Ollama/LM Studio endpoint + model (e.g. `qwen3:8b`) |
+| `BC_LLM_TIMEOUT_MS` | default 120000 |
+
+Eval regression (the S1 baseline, gate 90% on the original 15 questions):
+
+```
+node docs/demos/m8-chat-eval.mjs                 # nim, original set
+node docs/demos/m8-chat-eval.mjs --set full      # all 22 questions
+node docs/demos/m8-chat-eval.mjs --provider local --model qwen3:8b
+```
+
+The traffic must match the S1 crawl (Juice Shop + DVWA + demo.testfire.net) —
+see `spikes/s1_chatbot_har/collect*.mjs`.
+
 ## Structure
 
 ```
@@ -87,7 +114,8 @@ Not everything in that tree is implemented yet. These files are still empty `exp
 | `engine/tools/repeater.js` | `engine/pipeline/sender.js` + `POST /v1/repeater/send` | — (shipped in M6) |
 | `engine/api/ws.js` | `GET /v1/events` in `engine/api/rest.js` | — (shipped in M4) |
 | `engine/proxy/upstream.js` | inline in `engine/proxy/connect.js` | — |
-| `agent/**` (`guard`, `loop`, `providers/`, `tools_schema`) | — | AI phase (S1/M8/M11) |
+| `agent/guard.js` | — | M11 (write-capable chatbot + guardrails) |
+| `spikes/s1_chatbot_har` | the S1 baseline runner | delete once M8's eval supersedes it |
 
 CA install/remove (only needed for tools outside the pinned browser): [docs/ca.md](./docs/ca.md).
 
@@ -104,6 +132,6 @@ CA install/remove (only needed for tools outside the pinned browser): [docs/ca.m
 
 ## Roadmap
 
-See [PLAN.md](./PLAN.md) for the full detail. Gates: **A** after M2 (proxy: byte-exact + TLS — PASS 2026-10-21), **B** after M7 (clone usable end-to-end without AI — PASS 2026-10-25), **S1 go/no-go** after M12 (chatbot value check), **C** after M11 (agent safety).
+See [PLAN.md](./PLAN.md) for the full detail. Gates: **A** after M2 (proxy: byte-exact + TLS — PASS 2026-10-21), **B** after M7 (clone usable end-to-end without AI — PASS 2026-10-25), **S1 go/no-go** after M12 (chatbot value check — GO 2026-11-09, [ADR-S1](./docs/adr/adr-s1-chatbot-go-no-go.md)), **C** after M11 (agent safety).
 
 Architecture decisions and their rationale: [docs/adr/](./docs/adr/README.md).

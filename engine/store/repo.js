@@ -1570,3 +1570,142 @@ export function deleteHook(db, id) {
 	const info = db.prepare("DELETE FROM hook WHERE id = ?").run(id);
 	return info.changes > 0;
 }
+
+/**
+ * @typedef {Object} ChatSessionRow
+ * @property {number} id
+ * @property {number} created_ms
+ * @property {string} title
+ */
+
+/**
+ * @typedef {Object} ChatMessageRow
+ * @property {number} id
+ * @property {number} session_id
+ * @property {number} ts_ms
+ * @property {"user" | "assistant"} role
+ * @property {string} content
+ * @property {string | null} tool_calls - JSON array [{id, name, input, bytes}]
+ * @property {string | null} usage - JSON {promptTokens, completionTokens}
+ * @property {string | null} pinned_flow_ids - JSON array of flow ids
+ */
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ title?: string, tsMs?: number }} [opts]
+ * @returns {ChatSessionRow}
+ */
+export function createChatSession(db, opts = {}) {
+	const row = {
+		id: 0,
+		created_ms: opts.tsMs ?? Date.now(),
+		title: opts.title ?? "",
+	};
+	row.id = Number(
+		db
+			.prepare(
+				"INSERT INTO chat_session (created_ms, title) VALUES (@created_ms, @title)",
+			)
+			.run(row).lastInsertRowid,
+	);
+	return row;
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} [limit]
+ * @returns {ChatSessionRow[]}
+ */
+export function listChatSessions(db, limit = 100) {
+	return /** @type {ChatSessionRow[]} */ (
+		db
+			.prepare(
+				"SELECT * FROM chat_session ORDER BY created_ms DESC, id DESC LIMIT ?",
+			)
+			.all(limit)
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {ChatSessionRow | undefined}
+ */
+export function getChatSession(db, id) {
+	return /** @type {ChatSessionRow | undefined} */ (
+		db.prepare("SELECT * FROM chat_session WHERE id = ?").get(id)
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {boolean} true when a row was deleted (messages cascade)
+ */
+export function deleteChatSession(db, id) {
+	const info = db.prepare("DELETE FROM chat_session WHERE id = ?").run(id);
+	return info.changes > 0;
+}
+
+/**
+ * @typedef {Object} ChatMessageInput
+ * @property {number} sessionId
+ * @property {"user" | "assistant"} role
+ * @property {string} content
+ * @property {{ id: string, name: string, input: unknown, bytes: number }[]} [toolCalls]
+ * @property {{ promptTokens: number, completionTokens: number }} [usage]
+ * @property {number[]} [pinnedFlowIds]
+ * @property {number} [tsMs]
+ */
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {ChatMessageInput} message
+ * @returns {ChatMessageRow}
+ */
+export function addChatMessage(db, message) {
+	const row = {
+		id: 0,
+		session_id: message.sessionId,
+		ts_ms: message.tsMs ?? Date.now(),
+		role: message.role,
+		content: message.content,
+		tool_calls:
+			message.toolCalls === undefined
+				? null
+				: JSON.stringify(message.toolCalls),
+		usage: message.usage === undefined ? null : JSON.stringify(message.usage),
+		pinned_flow_ids:
+			message.pinnedFlowIds === undefined
+				? null
+				: JSON.stringify(message.pinnedFlowIds),
+	};
+	row.id = Number(
+		db
+			.prepare(
+				`INSERT INTO chat_message (session_id, ts_ms, role, content, tool_calls, usage, pinned_flow_ids)
+				 VALUES (@session_id, @ts_ms, @role, @content, @tool_calls, @usage, @pinned_flow_ids)`,
+			)
+			.run(row).lastInsertRowid,
+	);
+	return /** @type {ChatMessageRow} */ (
+		db.prepare("SELECT * FROM chat_message WHERE id = ?").get(row.id)
+	);
+}
+
+/**
+ * Messages of one session in order. Tool-call JSON columns stay raw —
+ * callers parse them when they need the values.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} sessionId
+ * @returns {ChatMessageRow[]}
+ */
+export function getChatMessages(db, sessionId) {
+	return /** @type {ChatMessageRow[]} */ (
+		db
+			.prepare(
+				"SELECT * FROM chat_message WHERE session_id = ? ORDER BY id ASC",
+			)
+			.all(sessionId)
+	);
+}

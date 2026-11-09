@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./lib/icons";
 import { onPop, pushTab, readTab, type TabName } from "./lib/router";
 import type { FlowDetail, HistoryFilters } from "./lib/types";
 import { BrowserTab } from "./tabs/BrowserTab";
+import { ChatTab } from "./tabs/ChatTab";
 import { ComparerTab } from "./tabs/ComparerTab";
 import { DecoderTab } from "./tabs/DecoderTab";
 import { HistoryTab } from "./tabs/HistoryTab";
@@ -54,6 +55,10 @@ const NAV_GROUPS: {
 			["scope", "Scope", "scope"],
 		],
 	},
+	{
+		title: "Assistant",
+		items: [["chat", "Chat", "chat"]],
+	},
 ];
 
 const VIEW_TITLES: Record<TabName, string> = {
@@ -68,6 +73,7 @@ const VIEW_TITLES: Record<TabName, string> = {
 	sitemap: "Sitemap",
 	browser: "Browser",
 	scope: "Scope",
+	chat: "Chat",
 };
 
 /** Whether the sidebar is currently an overlay drawer (sm breakpoint). */
@@ -101,6 +107,11 @@ export function App() {
 		flowId: number;
 		seq: number;
 		fillsB: boolean;
+	} | null>(null);
+	// History → Chat: pins a flow as context for the next chat question
+	const [chatPin, setChatPin] = useState<{
+		flowId: number;
+		seq: number;
 	} | null>(null);
 	const [interceptVersion, setInterceptVersion] = useState(0);
 	const [intruderVersion, setIntruderVersion] = useState(0);
@@ -241,6 +252,15 @@ export function App() {
 				fillsB: prev !== null,
 			}));
 			setTab("comparer");
+		},
+		[setTab],
+	);
+
+	/** History → Chat: pins the flow as context; jumps to the Chat tab. */
+	const sendToChat = useCallback(
+		(flowId: number) => {
+			setChatPin({ flowId, seq: Date.now() });
+			setTab("chat");
 		},
 		[setTab],
 	);
@@ -445,6 +465,7 @@ export function App() {
 							flowEvent={flowEvent}
 							sendToRepeater={sendToRepeater}
 							addToComparer={addToComparer}
+							sendToChat={sendToChat}
 						/>
 					) : tab === "scope" ? (
 						<ScopeTab
@@ -474,6 +495,8 @@ export function App() {
 						/>
 					) : tab === "comparer" ? (
 						<ComparerTab run={run} importPick={comparerImport} />
+					) : tab === "chat" ? (
+						<ChatTab run={run} pinFlow={chatPin} />
 					) : (
 						<InterceptTab version={interceptVersion} run={run} />
 					)}

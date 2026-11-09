@@ -2,6 +2,8 @@ import { createReadStream, writeFileSync } from "node:fs";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { z } from "zod";
+import { makeProviderFromEnv } from "../../agent/providers/index.js";
+import { ChatError, ChatManager } from "../chat/index.js";
 import { decodeContent, unchunk } from "../http/decode.js";
 import { findHeader } from "../http/model.js";
 import { findHeadEnd, parseRequest, parseResponse } from "../http/parser.js";
@@ -435,6 +437,9 @@ function sendFailure(reply, err) {
  *   an existing manager; when absent one is created from `db`/`blobStore`
  * @property {import("../tools/macro/manager.js").MacroManager} [macros]
  *   an existing manager; when absent one is created from `db`/`blobStore`
+ * @property {import("../chat/manager.js").ChatManager} [chat]
+ *   the M8 chatbot manager; when absent one is created from `db`/`blobStore`
+ *   with an env-configured provider (lazily — tests inject fakes)
  * @property {string} [payloadDir] - directory payload files are read from
  */
 
@@ -513,6 +518,15 @@ export function createApiApp(opts) {
 			db: opts.db,
 			blobStore: opts.blobStore ?? null,
 			hooks,
+		});
+	// the chatbot provider comes from the environment and is built lazily, so
+	// an API without keys still serves everything else (chat answers 503)
+	const chat =
+		opts.chat ??
+		new ChatManager({
+			db: opts.db,
+			blobStore: opts.blobStore ?? null,
+			makeProvider: () => makeProviderFromEnv(),
 		});
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
@@ -1566,6 +1580,135 @@ export function createApiApp(opts) {
 			return hooks.remove(id)
 				? { ok: true }
 				: reply.code(404).send({ error: "not-found" });
+		});
+
+		// ---- chat (M8, read-only) ------------------------------------------
+
+		const CHAT_SESSION_INPUT = z.object({
+			title: z.string().max(200).optional(),
+		});
+		const CHAT_MESSAGE_INPUT = z.object({
+			content: z.string().min(1).max(16384),
+			pinned_flow_ids: z.array(z.number().int().positive()).max(5).optional(),
+		});
+		/** REST is snake_case, the manager is camelCase — one explicit mapping. */
+		const toSendMessage = (
+			/** @type {{ content: string, pinned_flow_ids?: number[] }} */ data,
+		) => ({ content: data.content, pinnedFlowIds: data.pinned_flow_ids });
+
+		app.get("/v1/chat/provider", async () => chat.describeProvider());
+
+		app.post("/v1/chat/sessions", async (request, reply) => {
+			const parsed = CHAT_SESSION_INPUT.safeParse(request.body ?? {});
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const session = chat.createSession({ title: parsed.data.title });
+			return reply.code(201).send({ session });
+		});
+
+		app.get("/v1/chat/sessions", async () => ({
+			sessions: chat.listSessions(),
+		}));
+
+		app.get("/v1/chat/sessions/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			try {
+				return chat.getSession(id);
+			} catch (err) {
+				if (err instanceof ChatError && err.code === "session-not-found") {
+					return reply.code(404).send({ error: "not-found" });
+				}
+				throw err;
+			}
+		});
+
+		app.delete("/v1/chat/sessions/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			return chat.deleteSession(id)
+				? { ok: true }
+				: reply.code(404).send({ error: "not-found" });
+		});
+
+		// Send a message and stream the agent run as Server-Sent Events.
+		// Event names match the ChatEvent types; every data payload is JSON.
+		app.post("/v1/chat/sessions/:id/messages", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const parsed = CHAT_MESSAGE_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			if (!chat.configured()) {
+				return reply.code(503).send({
+					error: "llm-not-configured",
+					message:
+						"no LLM provider configured (set BC_LLM_PROVIDER + NVIDIA_API_KEY, or BC_LLM_PROVIDER=local + BC_LOCAL_MODEL)",
+				});
+			}
+			// 404 must be a normal JSON reply — after the SSE hijack there is
+			// no status code anymore, only event streams
+			try {
+				chat.getSession(id);
+			} catch (err) {
+				if (err instanceof ChatError && err.code === "session-not-found") {
+					return reply.code(404).send({ error: "not-found" });
+				}
+				throw err;
+			}
+			reply.hijack();
+			reply.raw.writeHead(200, {
+				"content-type": "text/event-stream",
+				"cache-control": "no-cache",
+				connection: "keep-alive",
+				"x-accel-buffering": "no",
+			});
+			let finished = false;
+			const controller = new AbortController();
+			/** @param {string} event @param {unknown} data */
+			const send = (event, data) => {
+				if (!finished) {
+					reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+				}
+			};
+			// client-gone detection must watch the RESPONSE stream: since Node
+			// 13, `request.raw` "close" fires as soon as the (small) POST body
+			// is consumed — listening there aborted every request mid-run
+			// before the model produced a single token. `reply.raw` close fires
+			// on a dropped connection (and on our own end(), guarded above).
+			reply.raw.on("close", () => {
+				if (!finished) controller.abort();
+			});
+			try {
+				await chat.sendMessage(id, toSendMessage(parsed.data), {
+					onEvent: (event) => send(event.type, event),
+					signal: controller.signal,
+				});
+			} catch (err) {
+				if (err instanceof ChatError) {
+					send("error", { code: err.code, message: err.message });
+				} else {
+					send("error", {
+						code: "chat-failed",
+						message: err instanceof Error ? err.message : String(err),
+					});
+				}
+			} finally {
+				finished = true;
+				reply.raw.end();
+			}
 		});
 
 		app.get("/v1/events", { websocket: true }, (socket) => {

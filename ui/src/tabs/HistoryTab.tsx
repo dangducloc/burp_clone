@@ -35,12 +35,14 @@ export function HistoryTab({
 	flowEvent,
 	sendToRepeater,
 	addToComparer,
+	sendToChat,
 }: {
 	run: (p: Promise<unknown>) => void;
 	filters: HistoryFilters;
 	flowEvent: { seq: number; kind?: string; id?: number };
 	sendToRepeater: (flow: FlowDetail) => void;
 	addToComparer: (flowId: number) => void;
+	sendToChat: (flowId: number) => void;
 }) {
 	const [flows, setFlows] = useState<FlowRow[]>([]);
 	const [total, setTotal] = useState(0);
@@ -369,6 +371,13 @@ export function HistoryTab({
 										title="add this request to Comparer"
 									>
 										+ Comparer
+									</button>
+									<button
+										type="button"
+										onClick={() => sendToChat(selected.id)}
+										title="pin this flow as context for the next chat question"
+									>
+										+ Chat
 									</button>
 									<ExportMenu
 										flowId={selected.id}
