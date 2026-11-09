@@ -31,32 +31,52 @@ function fmtBytes(n: number): string {
  * engine-side (only byte counts), so the panel shows what the model asked
  * for; get_sitemap data is visualized by the sitemap card in the answer.
  */
-function ToolChipList({ tools }: { tools: ChatToolCall[] }) {
+/**
+ * One chip per tool call, above the assistant text that used it. The pill
+ * expands to the tool's input JSON — raw tool OUTPUT is not persisted
+ * engine-side (only byte counts), so the panel shows what the model asked
+ * for; get_sitemap data is visualized by the sitemap card in the answer.
+ * `variant="failed"` marks every chip with a red ✕ (the turn died mid-flight).
+ */
+function ToolChipList({
+	tools,
+	variant = "live",
+}: {
+	tools: ChatToolCall[];
+	variant?: "live" | "failed";
+}) {
 	if (tools.length === 0) return null;
 	return (
 		<div className="chat-tools">
-			{tools.map((t) => (
-				<details key={t.id} className="chat-tool">
-					<summary className="chat-tool-chip">
-						<span
-							className={`chat-tool-state ${t.bytes > 0 ? "done" : "run"}`}
-							aria-hidden="true"
-						>
-							{t.bytes > 0 ? "✓" : <span className="chat-spin" />}
-						</span>
-						<span className="chat-tool-name">{t.name}</span>
-						<span className="chat-tool-size">
-							{t.bytes > 0 ? fmtBytes(t.bytes) : "…"}
-						</span>
-					</summary>
-					<pre className="chat-tool-out">
-						{JSON.stringify(t.input, null, 2)}
-					</pre>
-					<div className="chat-tool-note muted">
-						tool output is not persisted — the engine re-fetches it on demand
-					</div>
-				</details>
-			))}
+			{tools.map((t) => {
+				const state =
+					variant === "failed" ? "error" : t.bytes > 0 ? "done" : "run";
+				return (
+					<details key={t.id} className="chat-tool">
+						<summary className="chat-tool-chip">
+							<span className={`chat-tool-state ${state}`} aria-hidden="true">
+								{state === "done" ? (
+									"✓"
+								) : state === "error" ? (
+									"✕"
+								) : (
+									<span className="chat-spin" />
+								)}
+							</span>
+							<span className="chat-tool-name">{t.name}</span>
+							<span className="chat-tool-size">
+								{t.bytes > 0 ? fmtBytes(t.bytes) : "…"}
+							</span>
+						</summary>
+						<pre className="chat-tool-out">
+							{JSON.stringify(t.input, null, 2)}
+						</pre>
+						<div className="chat-tool-note muted">
+							tool output is not persisted — the engine re-fetches it on demand
+						</div>
+					</details>
+				);
+			})}
 		</div>
 	);
 }
@@ -165,6 +185,8 @@ export function ChatTab({ run, pinFlow }: Props) {
 	const [liveText, setLiveText] = useState("");
 	const [liveTools, setLiveTools] = useState<ChatToolCall[]>([]);
 	const [streamError, setStreamError] = useState<string | null>(null);
+	// a turn that died mid-flight keeps its tool chips visible, marked failed
+	const [failedTurn, setFailedTurn] = useState<ChatToolCall[] | null>(null);
 	// usage counters are noise by default — opt in via the header toggle
 	const [showUsage, setShowUsage] = useState(
 		() => localStorage.getItem("bc.chat.showUsage") === "1",
@@ -261,6 +283,7 @@ export function ChatTab({ run, pinFlow }: Props) {
 				setSessionId(id);
 				setMessages(s.messages);
 				setStreamError(null);
+				setFailedTurn(null);
 			})(),
 		);
 	};
@@ -270,6 +293,7 @@ export function ChatTab({ run, pinFlow }: Props) {
 		setMessages([]);
 		setPins([]);
 		setStreamError(null);
+		setFailedTurn(null);
 	};
 
 	const removeSession = (id: number) => {
@@ -293,8 +317,12 @@ export function ChatTab({ run, pinFlow }: Props) {
 		setPendingUser(content);
 		setLiveText("");
 		setLiveTools([]);
+		setFailedTurn(null);
 		setStreamError(null);
 		setInput("");
+		// mirror of liveTools inside this closure — read when the turn dies
+		// so the failed turn's chips survive the cleanup below
+		const toolLog: ChatToolCall[] = [];
 		run(
 			(async () => {
 				try {
@@ -313,23 +341,22 @@ export function ChatTab({ run, pinFlow }: Props) {
 							if (event.type === "delta") {
 								setLiveText((t) => t + event.text);
 							} else if (event.type === "tool-call") {
-								setLiveTools((ts) => [
-									...ts,
-									{
-										id: event.id,
-										name: event.name,
-										input: event.input,
-										bytes: 0,
-									},
-								]);
+								toolLog.push({
+									id: event.id,
+									name: event.name,
+									input: event.input,
+									bytes: 0,
+								});
+								setLiveTools([...toolLog]);
 							} else if (event.type === "tool-result") {
-								setLiveTools((ts) =>
-									ts.map((t) =>
-										t.id === event.id ? { ...t, bytes: event.bytes } : t,
-									),
-								);
+								const done = toolLog.find((t) => t.id === event.id);
+								if (done !== undefined) done.bytes = event.bytes;
+								setLiveTools([...toolLog]);
 							} else if (event.type === "error") {
+								// the engine emits the error frame and ends the stream
+								// normally — keep the turn's chips visible, marked failed
 								setStreamError(event.message);
+								setFailedTurn([...toolLog]);
 							}
 						},
 						controller.signal,
@@ -341,6 +368,9 @@ export function ChatTab({ run, pinFlow }: Props) {
 				} catch (e: unknown) {
 					if (!controller.signal.aborted) {
 						setStreamError(e instanceof Error ? e.message : String(e));
+						// keep the turn's tool calls visible, marked as failed —
+						// the live copy is wiped by the cleanup below
+						setFailedTurn([...toolLog]);
 					}
 				} finally {
 					setStreaming(false);
@@ -617,6 +647,15 @@ export function ChatTab({ run, pinFlow }: Props) {
 											Thinking
 										</div>
 									)}
+								</div>
+							)}
+
+							{/* a turn that died mid-flight keeps its tool chips, marked ✕ */}
+							{failedTurn !== null && failedTurn.length > 0 && (
+								<div className="chat-msg">
+									<div className="chat-msg-assistant">
+										<ToolChipList tools={failedTurn} variant="failed" />
+									</div>
 								</div>
 							)}
 
