@@ -32,6 +32,7 @@
 	--orange: #ffb454;
 	--red: #ff8078;
 	--blue: #6cb6ff;
+	--warnBg: rgba(255, 180, 84, 0.16);
 	--incBg: rgba(95, 211, 138, 0.16);
 	--excBg: rgba(255, 128, 120, 0.16);
 	--shadow: 0 0.5px 1px rgba(0, 0, 0, 0.45);
@@ -62,6 +63,7 @@
 	--orange: #955000;
 	--red: #c4261d;
 	--blue: #0a5ec9;
+	--warnBg: rgba(149, 80, 0, 0.1);
 	--incBg: rgba(20, 119, 59, 0.11);
 	--excBg: rgba(196, 38, 29, 0.1);
 	--shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12);
