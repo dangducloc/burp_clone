@@ -143,6 +143,11 @@ export function ChatTab({ run, pinFlow }: Props) {
 	const [liveText, setLiveText] = useState("");
 	const [liveTools, setLiveTools] = useState<ChatToolCall[]>([]);
 	const [streamError, setStreamError] = useState<string | null>(null);
+	// usage counters are noise by default — opt in via the header toggle
+	const [showUsage, setShowUsage] = useState(
+		() => localStorage.getItem("bc.chat.showUsage") === "1",
+	);
+	const [atBottom, setAtBottom] = useState(true);
 	const abortRef = useRef<AbortController | null>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -167,12 +172,64 @@ export function ChatTab({ run, pinFlow }: Props) {
 		}
 	}, [pinFlow]);
 
-	// keep the transcript scrolled to the newest content — the listed states
-	// are the scroll triggers, biome sees them unused in the body
+	// Follow new content only when the user was already near the bottom;
+	// otherwise they keep their reading position and a "Jump to latest"
+	// button appears. The listed states are the scroll triggers, biome sees
+	// them unused in the body.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: transcript changes are the scroll signal
 	useEffect(() => {
+		if (!atBottom) return;
 		scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-	}, [messages, liveText, liveTools, streaming]);
+	}, [messages, liveText, liveTools, streaming, atBottom]);
+
+	/** True when the scroll area sits within ~80px of the newest content. */
+	const onBodyScroll = () => {
+		const el = scrollRef.current;
+		if (el === null) return;
+		setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight <= 80);
+	};
+
+	const jumpToLatest = () => {
+		const el = scrollRef.current;
+		if (el === null) return;
+		el.scrollTo({ top: el.scrollHeight });
+		setAtBottom(true);
+	};
+
+	const toggleUsage = () => {
+		setShowUsage((v) => {
+			localStorage.setItem("bc.chat.showUsage", v ? "0" : "1");
+			return !v;
+		});
+	};
+
+	/** Downloads the current conversation as a markdown file. */
+	const exportChat = () => {
+		if (sessionId === null) return;
+		const session = sessions.find((s) => s.id === sessionId);
+		const name =
+			session !== undefined && session.title.trim() !== ""
+				? session.title
+				: `Chat #${sessionId}`;
+		const parts = [`# ${name}`, ""];
+		for (const m of messages) {
+			parts.push(
+				m.role === "user" ? "## You" : "## Assistant",
+				"",
+				m.content,
+				"",
+			);
+		}
+		const blob = new Blob([`${parts.join("\n")}\n`], {
+			type: "text/markdown",
+		});
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = `burpclone-chat-${sessionId}.md`;
+		a.click();
+		URL.revokeObjectURL(url);
+	};
 
 	const loadSession = (id: number) => {
 		run(
@@ -273,6 +330,18 @@ export function ChatTab({ run, pinFlow }: Props) {
 		);
 	};
 
+	const selectedSession = sessions.find((s) => s.id === sessionId) ?? null;
+	const threadName =
+		selectedSession === null
+			? "New chat"
+			: selectedSession.title.trim() !== ""
+				? selectedSession.title
+				: `Chat #${selectedSession.id}`;
+	const threadDate =
+		selectedSession === null
+			? ""
+			: `${new Date(selectedSession.created_ms).toLocaleDateString()} · ${timeLabel(selectedSession.created_ms)}`;
+
 	const composer = (
 		<div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
 			<textarea
@@ -368,17 +437,37 @@ export function ChatTab({ run, pinFlow }: Props) {
 				</div>
 			</div>
 
-			{/* transcript + composer */}
-			<div
-				style={{
-					flex: 1,
-					display: "flex",
-					flexDirection: "column",
-					minWidth: 0,
-					padding: 8,
-					gap: 8,
-				}}
-			>
+			{/* thread column */}
+			<div className="chat-thread">
+				<div className="chat-thread-head">
+					<div className="chat-thread-meta">
+						<span className="chat-thread-title">{threadName}</span>
+						{threadDate !== "" && (
+							<span className="chat-thread-date">{threadDate}</span>
+						)}
+					</div>
+					<span className="rep-spacer" />
+					<button
+						type="button"
+						className="icon-btn"
+						aria-pressed={showUsage}
+						aria-label="Show token usage"
+						title="Show token usage"
+						onClick={toggleUsage}
+					>
+						<Icon name="gauge" size={14} />
+					</button>
+					<button
+						type="button"
+						className="icon-btn"
+						aria-label="Export chat"
+						title="Export chat as markdown"
+						disabled={sessionId === null}
+						onClick={exportChat}
+					>
+						<Icon name="save" size={14} />
+					</button>
+				</div>
 				{provider !== null && !provider.configured && (
 					<div className="noticebar">
 						<span style={{ flex: 1 }}>
@@ -389,101 +478,115 @@ export function ChatTab({ run, pinFlow }: Props) {
 					</div>
 				)}
 
-				<div
-					ref={scrollRef}
-					style={{
-						flex: 1,
-						overflowY: "auto",
-						display: "flex",
-						flexDirection: "column",
-						gap: 10,
-					}}
-				>
-					{messages.length === 0 && !streaming && (
-						<div className="pane-body muted">
-							Ask questions about the recorded traffic. The assistant sees tool
-							outputs only — wrapped as untrusted data, size-capped.
-						</div>
-					)}
-					{messages.map((m) => (
-						<div key={m.id}>
-							{m.pinned_flow_ids.length > 0 && (
-								<div className="mono-cell muted" style={{ fontSize: 11 }}>
-									pinned flows: {m.pinned_flow_ids.join(", ")}
+				<div className="chat-body-wrap">
+					<div
+						className="chat-thread-body"
+						ref={scrollRef}
+						role="log"
+						aria-live="polite"
+						aria-busy={streaming}
+						onScroll={onBodyScroll}
+					>
+						<div className="chat-thread-col">
+							{messages.length === 0 && !streaming && (
+								<div className="pane-body muted">
+									Ask questions about the recorded traffic. The assistant sees
+									tool outputs only — wrapped as untrusted data, size-capped.
 								</div>
 							)}
-							<div
-								style={{
-									alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-									maxWidth: "90%",
-									padding: "6px 10px",
-									borderRadius: 8,
-									border: "1px solid var(--border, #ccc)",
-									background:
-										m.role === "user"
-											? "var(--hover, rgba(128,128,128,0.12))"
-											: undefined,
-								}}
-							>
-								{m.role === "assistant" ? (
-									<AssistantText text={m.content} />
-								) : (
-									<span style={{ whiteSpace: "pre-wrap" }}>{m.content}</span>
-								)}
-							</div>
-							{m.role === "assistant" && (
-								<>
-									<ToolChips tools={m.tool_calls} />
-									{m.usage !== null && (
+							{messages.map((m) => (
+								<div key={m.id}>
+									{m.pinned_flow_ids.length > 0 && (
 										<div className="mono-cell muted" style={{ fontSize: 11 }}>
-											{m.usage.promptTokens}+{m.usage.completionTokens} tok
+											pinned flows: {m.pinned_flow_ids.join(", ")}
 										</div>
 									)}
-								</>
-							)}
-						</div>
-					))}
+									<div
+										style={{
+											alignSelf: m.role === "user" ? "flex-end" : "flex-start",
+											maxWidth: "90%",
+											padding: "6px 10px",
+											borderRadius: 8,
+											border: "1px solid var(--border, #ccc)",
+											background:
+												m.role === "user"
+													? "var(--hover, rgba(128,128,128,0.12))"
+													: undefined,
+										}}
+									>
+										{m.role === "assistant" ? (
+											<AssistantText text={m.content} />
+										) : (
+											<span style={{ whiteSpace: "pre-wrap" }}>
+												{m.content}
+											</span>
+										)}
+									</div>
+									{m.role === "assistant" && (
+										<>
+											<ToolChips tools={m.tool_calls} />
+											{m.usage !== null && (
+												<div
+													className="mono-cell muted"
+													style={{ fontSize: 11 }}
+												>
+													{m.usage.promptTokens}+{m.usage.completionTokens} tok
+												</div>
+											)}
+										</>
+									)}
+								</div>
+							))}
 
-					{/* live turn while streaming */}
-					{streaming && (
-						<div>
-							{pendingUser !== null && (
-								<div
-									style={{
-										alignSelf: "flex-end",
-										maxWidth: "90%",
-										padding: "6px 10px",
-										borderRadius: 8,
-										border: "1px solid var(--border, #ccc)",
-										background: "var(--hover, rgba(128,128,128,0.12))",
-									}}
-								>
-									<span style={{ whiteSpace: "pre-wrap" }}>{pendingUser}</span>
+							{/* live turn while streaming */}
+							{streaming && (
+								<div>
+									{pendingUser !== null && (
+										<div
+											style={{
+												alignSelf: "flex-end",
+												maxWidth: "90%",
+												padding: "6px 10px",
+												borderRadius: 8,
+												border: "1px solid var(--border, #ccc)",
+												background: "var(--hover, rgba(128,128,128,0.12))",
+											}}
+										>
+											<span style={{ whiteSpace: "pre-wrap" }}>
+												{pendingUser}
+											</span>
+										</div>
+									)}
+									<ToolChips tools={liveTools} />
+									{liveText !== "" && (
+										<div
+											style={{
+												maxWidth: "90%",
+												padding: "6px 10px",
+												borderRadius: 8,
+												border: "1px solid var(--border, #ccc)",
+											}}
+										>
+											<AssistantText text={liveText} />
+										</div>
+									)}
 								</div>
 							)}
-							<ToolChips tools={liveTools} />
-							{liveText !== "" && (
-								<div
-									style={{
-										maxWidth: "90%",
-										padding: "6px 10px",
-										borderRadius: 8,
-										border: "1px solid var(--border, #ccc)",
-									}}
-								>
-									<AssistantText text={liveText} />
+
+							{streamError !== null && (
+								<div className="errorbar">
+									<span style={{ flex: 1 }}>{streamError}</span>
+									<button type="button" onClick={() => setStreamError(null)}>
+										dismiss
+									</button>
 								</div>
 							)}
 						</div>
-					)}
-
-					{streamError !== null && (
-						<div className="errorbar">
-							<span style={{ flex: 1 }}>{streamError}</span>
-							<button type="button" onClick={() => setStreamError(null)}>
-								dismiss
-							</button>
-						</div>
+					</div>
+					{!atBottom && (
+						<button type="button" className="chat-jump" onClick={jumpToLatest}>
+							Jump to latest
+						</button>
 					)}
 				</div>
 

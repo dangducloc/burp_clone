@@ -34,6 +34,10 @@ const PATHS = {
 	file: "M4.5 1.5h4l3 3v10h-7zM8.5 1.5v3h3M6.5 8h3.5M6.5 10.5h3.5",
 	sidebar: "M2.5 3h11v10h-11zM6 3v10",
 	chat: "M2.5 3.5h11v7.5H7.5L4.5 14v-3h-2zM5 6.5h6M5 8.5h4",
+	gauge: "M2.5 11A5.5 5.5 0 1 1 13.5 11M8 11l2.6-3.4",
+	arrowUp: "M8 13V3.5M4.5 7L8 3.5 11.5 7",
+	stop: "M5.5 5.5h5v5h-5z",
+	copy: "M5.5 5.5h7v7h-7zM3.5 10.5v-7h7",
 } as const;
 
 export type IconName = keyof typeof PATHS;
