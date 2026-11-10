@@ -82,6 +82,10 @@ export function makeProvider(config) {
 		name: config.id,
 		baseURL: config.baseURL,
 		apiKey: config.apiKey,
+		// token counting: ask OpenAI-compatible servers for the final usage
+		// chunk (vLLM/SGLang/Ollama all support stream_options.include_usage);
+		// without this NIM streams report 0+0 tokens
+		includeUsage: true,
 	});
 	const model = openai.chatModel(config.model);
 	return {
