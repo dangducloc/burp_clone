@@ -100,9 +100,7 @@ describe("runAgent", () => {
 		const toolMessage = provider.requests[1].find(
 			(/** @type {any} */ m) => m.role === "tool",
 		);
-		expect(
-			JSON.parse(toolMessage.content[0].output.value),
-		).toMatchObject({
+		expect(JSON.parse(toolMessage.content[0].output.value)).toMatchObject({
 			error: "unknown tool: nope",
 		});
 		expect(result.answer).toBe("recovered");
@@ -127,9 +125,7 @@ describe("runAgent", () => {
 		const toolMessage = provider.requests[1].find(
 			(/** @type {any} */ m) => m.role === "tool",
 		);
-		expect(
-			JSON.parse(toolMessage.content[0].output.value),
-		).toMatchObject({
+		expect(JSON.parse(toolMessage.content[0].output.value)).toMatchObject({
 			error: "tool-failed",
 			message: "boom",
 		});
@@ -176,11 +172,11 @@ describe("runAgent", () => {
 		const secondToolMessage = provider.requests[2].find(
 			(/** @type {any} */ m) => m.role === "tool",
 		);
-		expect(
-			JSON.parse(secondToolMessage.content[1].output.value),
-		).toMatchObject({
-			error: "tool-output-budget-exhausted",
-		});
+		expect(JSON.parse(secondToolMessage.content[1].output.value)).toMatchObject(
+			{
+				error: "tool-output-budget-exhausted",
+			},
+		);
 		expect(result.answer).toBe("gave up gracefully");
 	});
 

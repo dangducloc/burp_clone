@@ -15,7 +15,10 @@ const base = process.env.BC_API_BASE ?? "http://127.0.0.1:8081";
 async function call(path, opts = {}) {
 	const res = await fetch(`${base}${path}`, {
 		method: opts.method ?? "GET",
-		headers: opts.body === undefined ? undefined : { "content-type": "application/json" },
+		headers:
+			opts.body === undefined
+				? undefined
+				: { "content-type": "application/json" },
 		body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
 	});
 	const text = await res.text();
@@ -47,15 +50,21 @@ function parseSse(raw) {
 
 /** @param {string} name @param {boolean} ok @param {string} [detail] */
 function check(name, ok, detail = "") {
-	console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}${detail === "" ? "" : ` — ${detail}`}`);
+	console.log(
+		`  ${ok ? "PASS" : "FAIL"}  ${name}${detail === "" ? "" : ` — ${detail}`}`,
+	);
 	if (!ok) process.exitCode = 1;
 }
 
 // 0. provider configured?
 const provider = await call("/v1/chat/provider");
 if (provider.status !== 200 || provider.json?.configured !== true) {
-	console.error(`smoke: no provider configured (${provider.status} ${provider.text.slice(0, 80)})`);
-	console.error("set BC_LLM_PROVIDER + NVIDIA_API_KEY (or =local + BC_LOCAL_MODEL) in .env, restart, re-run");
+	console.error(
+		`smoke: no provider configured (${provider.status} ${provider.text.slice(0, 80)})`,
+	);
+	console.error(
+		"set BC_LLM_PROVIDER + NVIDIA_API_KEY (or =local + BC_LOCAL_MODEL) in .env, restart, re-run",
+	);
 	process.exit(2);
 }
 console.log(`smoke: ${base} · ${provider.json.id}/${provider.json.model}\n`);
@@ -84,17 +93,38 @@ const toolCalls = events.filter((e) => e.ev === "tool-call");
 const deltas = events.filter((e) => e.ev === "delta");
 const done = events.find((e) => e.ev === "done")?.data;
 const errors = events.filter((e) => e.ev === "error");
-check("stream starts (start, round)", names[0] === "start" && names[1] === "round", names.slice(0, 3).join(" → "));
-check("no error events", errors.length === 0, errors.map((e) => e.data?.message ?? e.raw).join("; "));
-check("agent used a tool", toolCalls.length > 0, `${toolCalls.length} call(s): ${toolCalls.map((t) => t.data?.name).join(", ")}`);
-check("tool results size-capped", events
-	.filter((e) => e.ev === "tool-result")
-	.every((e) => (e.data?.bytes ?? 0) <= 20000));
+check(
+	"stream starts (start, round)",
+	names[0] === "start" && names[1] === "round",
+	names.slice(0, 3).join(" → "),
+);
+check(
+	"no error events",
+	errors.length === 0,
+	errors.map((e) => e.data?.message ?? e.raw).join("; "),
+);
+check(
+	"agent used a tool",
+	toolCalls.length > 0,
+	`${toolCalls.length} call(s): ${toolCalls.map((t) => t.data?.name).join(", ")}`,
+);
+check(
+	"tool results size-capped",
+	events
+		.filter((e) => e.ev === "tool-result")
+		.every((e) => (e.data?.bytes ?? 0) <= 20000),
+);
 check("done with usage", done !== null && done?.usage !== undefined);
 const answer = deltas.map((e) => e.data.text).join("");
 check("answer non-empty", answer.trim() !== "", answer.slice(0, 120));
-if (errors.some((e) => String(e.data?.message).includes("System messages are not allowed"))) {
-	console.error("\n> stale engine code: restart the engine (Ctrl+C, then pnpm start) and re-run this script.");
+if (
+	errors.some((e) =>
+		String(e.data?.message).includes("System messages are not allowed"),
+	)
+) {
+	console.error(
+		"\n> stale engine code: restart the engine (Ctrl+C, then pnpm start) and re-run this script.",
+	);
 }
 
 // 3. transcript persisted
@@ -102,7 +132,9 @@ const fetched = await call(`/v1/chat/sessions/${session.id}`);
 const messages = fetched.json?.messages ?? [];
 check(
 	"transcript persisted (user + assistant)",
-	messages.length === 2 && messages[0].role === "user" && messages[1].role === "assistant",
+	messages.length === 2 &&
+		messages[0].role === "user" &&
+		messages[1].role === "assistant",
 	`${messages.length} message(s)`,
 );
 check(
