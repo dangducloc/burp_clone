@@ -223,9 +223,11 @@ describe("REST /v1/chat", () => {
 		expect(res.statusCode).toBe(200);
 		// the pinned flow reached the provider as untrusted context
 		const lastRequest = provider.requests[provider.requests.length - 1];
-		const pinMessage = lastRequest.find(
-			(/** @type {any} */ m) =>
-				m.role === "user" && String(m.content).includes("pinned by the user"),
+		const pinMessage = /** @type {any} */ (
+			lastRequest.find(
+				(/** @type {any} */ m) =>
+					m.role === "user" && String(m.content).includes("pinned by the user"),
+			)
 		);
 		expect(pinMessage).toBeDefined();
 		expect(pinMessage.content).toContain("<untrusted_http_data>");

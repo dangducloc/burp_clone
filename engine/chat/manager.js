@@ -32,7 +32,6 @@ import {
 import { EXECUTORS } from "./tools.js";
 
 /** @typedef {import("../../agent/loop.js").LLMProvider} LLMProvider */
-/** @typedef {import("./tools.js").ToolCtx} ToolCtx */
 
 /** Error with an HTTP-mappable code (matches the REST error shape). */
 export class ChatError extends Error {
@@ -73,7 +72,7 @@ export class ChatManager {
 	 */
 	constructor({ db, blobStore = null, provider, makeProvider, maxRounds }) {
 		this.db = db;
-		/** @type {ToolCtx} */
+		/** @type {import("./tools.js").ToolCtx} */
 		this.ctx = { db, blobStore };
 		this.maxRounds = maxRounds ?? DEFAULT_MAX_ROUNDS;
 		/** @type {LLMProvider | null | undefined} */

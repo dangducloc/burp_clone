@@ -34,6 +34,31 @@ function fakeProvider(steps) {
 	};
 }
 
+/**
+ * Parses a recorded tool result: finds a tool message among the messages one
+ * fake-provider step received, strips the <untrusted_http_data> wrapper the
+ * loop wraps every output in, and JSON-parses the payload.
+ * @param {object[]} request - messages one fake-provider step received
+ * @param {{ fromEnd?: number, index?: number }} [pick]
+ *   fromEnd — which tool message counting back from the last (default 0);
+ *   index — which result inside that message (default 0)
+ * @returns {any}
+ */
+function toolOutput(request, { fromEnd = 0, index = 0 } = {}) {
+	const toolMessages = request.filter(
+		(/** @type {any} */ m) => m.role === "tool",
+	);
+	const message = /** @type {any} */ (
+		toolMessages[toolMessages.length - 1 - fromEnd]
+	);
+	const wrapped = message.content[index].output.value;
+	return JSON.parse(
+		String(wrapped)
+			.replace(/^<untrusted_http_data>\n/, "")
+			.replace(/\n<\/untrusted_http_data>$/, ""),
+	);
+}
+
 const TOOLS = [
 	{
 		name: "echo",
@@ -75,8 +100,8 @@ describe("runAgent", () => {
 		expect(types).toContain("tool-call");
 		expect(types).toContain("tool-result");
 		// the tool output reached the provider wrapped in the untrusted tag
-		const toolMessage = provider.requests[1].find(
-			(/** @type {any} */ m) => m.role === "tool",
+		const toolMessage = /** @type {any} */ (
+			provider.requests[1].find((/** @type {any} */ m) => m.role === "tool")
 		);
 		expect(toolMessage.content[0].output).toEqual({
 			type: "text",
@@ -97,10 +122,7 @@ describe("runAgent", () => {
 			tools: [],
 			executors: { echo: () => "{}" },
 		});
-		const toolMessage = provider.requests[1].find(
-			(/** @type {any} */ m) => m.role === "tool",
-		);
-		expect(JSON.parse(toolMessage.content[0].output.value)).toMatchObject({
+		expect(toolOutput(provider.requests[1])).toMatchObject({
 			error: "unknown tool: nope",
 		});
 		expect(result.answer).toBe("recovered");
@@ -122,10 +144,7 @@ describe("runAgent", () => {
 				},
 			},
 		});
-		const toolMessage = provider.requests[1].find(
-			(/** @type {any} */ m) => m.role === "tool",
-		);
-		expect(JSON.parse(toolMessage.content[0].output.value)).toMatchObject({
+		expect(toolOutput(provider.requests[1])).toMatchObject({
 			error: "tool-failed",
 			message: "boom",
 		});
@@ -150,7 +169,9 @@ describe("runAgent", () => {
 		expect(result.toolCalls).toHaveLength(2);
 		// the forced call carries no tools and tells the model to answer now
 		const lastRequest = provider.requests[provider.requests.length - 1];
-		const lastMessage = lastRequest[lastRequest.length - 1];
+		const lastMessage = /** @type {any} */ (
+			lastRequest[lastRequest.length - 1]
+		);
 		expect(lastMessage.role).toBe("user");
 		expect(lastMessage.content).toContain("Tool-round cap reached");
 	});
@@ -169,14 +190,11 @@ describe("runAgent", () => {
 			executors: { echo: () => JSON.stringify({ pad: "x".repeat(1000) }) },
 			outputBudgetBytes: 10,
 		});
-		const secondToolMessage = provider.requests[2].find(
-			(/** @type {any} */ m) => m.role === "tool",
-		);
-		expect(JSON.parse(secondToolMessage.content[1].output.value)).toMatchObject(
-			{
-				error: "tool-output-budget-exhausted",
-			},
-		);
+		// round 2's tool result carries the budget error (the last tool
+		// message in the messages the third provider step received)
+		expect(toolOutput(provider.requests[2])).toMatchObject({
+			error: "tool-output-budget-exhausted",
+		});
 		expect(result.answer).toBe("gave up gracefully");
 	});
 

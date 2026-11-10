@@ -66,7 +66,7 @@ function iso(tsMs) {
 
 /** @param {string | Buffer | null} head */
 function headText(head) {
-	return head === null ? "" : decodeText(/** @type {Buffer} */ (head));
+	return head === null ? "" : (decodeText(/** @type {Buffer} */ (head)) ?? "");
 }
 
 /**
@@ -90,6 +90,7 @@ export function runSearchHistory(ctx, args) {
 	}
 	// counting Set-Cookie occurrences in the stored head — summaries stay
 	// body-free but must answer "which flow set cookies" style questions
+	/** @param {Buffer | string | null} head */
 	const setCookieCount = (head) =>
 		(headText(head).match(/[Ss]et-[Cc]ookie:/g) ?? []).length;
 	return JSON.stringify(

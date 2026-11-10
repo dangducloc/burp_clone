@@ -50,7 +50,7 @@ function seedFlow(db, opts = {}) {
 			inline: body,
 			ref: null,
 			len: body.length,
-			seen: body.length,
+			seen: null,
 			truncated: 0,
 		},
 		resContentType: "text/html",
@@ -133,12 +133,13 @@ describe("get_response executor", () => {
 	});
 
 	it("truncates the body to max_bytes and reports the real length", () => {
-		const { ctx, ids } = makeCtx();
-		const out = JSON.parse(
-			runGetResponse(ctx, { flow_id: ids[0], max_bytes: 5 }),
-		);
-		expect(out.response.body).toHaveLength(5);
-		expect(out.response.body_len).toBe(15);
+		const { ctx } = makeCtx();
+		const long = Buffer.from(`<html>${"x".repeat(100)}</html>`);
+		const id = seedFlow(ctx.db, { body: long });
+		// max_bytes is schema-clamped to [64, 16384]
+		const out = JSON.parse(runGetResponse(ctx, { flow_id: id, max_bytes: 64 }));
+		expect(out.response.body).toHaveLength(64);
+		expect(out.response.body_len).toBe(long.length);
 		expect(out.response.truncated).toBe(true);
 	});
 

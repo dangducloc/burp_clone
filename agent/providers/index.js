@@ -32,10 +32,6 @@ const LOCAL_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
 const DEFAULT_TIMEOUT_MS = 120000;
 
 /**
- * @typedef {import("../loop.js").LLMProvider} LLMProvider
- */
-
-/**
  * Reads provider configuration from the environment.
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {{ kind: "nim" | "local", id: string, model: string, baseURL: string, apiKey: string, timeoutMs: number } | null}
@@ -70,12 +66,12 @@ export function providerConfigFromEnv(env = process.env) {
 
 /**
  * Builds a provider over an OpenAI-compatible endpoint. The provider exposes
- * single-step semantics (see {@link LLMProvider}); the multi-round behavior
- * lives in the loop. Tools are offered without executors, so the SDK returns
- * the model's tool calls without running anything — execution is the loop's
- * job.
+ * single-step semantics (see the LLMProvider typedef in ../loop.js); the
+ * multi-round behavior lives in the loop. Tools are offered without
+ * executors, so the SDK returns the model's tool calls without running
+ * anything — execution is the loop's job.
  * @param {{ kind: string, id: string, model: string, baseURL: string, apiKey: string, timeoutMs: number }} config
- * @returns {LLMProvider}
+ * @returns {import("../loop.js").LLMProvider}
  */
 export function makeProvider(config) {
 	const openai = createOpenAICompatible({
@@ -161,7 +157,7 @@ export function makeProvider(config) {
 /**
  * Convenience used by the engine: env → provider, or null when unconfigured.
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {LLMProvider | null}
+ * @returns {import("../loop.js").LLMProvider | null}
  */
 export function makeProviderFromEnv(env = process.env) {
 	const config = providerConfigFromEnv(env);
