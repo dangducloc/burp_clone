@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PayloadSource } from "../lib/api";
 import { api } from "../lib/api";
 import { crlfHead } from "../lib/text";
-import type { IntruderJob, IntruderResult, Macro } from "../lib/types";
+import type {
+	IntruderJob,
+	IntruderJobState,
+	IntruderResult,
+	Macro,
+} from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */
@@ -39,6 +44,28 @@ const DEFAULT_TEMPLATE =
 	"GET /?q=§payload§ HTTP/1.1\r\nHost: 127.0.0.1:3000\r\n\r\n";
 
 /**
+ * Payload count for one set — shown before firing so the attack size is
+ * never a surprise. null = unknown (file payloads are read engine-side).
+ */
+function sourceCount(source: SourceState): number | null {
+	if (source.type === "manual") {
+		return source.values
+			.split("\n")
+			.map((v) => v.trim())
+			.filter((v) => v !== "").length;
+	}
+	if (source.type === "range") {
+		const from = Number(source.from);
+		const to = Number(source.to);
+		if (!Number.isInteger(from) || !Number.isInteger(to) || to < from) {
+			return null;
+		}
+		return to - from + 1;
+	}
+	return null;
+}
+
+/**
  * @param {SourceState} source
  * @returns {PayloadSource | null} null when the source is incomplete
  */
@@ -72,6 +99,23 @@ const SORTABLE = [
 ] as const;
 
 type SortKey = (typeof SORTABLE)[number];
+
+/** HTTP status class for the results table tint. */
+function statusClass(status: number | null): string {
+	if (status === null) return "";
+	if (status < 300) return "is-ok";
+	if (status < 400) return "is-redirect";
+	if (status < 500) return "is-client-error";
+	return "is-server-error";
+}
+
+const STATE_LABEL: Record<IntruderJobState, string> = {
+	running: "running",
+	paused: "paused",
+	done: "done",
+	cancelled: "cancelled",
+	error: "error",
+};
 
 /**
  * Intruder (M9): mark payload positions in a request template with §, pick
@@ -204,292 +248,394 @@ export function IntruderTab({ run, version }: Props) {
 		[jobs, activeId],
 	);
 
+	const activeState = activeJob?.state ?? null;
+	const canPause = activeState === "running";
+	const canResume = activeState === "paused";
+	const canCancel = activeState === "running" || activeState === "paused";
+	const progressPct =
+		activeJob !== null && activeJob.total > 0
+			? Math.min(100, Math.round((activeJob.completed / activeJob.total) * 100))
+			: 0;
+
 	return (
-		<div
-			style={{
-				display: "flex",
-				flexDirection: "column",
-				flex: 1,
-				minHeight: 0,
-				gap: 6,
-				padding: 8,
-			}}
-		>
-			<div
-				style={{
-					display: "flex",
-					gap: 6,
-					alignItems: "center",
-					flexWrap: "wrap",
-				}}
-			>
-				<select
-					value={mode}
-					onChange={(e) => setMode(e.target.value as "sniper" | "pitchfork")}
-				>
-					<option value="sniper">sniper</option>
-					<option value="pitchfork">pitchfork</option>
-				</select>
-				<label className="muted">
-					concurrency
-					<input
-						type="number"
-						min={1}
-						max={64}
-						value={concurrency}
-						onChange={(e) => setConcurrency(e.target.value)}
-						style={{ width: 64, marginLeft: 4 }}
-					/>
-				</label>
-				<label className="muted">
-					delay ms
-					<input
-						type="number"
-						min={0}
-						value={delayMs}
-						onChange={(e) => setDelayMs(e.target.value)}
-						style={{ width: 70, marginLeft: 4 }}
-					/>
-				</label>
-				<label className="muted">
-					req/s
-					<input
-						type="number"
-						min={0}
-						value={ratePerSec}
-						onChange={(e) => setRatePerSec(e.target.value)}
-						style={{ width: 64, marginLeft: 4 }}
-					/>
-				</label>
-				<label className="muted">
+		<div className="intr-root">
+			<div className="intr-topbar">
+				<fieldset className="intr-cluster">
+					<legend className="sr-only">Attack mode</legend>
+					<div className="intr-segmented">
+						<button
+							type="button"
+							className={mode === "sniper" ? "is-active" : ""}
+							aria-pressed={mode === "sniper"}
+							onClick={() => setMode("sniper")}
+						>
+							Sniper
+						</button>
+						<button
+							type="button"
+							className={mode === "pitchfork" ? "is-active" : ""}
+							aria-pressed={mode === "pitchfork"}
+							onClick={() => setMode("pitchfork")}
+						>
+							Pitchfork
+						</button>
+					</div>
+				</fieldset>
+
+				<div className="intr-cluster">
+					<label className="intr-field" htmlFor="intr-conc">
+						concurrency
+						<input
+							id="intr-conc"
+							type="number"
+							min={1}
+							max={64}
+							value={concurrency}
+							onChange={(e) => setConcurrency(e.target.value)}
+						/>
+					</label>
+					<label className="intr-field" htmlFor="intr-delay">
+						delay ms
+						<input
+							id="intr-delay"
+							type="number"
+							min={0}
+							value={delayMs}
+							onChange={(e) => setDelayMs(e.target.value)}
+						/>
+					</label>
+					<label className="intr-field" htmlFor="intr-rate">
+						req/s
+						<input
+							id="intr-rate"
+							type="number"
+							min={0}
+							value={ratePerSec}
+							onChange={(e) => setRatePerSec(e.target.value)}
+						/>
+					</label>
+				</div>
+
+				<label className="intr-field intr-grep" htmlFor="intr-grep">
 					grep
 					<input
+						id="intr-grep"
+						className="mono"
 						placeholder="RE2 pattern (head + body)"
 						value={matchPattern}
 						onChange={(e) => setMatchPattern(e.target.value)}
-						style={{ width: 160, marginLeft: 4 }}
 					/>
 				</label>
-				<button type="button" disabled={starting} onClick={start}>
-					{starting ? "Starting…" : "Start attack"}
-				</button>
-				<button
-					type="button"
-					disabled={activeId === null}
-					onClick={() =>
-						activeId !== null && run(api.pauseIntruderJob(activeId))
-					}
-				>
-					Pause
-				</button>
-				<button
-					type="button"
-					disabled={activeId === null}
-					onClick={() =>
-						activeId !== null && run(api.resumeIntruderJob(activeId))
-					}
-				>
-					Resume
-				</button>
-				<button
-					type="button"
-					disabled={activeId === null}
-					onClick={() =>
-						activeId !== null && run(api.cancelIntruderJob(activeId))
-					}
-				>
-					Cancel
-				</button>
-				{activeJob !== null && (
-					<span className="muted">
-						job #{activeJob.id} · {activeJob.state} · {activeJob.completed}/
-						{activeJob.total} · {activeJob.matched} matched
-					</span>
-				)}
+
+				<fieldset className="intr-actions">
+					<legend className="sr-only">Attack controls</legend>
+					<button
+						type="button"
+						className="primary intr-start"
+						disabled={starting}
+						onClick={start}
+					>
+						{starting ? "Starting…" : "Start attack"}
+					</button>
+					<button
+						type="button"
+						disabled={!canPause}
+						title={canPause ? "Pause the running attack" : "No running attack"}
+						onClick={() =>
+							activeId !== null && run(api.pauseIntruderJob(activeId))
+						}
+					>
+						Pause
+					</button>
+					<button
+						type="button"
+						disabled={!canResume}
+						title={canResume ? "Resume the paused attack" : "No paused attack"}
+						onClick={() =>
+							activeId !== null && run(api.resumeIntruderJob(activeId))
+						}
+					>
+						Resume
+					</button>
+					<button
+						type="button"
+						disabled={!canCancel}
+						title={canCancel ? "Cancel the attack" : "Nothing to cancel"}
+						onClick={() =>
+							activeId !== null && run(api.cancelIntruderJob(activeId))
+						}
+					>
+						Cancel
+					</button>
+				</fieldset>
 			</div>
 
-			{macros.length > 0 && (
-				<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-					<span className="muted">macros:</span>
-					{macros.map((macro) => (
-						<label key={macro.id} className="muted">
-							<input
-								type="checkbox"
-								checked={macroIds.includes(macro.id)}
-								onChange={(e) =>
-									setMacroIds(
-										e.currentTarget.checked
-											? [...macroIds, macro.id]
-											: macroIds.filter((id) => id !== macro.id),
-									)
-								}
-							/>
-							{macro.name}
-						</label>
-					))}
-					<span className="muted">
-						the tokens are substituted into the template before the attack
+			{activeJob !== null && (
+				<div
+					className={`intr-progress is-${activeJob.state}`}
+					aria-live="polite"
+				>
+					<span className={`intr-state-pill is-${activeJob.state}`}>
+						{STATE_LABEL[activeJob.state]}
+					</span>
+					<div
+						className="intr-progress-track"
+						role="progressbar"
+						aria-valuenow={activeJob.completed}
+						aria-valuemin={0}
+						aria-valuemax={activeJob.total}
+						aria-label="Attack progress"
+					>
+						<div
+							className="intr-progress-fill"
+							style={{ width: `${progressPct}%` }}
+						/>
+					</div>
+					<span className="intr-progress-counts mono">
+						{activeJob.completed}/{activeJob.total}
+					</span>
+					<span
+						className={`intr-matched-count ${activeJob.matched > 0 ? "has-matches" : ""}`}
+					>
+						{activeJob.matched} matched
 					</span>
 				</div>
 			)}
 
-			<div style={{ display: "flex", flex: 1, minHeight: 0, gap: 8 }}>
-				<div
-					style={{
-						display: "flex",
-						flexDirection: "column",
-						width: "48%",
-						minHeight: 0,
-						gap: 6,
-					}}
-				>
-					<div className="muted">
-						Template — wrap a payload position in § (§ marks 0xA7)
-					</div>
-					<textarea
-						value={template}
-						spellCheck={false}
-						onChange={(e) => setTemplate(e.target.value)}
-						style={{
-							flex: 1,
-							minHeight: 120,
-							resize: "none",
-							padding: 8,
-							fontFamily: "monospace",
-							fontSize: 12,
-							whiteSpace: "pre",
-							overflow: "auto",
-						}}
-					/>
-					<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-						<span className="muted">prefix</span>
-						<input
-							value={prefix}
-							onChange={(e) => setPrefix(e.target.value)}
-							style={{ width: 90 }}
-						/>
-						<span className="muted">suffix</span>
-						<input
-							value={suffix}
-							onChange={(e) => setSuffix(e.target.value)}
-							style={{ width: 90 }}
-						/>
-						<select
-							value={encode}
-							onChange={(e) =>
-								setEncode(e.target.value as "none" | "url" | "base64" | "hex")
-							}
-						>
-							<option value="none">no encode</option>
-							<option value="url">url encode</option>
-							<option value="base64">base64</option>
-							<option value="hex">hex</option>
-						</select>
-						<select
-							value={hash}
-							onChange={(e) =>
-								setHash(e.target.value as "none" | "md5" | "sha1" | "sha256")
-							}
-						>
-							<option value="none">no hash</option>
-							<option value="md5">md5</option>
-							<option value="sha1">sha1</option>
-							<option value="sha256">sha256</option>
-						</select>
-					</div>
-
-					<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-						<strong>Payload sets</strong>
+			{jobs.length > 0 && (
+				<div className="intr-jobs" role="tablist" aria-label="Recent attacks">
+					{jobs.map((job) => (
 						<button
+							key={job.id}
 							type="button"
-							onClick={() => setSources((prev) => [...prev, newSource()])}
+							role="tab"
+							aria-selected={job.id === activeId}
+							className={
+								job.id === activeId ? "intr-job is-active" : "intr-job"
+							}
+							onClick={() => setActiveId(job.id)}
 						>
-							+ set
+							<span
+								className={`intr-job-dot is-${job.state}`}
+								aria-hidden="true"
+							/>
+							<span className="intr-job-id">#{job.id}</span>
+							<span className="intr-job-target mono">
+								{job.method} {job.scheme}://{job.host}:{job.port}
+								{job.target}
+							</span>
+							<span className="intr-job-count mono">
+								{job.completed}/{job.total}
+							</span>
 						</button>
-					</div>
-					{sources.map((source, i) => (
-						<div
-							key={source.id}
-							style={{ display: "flex", gap: 6, alignItems: "flex-start" }}
-						>
-							<select
-								value={source.type}
-								onChange={(e) =>
-									patchSource(i, {
-										type: e.target.value as SourceType,
-									})
-								}
-							>
-								<option value="manual">manual</option>
-								<option value="range">range</option>
-								<option value="file">file</option>
-							</select>
-							{source.type === "manual" && (
-								<textarea
-									value={source.values}
-									placeholder="one payload per line"
-									onChange={(e) => patchSource(i, { values: e.target.value })}
-									style={{
-										flex: 1,
-										minHeight: 44,
-										fontFamily: "monospace",
-										fontSize: 12,
-									}}
-								/>
-							)}
-							{source.type === "range" && (
-								<span className="muted">
-									<input
-										type="number"
-										value={source.from}
-										onChange={(e) => patchSource(i, { from: e.target.value })}
-										style={{ width: 70 }}
-									/>
-									…
-									<input
-										type="number"
-										value={source.to}
-										onChange={(e) => patchSource(i, { to: e.target.value })}
-										style={{ width: 70 }}
-									/>
-								</span>
-							)}
-							{source.type === "file" && (
-								<input
-									value={source.path}
-									placeholder="users.txt (in data/payloads)"
-									onChange={(e) => patchSource(i, { path: e.target.value })}
-									style={{ flex: 1 }}
-								/>
-							)}
-							{sources.length > 1 && (
-								<button
-									type="button"
-									title="remove payload set"
-									onClick={() =>
-										setSources((prev) => prev.filter((_, x) => x !== i))
-									}
-								>
-									×
-								</button>
-							)}
-						</div>
 					))}
 				</div>
+			)}
 
-				<div
-					style={{
-						display: "flex",
-						flexDirection: "column",
-						flex: 1,
-						minHeight: 0,
-						borderLeft: "1px solid var(--line)",
-						paddingLeft: 8,
-					}}
+			<div className="intr-panes">
+				<section
+					className="intr-pane intr-pane-request"
+					aria-label="Request template"
 				>
-					<div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-						<span className="muted">results ({results.length})</span>
-						<label className="muted">
+					<header className="intr-pane-head">
+						<span className="intr-pane-title">Request template</span>
+						<span
+							className="intr-hint"
+							title="§ (0xA7) marks a payload position — one per set"
+						>
+							§ marks a payload position
+						</span>
+					</header>
+					<textarea
+						className="intr-template mono"
+						value={template}
+						spellCheck={false}
+						aria-label="Request template"
+						onChange={(e) => setTemplate(e.target.value)}
+					/>
+
+					<div className="intr-processors">
+						<label className="intr-field" htmlFor="intr-prefix">
+							prefix
+							<input
+								id="intr-prefix"
+								value={prefix}
+								onChange={(e) => setPrefix(e.target.value)}
+							/>
+						</label>
+						<label className="intr-field" htmlFor="intr-suffix">
+							suffix
+							<input
+								id="intr-suffix"
+								value={suffix}
+								onChange={(e) => setSuffix(e.target.value)}
+							/>
+						</label>
+						<label className="intr-field" htmlFor="intr-encode">
+							encode
+							<select
+								id="intr-encode"
+								value={encode}
+								onChange={(e) =>
+									setEncode(e.target.value as "none" | "url" | "base64" | "hex")
+								}
+							>
+								<option value="none">none</option>
+								<option value="url">url</option>
+								<option value="base64">base64</option>
+								<option value="hex">hex</option>
+							</select>
+						</label>
+						<label className="intr-field" htmlFor="intr-hash">
+							hash
+							<select
+								id="intr-hash"
+								value={hash}
+								onChange={(e) =>
+									setHash(e.target.value as "none" | "md5" | "sha1" | "sha256")
+								}
+							>
+								<option value="none">none</option>
+								<option value="md5">md5</option>
+								<option value="sha1">sha1</option>
+								<option value="sha256">sha256</option>
+							</select>
+						</label>
+					</div>
+
+					<div className="intr-sets-head">
+						<span className="intr-pane-title">Payload sets</span>
+						<button
+							type="button"
+							className="intr-add-set"
+							onClick={() => setSources((prev) => [...prev, newSource()])}
+						>
+							+ add set
+						</button>
+					</div>
+					<div className="intr-sets">
+						{sources.map((source, i) => {
+							const count = sourceCount(source);
+							return (
+								<div key={source.id} className="intr-set">
+									<select
+										className="intr-set-type"
+										aria-label={`Payload set ${i + 1} type`}
+										value={source.type}
+										onChange={(e) =>
+											patchSource(i, {
+												type: e.target.value as SourceType,
+											})
+										}
+									>
+										<option value="manual">manual</option>
+										<option value="range">range</option>
+										<option value="file">file</option>
+									</select>
+									{source.type === "manual" && (
+										<textarea
+											className="intr-set-body mono"
+											value={source.values}
+											placeholder="one payload per line"
+											aria-label={`Payload set ${i + 1} values`}
+											onChange={(e) =>
+												patchSource(i, { values: e.target.value })
+											}
+										/>
+									)}
+									{source.type === "range" && (
+										<div className="intr-set-range">
+											<input
+												type="number"
+												aria-label={`Payload set ${i + 1} from`}
+												value={source.from}
+												onChange={(e) =>
+													patchSource(i, { from: e.target.value })
+												}
+											/>
+											<span className="intr-set-range-sep" aria-hidden="true">
+												…
+											</span>
+											<input
+												type="number"
+												aria-label={`Payload set ${i + 1} to`}
+												value={source.to}
+												onChange={(e) => patchSource(i, { to: e.target.value })}
+											/>
+										</div>
+									)}
+									{source.type === "file" && (
+										<input
+											className="intr-set-file mono"
+											value={source.path}
+											placeholder="users.txt (in data/payloads)"
+											aria-label={`Payload set ${i + 1} file`}
+											onChange={(e) => patchSource(i, { path: e.target.value })}
+										/>
+									)}
+									<span
+										className={`intr-set-count ${count === null || count === 0 ? "is-zero" : ""}`}
+										title={
+											count === null
+												? "unknown (file read engine-side)"
+												: "payloads in this set"
+										}
+									>
+										{count === null
+											? "file"
+											: `${count} payload${count === 1 ? "" : "s"}`}
+									</span>
+									{sources.length > 1 && (
+										<button
+											type="button"
+											className="intr-set-remove"
+											aria-label={`Remove payload set ${i + 1}`}
+											onClick={() =>
+												setSources((prev) => prev.filter((_, x) => x !== i))
+											}
+										>
+											×
+										</button>
+									)}
+								</div>
+							);
+						})}
+					</div>
+
+					{macros.length > 0 && (
+						<div className="intr-macros">
+							<span className="intr-macros-label">Macros</span>
+							{macros.map((macro) => (
+								<label key={macro.id} className="intr-macro">
+									<input
+										type="checkbox"
+										checked={macroIds.includes(macro.id)}
+										onChange={(e) =>
+											setMacroIds(
+												e.currentTarget.checked
+													? [...macroIds, macro.id]
+													: macroIds.filter((id) => id !== macro.id),
+											)
+										}
+									/>
+									{macro.name}
+								</label>
+							))}
+							<span className="intr-macros-hint">
+								tokens are substituted before the attack
+							</span>
+						</div>
+					)}
+				</section>
+
+				<section className="intr-pane intr-pane-results" aria-label="Results">
+					<header className="intr-pane-head">
+						<span className="intr-pane-title">
+							Results
+							<span className="intr-results-count mono">{results.length}</span>
+						</span>
+						<span className="rep-spacer" />
+						<label className="intr-toggle">
 							<input
 								type="checkbox"
 								checked={matchedOnly}
@@ -498,69 +644,93 @@ export function IntruderTab({ run, version }: Props) {
 							matched only
 						</label>
 						<select
+							className="intr-sort"
+							aria-label="Sort results by"
 							value={sort}
 							onChange={(e) => setSort(e.target.value as SortKey)}
 						>
 							{SORTABLE.map((s) => (
 								<option key={s} value={s}>
-									sort: {s}
+									{s}
 								</option>
 							))}
 						</select>
 						<button
 							type="button"
+							className="intr-order"
+							aria-label={`Sort ${order === "asc" ? "descending" : "ascending"}`}
+							title={`Sort ${order === "asc" ? "descending" : "ascending"}`}
 							onClick={() => setOrder(order === "asc" ? "desc" : "asc")}
 						>
-							{order}
+							{order === "asc" ? "↑" : "↓"}
 						</button>
-					</div>
-					<div style={{ overflow: "auto", flex: 1 }}>
-						<table style={{ width: "100%", borderCollapse: "collapse" }}>
-							<thead>
-								<tr className="muted">
-									<th style={{ textAlign: "left" }}>#</th>
-									<th style={{ textAlign: "left" }}>pos</th>
-									<th style={{ textAlign: "left" }}>payload</th>
-									<th style={{ textAlign: "left" }}>status</th>
-									<th style={{ textAlign: "right" }}>len</th>
-									<th style={{ textAlign: "right" }}>diff</th>
-									<th style={{ textAlign: "left" }}>extracted</th>
-								</tr>
-							</thead>
-							<tbody>
-								{results.map((r) => (
-									<tr
-										key={r.id}
-										style={{
-											background: r.matched === 1 ? "var(--ok-bg)" : undefined,
-										}}
-									>
-										<td className="muted">{r.seq}</td>
-										<td className="muted">{r.position}</td>
-										<td
-											style={{
-												fontFamily: "monospace",
-												fontSize: 12,
-												maxWidth: 220,
-												overflow: "hidden",
-												textOverflow: "ellipsis",
-												whiteSpace: "nowrap",
-											}}
-										>
-											{r.error ?? r.payload}
-										</td>
-										<td>{r.status ?? "—"}</td>
-										<td style={{ textAlign: "right" }}>{r.res_len}</td>
-										<td style={{ textAlign: "right" }}>
-											{r.diff === null ? "—" : r.diff}
-										</td>
-										<td className="muted">{r.extracted ?? ""}</td>
+					</header>
+
+					{activeJob === null ? (
+						<div className="intr-empty">
+							<div className="intr-empty-title">No attack selected</div>
+							<div className="intr-empty-hint">
+								Start an attack, or pick one from the recent-attacks strip
+								above.
+							</div>
+						</div>
+					) : results.length === 0 ? (
+						<div className="intr-empty">
+							<div className="intr-empty-title">No results yet</div>
+							<div className="intr-empty-hint">
+								{activeState === "running"
+									? "The attack is running — results stream in as responses land."
+									: "This attack has no recorded results."}
+							</div>
+						</div>
+					) : (
+						<div className="intr-table-wrap">
+							<table className="intr-table">
+								<thead>
+									<tr>
+										<th scope="col">#</th>
+										<th scope="col">pos</th>
+										<th scope="col" className="is-left">
+											payload
+										</th>
+										<th scope="col">status</th>
+										<th scope="col">len</th>
+										<th scope="col">diff</th>
+										<th scope="col" className="is-left">
+											extracted
+										</th>
 									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
-				</div>
+								</thead>
+								<tbody>
+									{results.map((r) => (
+										<tr
+											key={r.id}
+											className={r.matched === 1 ? "is-matched" : ""}
+										>
+											<td className="intr-num muted">{r.seq}</td>
+											<td className="intr-num muted">{r.position}</td>
+											<td className="intr-payload mono" title={r.payload}>
+												{r.error ?? r.payload}
+											</td>
+											<td
+												className={`intr-num intr-status ${r.error !== null ? "is-error" : statusClass(r.status)}`}
+											>
+												{r.error !== null ? "err" : (r.status ?? "—")}
+											</td>
+											<td className="intr-num">{r.res_len}</td>
+											<td className="intr-num">
+												{r.diff === null ? "—" : r.diff}
+											</td>
+											<td className="intr-extracted muted">
+												{r.extracted ?? ""}
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					)}
+				</section>
 			</div>
 		</div>
 	);

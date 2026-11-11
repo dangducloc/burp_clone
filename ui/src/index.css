@@ -1284,6 +1284,491 @@ textarea {
 	padding: 12px;
 	text-align: center;
 }
+
+/* ---- Intruder (M9) ------------------------------------------------- */
+
+.intr-root {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	background: var(--bg);
+}
+
+.intr-topbar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bar);
+}
+
+.intr-cluster {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+/* fieldset reset — biome prefers fieldset for labelled control groups */
+fieldset.intr-cluster,
+fieldset.intr-actions {
+	border: none;
+	margin: 0;
+	padding: 0;
+	min-inline-size: 0;
+}
+
+/* attack mode: a two-way segmented control */
+.intr-segmented {
+	display: flex;
+	border: 1px solid var(--btnLine);
+	border-radius: 6px;
+	overflow: hidden;
+}
+.intr-segmented button {
+	border: none;
+	border-radius: 0;
+	background: var(--btn);
+	color: var(--text);
+	padding: 4px 12px;
+	font-size: 12px;
+}
+.intr-segmented button + button {
+	border-left: 1px solid var(--btnLine);
+}
+.intr-segmented button.is-active {
+	background: var(--accentFill);
+	color: #fff;
+}
+
+.intr-field {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 12px;
+	color: var(--ph);
+}
+.intr-field input,
+.intr-field select {
+	width: 64px;
+	height: 24px;
+	padding: 0 5px;
+	font-size: 12px;
+}
+.intr-grep input {
+	width: 180px;
+}
+
+.intr-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+}
+.intr-start {
+	min-width: 96px;
+}
+
+/* attack progress strip — the one loud element of the tab */
+.intr-progress {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 4px 10px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bar);
+	font-size: 12px;
+}
+.intr-state-pill {
+	padding: 1px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 500;
+	border: 1px solid var(--lineStrong);
+	color: var(--ph);
+}
+.intr-state-pill.is-running {
+	color: var(--accent);
+	border-color: var(--accent);
+}
+.intr-state-pill.is-paused {
+	color: var(--orange);
+	border-color: var(--orange);
+}
+.intr-state-pill.is-done {
+	color: var(--green);
+	border-color: var(--green);
+}
+.intr-state-pill.is-cancelled {
+	color: var(--ph);
+}
+.intr-state-pill.is-error {
+	color: var(--red);
+	border-color: var(--red);
+}
+.intr-progress-track {
+	flex: 1;
+	height: 5px;
+	border-radius: 3px;
+	background: var(--seg);
+	overflow: hidden;
+}
+.intr-progress-fill {
+	height: 100%;
+	border-radius: 3px;
+	background: var(--accentFill);
+	transition: width 240ms linear;
+}
+@media (prefers-reduced-motion: reduce) {
+	.intr-progress-fill {
+		transition: none;
+	}
+}
+.intr-progress.is-done .intr-progress-fill {
+	background: var(--green);
+}
+.intr-progress.is-paused .intr-progress-fill {
+	background: var(--orange);
+}
+.intr-progress.is-cancelled .intr-progress-fill,
+.intr-progress.is-error .intr-progress-fill {
+	background: var(--red);
+}
+.intr-progress-counts {
+	color: var(--text);
+}
+.intr-matched-count {
+	color: var(--ph);
+}
+.intr-matched-count.has-matches {
+	color: var(--green);
+	font-weight: 500;
+}
+
+/* recent-attacks strip */
+.intr-jobs {
+	display: flex;
+	gap: 6px;
+	padding: 5px 10px;
+	border-bottom: 1px solid var(--line);
+	overflow-x: auto;
+}
+.intr-job {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 3px 10px;
+	border: 1px solid var(--btnLine);
+	border-radius: 6px;
+	background: var(--btn);
+	font-size: 12px;
+	white-space: nowrap;
+}
+.intr-job.is-active {
+	border-color: var(--accent);
+	box-shadow: inset 0 0 0 1px var(--accent);
+}
+.intr-job-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--ph);
+}
+.intr-job-dot.is-running {
+	background: var(--accent);
+}
+.intr-job-dot.is-paused {
+	background: var(--orange);
+}
+.intr-job-dot.is-done {
+	background: var(--green);
+}
+.intr-job-dot.is-cancelled {
+	background: var(--ph);
+}
+.intr-job-dot.is-error {
+	background: var(--red);
+}
+.intr-job-id {
+	color: var(--ph);
+}
+.intr-job-count {
+	color: var(--ph);
+}
+
+/* two panes: template + sets | results */
+.intr-panes {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+.intr-pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+.intr-pane-request {
+	width: 48%;
+	border-right: 1px solid var(--line);
+	padding: 8px 10px;
+	gap: 8px;
+	overflow-y: auto;
+}
+.intr-pane-results {
+	flex: 1;
+}
+.intr-pane-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 26px;
+}
+.intr-pane-title {
+	font-size: 12px;
+	font-weight: 600;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.intr-hint {
+	margin-left: auto;
+	font-size: 11px;
+	color: var(--ph);
+}
+
+.intr-template {
+	flex: 1;
+	min-height: 110px;
+	resize: none;
+	padding: 8px;
+	font-size: 12px;
+	line-height: 1.5;
+	white-space: pre;
+	background: var(--field);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+.intr-processors {
+	display: flex;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.intr-sets-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-top: 2px;
+}
+.intr-add-set {
+	font-size: 12px;
+	padding: 2px 9px;
+}
+.intr-sets {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.intr-set {
+	display: flex;
+	align-items: stretch;
+	gap: 6px;
+	padding: 6px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--field);
+}
+.intr-set-type {
+	width: 86px;
+	flex: 0 0 auto;
+}
+.intr-set-body {
+	flex: 1;
+	min-height: 46px;
+	resize: vertical;
+	font-size: 12px;
+	line-height: 1.4;
+}
+.intr-set-range {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: 1;
+}
+.intr-set-range input {
+	width: 76px;
+}
+.intr-set-range-sep {
+	color: var(--ph);
+}
+.intr-set-file {
+	flex: 1;
+}
+.intr-set-count {
+	align-self: center;
+	flex: 0 0 auto;
+	font-size: 11px;
+	color: var(--green);
+	padding: 1px 7px;
+	border-radius: 999px;
+	background: var(--incBg);
+	white-space: nowrap;
+}
+.intr-set-count.is-zero {
+	color: var(--orange);
+	background: var(--warnBg);
+}
+.intr-set-remove {
+	flex: 0 0 auto;
+	width: 22px;
+	padding: 0;
+	color: var(--ph);
+}
+
+.intr-macros {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 6px 8px;
+	border: 1px dashed var(--lineStrong);
+	border-radius: 6px;
+	font-size: 12px;
+}
+.intr-macros-label {
+	color: var(--ph);
+	font-size: 11px;
+}
+.intr-macro {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.intr-macros-hint {
+	color: var(--ph);
+	font-size: 11px;
+	margin-left: auto;
+}
+
+/* results */
+.intr-results-count {
+	font-weight: 400;
+	color: var(--ph);
+}
+.intr-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 12px;
+	color: var(--ph);
+}
+.intr-sort {
+	height: 24px;
+	font-size: 12px;
+}
+.intr-order {
+	width: 26px;
+	padding: 0;
+}
+
+.intr-empty {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 20px;
+	text-align: center;
+}
+.intr-empty-title {
+	font-size: 13px;
+	font-weight: 500;
+}
+.intr-empty-hint {
+	font-size: 12px;
+	color: var(--ph);
+	max-width: 380px;
+	line-height: 1.5;
+}
+
+.intr-table-wrap {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+.intr-table {
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 0;
+	font-size: 12px;
+}
+.intr-table th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: var(--bar);
+	border-bottom: 1px solid var(--lineStrong);
+	padding: 5px 8px;
+	text-align: right;
+	color: var(--ph);
+	font-weight: 500;
+	white-space: nowrap;
+}
+.intr-table th.is-left {
+	text-align: left;
+}
+.intr-table td {
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--line);
+	text-align: right;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+.intr-table td.is-left,
+.intr-table td.intr-payload,
+.intr-table td.intr-extracted {
+	text-align: left;
+}
+.intr-table tbody tr:hover {
+	background: var(--stripe);
+}
+.intr-table tr.is-matched {
+	background: var(--incBg);
+}
+.intr-table tr.is-matched:hover {
+	background: var(--incBg);
+	filter: brightness(1.06);
+}
+.intr-num {
+	font-variant-numeric: tabular-nums;
+}
+.intr-payload {
+	max-width: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.intr-extracted {
+	max-width: 200px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.intr-status.is-ok {
+	color: var(--green);
+}
+.intr-status.is-redirect {
+	color: var(--orange);
+}
+.intr-status.is-client-error,
+.intr-status.is-server-error,
+.intr-status.is-error {
+	color: var(--red);
+}
 .rep-empty {
 	flex: 1;
 	min-height: 0;
