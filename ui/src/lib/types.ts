@@ -259,12 +259,33 @@ export interface HistoryFilters {
 	inScope: string;
 }
 
-// ---- chat (M8, read-only) ----------------------------------------------
+// ---- chat (M8 read-only, M11 write-capable) ------------------------------
 
 export interface ChatSession {
 	id: number;
 	created_ms: number;
 	title: string;
+	/** M11: "write" unlocks the send_request tool for this session. */
+	mode: "readonly" | "write";
+	/** Approved sends so far (counts against write_limit). */
+	write_used: number;
+	/** Max approved sends per session (engine-enforced budget). */
+	write_limit: number;
+}
+
+/** What a confirmation card shows: the exact bytes about to be sent. */
+export interface ChatConfirmationPreview {
+	requestLine: string;
+	host: string;
+	scheme: string;
+	port: number | undefined;
+	head: string;
+}
+
+export interface ChatConfirmation {
+	id: string;
+	hash: string;
+	preview: ChatConfirmationPreview;
 }
 
 export interface ChatToolCall {
@@ -302,6 +323,13 @@ export type ChatStreamEvent =
 	| { type: "delta"; text: string }
 	| { type: "tool-call"; id: string; name: string; input: unknown }
 	| { type: "tool-result"; id: string; name: string; bytes: number }
+	| {
+			type: "confirmation-request";
+			id: string;
+			toolCallId: string;
+			hash: string;
+			preview: ChatConfirmationPreview;
+	  }
 	| {
 			type: "done";
 			messageId: number;

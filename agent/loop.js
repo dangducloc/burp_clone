@@ -92,8 +92,10 @@ export function wrapUntrusted(output) {
  * @param {string} opts.system - system prompt
  * @param {object[]} opts.messages - prior conversation (ModelMessage shapes)
  * @param {import("./tools_schema.js").ToolDef[]} opts.tools
- * @param {Record<string, (input: unknown) => string>} opts.executors
- *   name → JSON-string output; throws surface as tool errors, not crashes
+ * @param {Record<string, (input: unknown, call?: { id: string, name: string }) => string | Promise<string>>} opts.executors
+ *   name → JSON-string output; async executors are awaited (the M11 write
+ *   tool pauses its turn until the user decides); throws surface as tool
+ *   errors, not crashes. Write tools receive the tool call as the second argument (M11)
  * @param {number} [opts.maxRounds]
  * @param {number} [opts.outputBudgetBytes]
  * @param {(event: AgentEvent) => void} [opts.onEvent]
@@ -189,7 +191,11 @@ export async function runAgent({
 					counts = false;
 				} else {
 					try {
-						output = String(executor(call.input));
+						// the call rides along so write tools can correlate
+						// confirmations with the tool-call event (M11); awaited so
+						// async executors (send_request pauses for a user decision)
+						// resolve before their output is wrapped
+						output = String(await executor(call.input, call));
 						const allowed =
 							outputBudgetBytes - toolOutputBytes - CUT_NOTE_BYTES;
 						if (Buffer.byteLength(output) > allowed) {

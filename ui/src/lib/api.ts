@@ -1,6 +1,7 @@
 import type {
 	BrowserEvent,
 	BrowserTab,
+	ChatConfirmation,
 	ChatMessage,
 	ChatProviderInfo,
 	ChatSession,
@@ -322,6 +323,21 @@ export const api = {
 		),
 	deleteChatSession: (id: number) =>
 		send<{ ok: boolean }>("DELETE", `/v1/chat/sessions/${id}`),
+	/** M11: flips a session between read-only and write mode. */
+	setChatSessionMode: (id: number, mode: "readonly" | "write") =>
+		send<{ session: ChatSession }>("PUT", `/v1/chat/sessions/${id}/mode`, {
+			mode,
+		}),
+	/** M11: pending write confirmations of a session (reconnect path). */
+	listChatConfirmations: (id: number) =>
+		get<{ confirmations: ChatConfirmation[] }>(
+			`/v1/chat/sessions/${id}/confirmations`,
+		),
+	/** M11: approves or denies one pending write confirmation. */
+	decideChatConfirmation: (id: string, approved: boolean) =>
+		send<{ ok: boolean }>("POST", `/v1/chat/confirmations/${id}/decision`, {
+			approved,
+		}),
 	/** Sends one message and consumes the SSE stream, invoking `onEvent`
 	 * per frame. Resolves when the stream ends (done / error / close). */
 	sendChatMessage: async (

@@ -13,6 +13,7 @@
 // The provider is injected (or built from env lazily) so tests can run the
 // whole manager with a fake provider and no SDK.
 
+import { assertWriteAllowed, hashConfirmedRequest } from "../../agent/guard.js";
 import {
 	DEFAULT_MAX_ROUNDS,
 	runAgent,
@@ -24,16 +25,24 @@ import {
 	buildProviderConfig,
 	providerEndpoint,
 } from "../../agent/providers/index.js";
-import { findToolDef, READ_TOOLS } from "../../agent/tools_schema.js";
+import {
+	findToolDef,
+	findWriteToolDef,
+	READ_TOOLS,
+	WRITE_TOOLS,
+} from "../../agent/tools_schema.js";
+import { sendRaw } from "../pipeline/sender.js";
 import {
 	addAuditEntry,
 	addChatMessage,
+	bumpChatSessionWriteUsed,
 	createChatSession,
 	deleteChatSession,
 	getChatMessages,
 	getChatSession,
 	listChatSessions,
 } from "../store/repo.js";
+import { Confirmations } from "./confirmations.js";
 import { EXECUTORS } from "./tools.js";
 
 /** @typedef {import("../../agent/loop.js").LLMProvider} LLMProvider */
@@ -57,7 +66,7 @@ export class ChatError extends Error {
 
 /**
  * @typedef {Object} ChatEvent
- * @property {"start" | "round" | "delta" | "tool-call" | "tool-result" | "done"} type
+ * @property {"start" | "round" | "delta" | "tool-call" | "tool-result" | "confirmation-request" | "done"} type
  * @property {number} [userMessageId]
  * @property {number} [messageId]
  * @property {number} [round]
@@ -66,6 +75,8 @@ export class ChatError extends Error {
  * @property {string} [name]
  * @property {unknown} [input]
  * @property {number} [bytes]
+ * @property {string} [hash] - sha256 of the bytes a confirmation covers
+ * @property {any} [preview] - { requestLine, host, scheme, port, head } of a pending write
  * @property {{ promptTokens: number, completionTokens: number }} [usage]
  * @property {{ name: string, input: unknown, bytes: number }[]} [toolCalls]
  * @property {number} [rounds]
@@ -85,6 +96,8 @@ export class ChatManager {
 	 * @param {(kind: ProviderKind, modelId: string) => LLMProvider} [opts.bindProvider]
 	 *   build a provider for an explicit kind + model (tests)
 	 * @param {() => Record<ProviderKind, boolean>} [opts.providerAvailability]
+	 * @param {(opts: { raw: Buffer, scheme: "http" | "https", port?: number, timeoutMs?: number }) => Promise<{ flowId: number, status: number | null }>} [opts.sendRawImpl]
+	 *   send implementation for the write tool (tests inject a fake)
 	 */
 	constructor({
 		db,
@@ -96,6 +109,7 @@ export class ChatManager {
 		listProviderModels,
 		bindProvider,
 		providerAvailability,
+		sendRawImpl,
 	}) {
 		this.db = db;
 		/** @type {import("./tools.js").ToolCtx} */
@@ -110,6 +124,24 @@ export class ChatManager {
 		this._providerAvailability = providerAvailability;
 		/** @type {Map<ProviderKind, { at: number, ids: string[] }>} */
 		this._modelsCaches = new Map();
+		/** Pending write confirmations (M11) — in-memory conversation state. */
+		this.confirmations = new Confirmations();
+		/** Send implementation for the write tool (tests inject a fake). */
+		/** @type {(opts: { raw: Buffer, scheme: "http" | "https", port?: number, timeoutMs?: number }) => Promise<{ flowId: number, status: number | null }>} */
+		this._sendRaw =
+			sendRawImpl ??
+			((opts) =>
+				sendRaw({
+					db: this.db,
+					blobStore: this.ctx.blobStore,
+					raw: opts.raw,
+					source: "agent",
+					scheme: opts.scheme,
+					...(opts.port !== undefined ? { port: opts.port } : {}),
+					...(opts.timeoutMs !== undefined
+						? { timeoutMs: opts.timeoutMs }
+						: {}),
+				}));
 	}
 
 	/** @returns {LLMProvider | null} */
@@ -289,6 +321,10 @@ export class ChatManager {
 		if (session === undefined) {
 			throw new ChatError("session-not-found", `no chat session ${sessionId}`);
 		}
+		// M11: write mode unlocks the send_request tool for this session.
+		// Enforcement re-reads the row at execution time — a mode flip
+		// mid-turn takes effect on the next tool call.
+		const writeMode = session.mode === "write";
 
 		// history first — the new user message is appended after the pins
 		const history = buildHistory(getChatMessages(this.db, sessionId));
@@ -329,9 +365,13 @@ export class ChatManager {
 		const toolLog = [];
 		const result = await runAgent({
 			provider,
-			system: buildSystemPrompt({ tools: READ_TOOLS }),
+			// write mode (M11) unlocks the send_request write tool; read-only
+			// sessions never see it — enforcement lives here, not in prompts
+			system: buildSystemPrompt({
+				tools: writeMode ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS,
+			}),
 			messages,
-			tools: READ_TOOLS,
+			tools: writeMode ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS,
 			executors: {
 				search_history: (args) =>
 					this.runAuditedTool("search_history", args, { sessionId, toolLog }),
@@ -341,6 +381,16 @@ export class ChatManager {
 					this.runAuditedTool("get_sitemap", args, { sessionId, toolLog }),
 				diff_responses: (args) =>
 					this.runAuditedTool("diff_responses", args, { sessionId, toolLog }),
+				...(writeMode
+					? {
+							send_request: (args, call) =>
+								this.runSendRequest(args, {
+									sessionId,
+									toolCallId: String(call?.id ?? ""),
+									io,
+								}),
+						}
+					: {}),
 			},
 			maxRounds: this.maxRounds,
 			outputBudgetBytes: this.outputBudgetBytes,
@@ -431,6 +481,221 @@ export class ChatManager {
 		});
 		return output;
 	}
+
+	/**
+	 * The M11 write tool. Gate order (ADR-7, engine-side):
+	 *   1. session mode + write budget (agent/guard.js, fresh row read)
+	 *   2. user confirmation — the turn PAUSES until the decision endpoint
+	 *      resolves it (timeout / turn-abort auto-deny)
+	 *   3. the session must still be in write mode at decision time
+	 *   4. the approved hash must match the bytes actually sent
+	 * Out-of-scope targets are refused inside the shared sender (ADR-9) —
+	 * an approval never overrides scope.
+	 * @param {unknown} input
+	 * @param {{ sessionId: number, toolCallId: string, io: { onEvent?: (e: any) => void, signal?: AbortSignal } }} meta
+	 * @returns {Promise<string>} JSON tool output
+	 */
+	async runSendRequest(input, { sessionId, toolCallId, io }) {
+		const def = findWriteToolDef("send_request");
+		if (def === undefined) {
+			return JSON.stringify({ error: "unknown tool: send_request" });
+		}
+		const parsed = def.parameters.safeParse(input ?? {});
+		if (!parsed.success) {
+			return JSON.stringify({
+				error: "invalid-tool-args",
+				message: parsed.error.message,
+			});
+		}
+		const args = parsed.data;
+		const raw = Buffer.from(args.request_b64, "base64");
+		const hash = hashConfirmedRequest(raw);
+
+		// gate 1: mode + budget, read fresh — a mode flip mid-turn applies
+		// to the next tool call
+		const session = getChatSession(this.db, sessionId);
+		try {
+			assertWriteAllowed({
+				mode: session?.mode ?? "readonly",
+				writeUsed: session?.write_used ?? 0,
+				writeLimit: session?.write_limit ?? 0,
+				confirmedHash: hash,
+				presentedHash: hash,
+			});
+		} catch (err) {
+			const guardErr = /** @type {any} */ (err);
+			addAuditEntry(this.db, {
+				actor: "agent",
+				action: "chat-write-refused",
+				params: JSON.stringify({
+					session_id: sessionId,
+					reason: guardErr.code ?? "write-refused",
+				}),
+				resultSummary: guardErr.message,
+				confirmedHash: hash,
+			});
+			return JSON.stringify({
+				error: guardErr.code ?? "write-refused",
+				message: guardErr.message,
+			});
+		}
+
+		// gate 2: the user decides — the agent turn blocks until they do.
+		// The turn's signal rides along: Stop / a dropped SSE auto-denies
+		// the parked write (a stale card must never send later).
+		const { id: confirmationId, decision } = this.confirmations.create(
+			{
+				sessionId,
+				raw,
+				scheme: args.scheme,
+				port: args.port,
+				hash,
+			},
+			undefined,
+			io.signal,
+		);
+		io.onEvent?.({
+			type: "confirmation-request",
+			id: confirmationId,
+			toolCallId,
+			hash,
+			preview: previewOf(raw, args),
+		});
+		const decisionResult = await decision;
+		if (!decisionResult.approved) {
+			addAuditEntry(this.db, {
+				actor: "user",
+				action: "chat-write-denied",
+				params: JSON.stringify({
+					session_id: sessionId,
+					confirmation_id: confirmationId,
+				}),
+				resultSummary: decisionResult.reason ?? "declined by the user",
+				confirmedHash: hash,
+			});
+			return JSON.stringify({
+				error: "confirmation-denied",
+				reason: decisionResult.reason ?? "declined by the user",
+			});
+		}
+
+		// gate 4: re-read the session row — a mode flip back to read-only
+		// while the card was up stands; approval does not resurrect write
+		const fresh = getChatSession(this.db, sessionId);
+		if ((fresh?.mode ?? "readonly") !== "write") {
+			addAuditEntry(this.db, {
+				actor: "agent",
+				action: "chat-write-refused",
+				params: JSON.stringify({
+					session_id: sessionId,
+					confirmation_id: confirmationId,
+					reason: "read-only-at-decision",
+				}),
+				resultSummary: "session left write mode while the confirmation was up",
+				confirmedHash: hash,
+			});
+			return JSON.stringify({
+				error: "read-only-session",
+				message: "the session left write mode before the approval landed",
+			});
+		}
+
+		// gate 5: the approved hash must still match the bytes about to fly —
+		// audit_log.confirmed_hash records exactly what was approved
+		addAuditEntry(this.db, {
+			actor: "user",
+			action: "chat-write-approved",
+			approvedBy: "user",
+			params: JSON.stringify({
+				session_id: sessionId,
+				confirmation_id: confirmationId,
+			}),
+			resultSummary: previewOf(raw, args).requestLine,
+			confirmedHash: hash,
+		});
+		// the sender still owns the last word — an approved request can still
+		// be refused (ADR-9 tier-2 scope block, timeout, connection refused)
+		let sent;
+		try {
+			sent = await this._sendRaw({
+				raw,
+				scheme: args.scheme,
+				port: args.port,
+				timeoutMs: args.timeout_ms,
+			});
+		} catch (err) {
+			addAuditEntry(this.db, {
+				actor: "agent",
+				action: "chat-write-failed",
+				params: JSON.stringify({
+					session_id: sessionId,
+					confirmation_id: confirmationId,
+					confirmed_hash: hash,
+				}),
+				resultSummary: err instanceof Error ? err.message : String(err),
+				confirmedHash: hash,
+			});
+			return JSON.stringify({
+				error: "send-failed",
+				message: err instanceof Error ? err.message : String(err),
+				confirmed_hash: hash,
+			});
+		}
+		const { flowId, status } = sent;
+		bumpChatSessionWriteUsed(this.db, sessionId);
+		addAuditEntry(this.db, {
+			actor: "agent",
+			action: "chat-write-sent",
+			params: JSON.stringify({
+				session_id: sessionId,
+				flow_id: flowId,
+				confirmed_hash: hash,
+			}),
+			resultSummary: `flow ${flowId} · status ${status ?? "—"}`,
+			confirmedHash: hash,
+			flowId,
+		});
+		return JSON.stringify({
+			flow_id: flowId,
+			status: status ?? null,
+			confirmed_hash: hash,
+		});
+	}
+
+	/**
+	 * Pending write confirmations of one session (for reconnecting UIs).
+	 * Carries the same preview the confirmation-request event showed, so a
+	 * card missed mid-stream (reload) can still be decided.
+	 * @param {number} sessionId
+	 * @returns {{ id: string, hash: string, preview: ReturnType<typeof previewOf> }[]}
+	 */
+	listConfirmations(sessionId) {
+		const out = [];
+		for (const [id, entry] of this.confirmations.pending) {
+			if (entry.sessionId !== sessionId) continue;
+			out.push({
+				id,
+				hash: entry.hash,
+				preview: previewOf(entry.raw, {
+					scheme: entry.scheme,
+					port: entry.port,
+				}),
+			});
+		}
+		return out;
+	}
+
+	/**
+	 * Resolves a pending confirmation (the decision endpoint). Unknown or
+	 * expired ids return false — the awaiting tool call resolves itself via
+	 * its timeout.
+	 * @param {string} id
+	 * @param {boolean} approved
+	 * @returns {boolean}
+	 */
+	decideConfirmation(id, approved) {
+		return this.confirmations.decide(id, approved);
+	}
 }
 
 /**
@@ -443,6 +708,30 @@ function flowRefOf(name, args) {
 	if (name === "get_response") return Number(args?.flow_id) || null;
 	if (name === "diff_responses") return Number(args?.flow_id_a) || null;
 	return null;
+}
+
+/**
+ * Human-facing summary of the exact bytes a confirmation covers: request
+ * line + Host, with the full head available for the confirmation card.
+ * Lenient by design — the agent may write malformed requests and the card
+ * must still render what will fly.
+ * @param {Buffer} raw
+ * @param {{ scheme: "http" | "https", port?: number }} args
+ * @returns {{ requestLine: string, host: string, scheme: string, port: number | undefined, head: string }}
+ */
+function previewOf(raw, args) {
+	const text = raw.toString("latin1");
+	const head = text.split("\r\n\r\n")[0] ?? "";
+	const lines = head.split("\r\n");
+	const requestLine = lines[0] ?? "";
+	const hostLine = lines.find((x) => /^host:/i.test(x));
+	return {
+		requestLine,
+		host: hostLine?.slice(5).trim() ?? "",
+		scheme: args.scheme,
+		port: args.port,
+		head: head.slice(0, 4096),
+	};
 }
 
 /**

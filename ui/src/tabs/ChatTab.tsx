@@ -7,6 +7,7 @@ import { Markdown } from "../components/Markdown";
 import { api } from "../lib/api";
 import { Icon } from "../lib/icons";
 import type {
+	ChatConfirmation,
 	ChatMessage,
 	ChatProviderInfo,
 	ChatSession,
@@ -196,6 +197,15 @@ export function ChatTab({ run, pinFlow }: Props) {
 		() => localStorage.getItem("bc.chat.showUsage") === "1",
 	);
 	const [atBottom, setAtBottom] = useState(true);
+	// M11 write mode: a send_request parked on the user's decision
+	const [pendingConfirm, setPendingConfirm] = useState<ChatConfirmation | null>(
+		null,
+	);
+	// the decision lands locally at once; the card stays visible (settled)
+	// until the turn ends so the user sees what happened
+	const [confirmOutcome, setConfirmOutcome] = useState<
+		"approved" | "denied" | null
+	>(null);
 	const abortRef = useRef<AbortController | null>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const taRef = useRef<HTMLTextAreaElement>(null);
@@ -283,7 +293,7 @@ export function ChatTab({ run, pinFlow }: Props) {
 	useEffect(() => {
 		if (!atBottom) return;
 		scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-	}, [messages, liveText, liveTools, streaming, atBottom]);
+	}, [messages, liveText, liveTools, streaming, atBottom, pendingConfirm]);
 
 	/** True when the scroll area sits within ~80px of the newest content. */
 	const onBodyScroll = () => {
@@ -342,6 +352,18 @@ export function ChatTab({ run, pinFlow }: Props) {
 				setMessages(s.messages);
 				setStreamError(null);
 				setFailedTurn(null);
+				setPendingConfirm(null);
+				setConfirmOutcome(null);
+				// reconnect path: a confirmation parked while the UI was away is
+				// still live engine-side — re-show it (best-effort)
+				try {
+					const conf = await api.listChatConfirmations(id);
+					if (conf.confirmations.length > 0) {
+						setPendingConfirm(conf.confirmations[0]);
+					}
+				} catch {
+					// the pending set is in-memory; a miss is fine
+				}
 			})(),
 		);
 	};
@@ -352,6 +374,8 @@ export function ChatTab({ run, pinFlow }: Props) {
 		setPins([]);
 		setStreamError(null);
 		setFailedTurn(null);
+		setPendingConfirm(null);
+		setConfirmOutcome(null);
 	};
 
 	const removeSession = (id: number) => {
@@ -366,6 +390,44 @@ export function ChatTab({ run, pinFlow }: Props) {
 
 	const stop = () => abortRef.current?.abort();
 
+	// M11: flip write mode. With no session yet one is created eagerly — the
+	// mode is a persisted engine property, not a local intention.
+	const toggleWriteMode = () => {
+		if (streaming) return;
+		run(
+			(async () => {
+				let sid = sessionId;
+				if (sid === null) {
+					const created = await api.createChatSession();
+					sid = created.session.id;
+					setSessionId(sid);
+				}
+				const next =
+					sessions.find((s) => s.id === sid)?.mode === "write"
+						? "readonly"
+						: "write";
+				await api.setChatSessionMode(sid, next);
+				setSessions((await api.listChatSessions()).sessions);
+			})(),
+		);
+	};
+
+	// M11: resolve the parked confirmation — the engine unblocks the turn.
+	const decideConfirmation = (approved: boolean) => {
+		const conf = pendingConfirm;
+		if (conf === null) return;
+		setConfirmOutcome(approved ? "approved" : "denied");
+		run(
+			(async () => {
+				try {
+					await api.decideChatConfirmation(conf.id, approved);
+				} catch {
+					// unknown/expired id — the turn's timeout already settled it
+				}
+			})(),
+		);
+	};
+
 	const send = () => {
 		const content = input.trim();
 		if (content === "" || streaming) return;
@@ -377,6 +439,8 @@ export function ChatTab({ run, pinFlow }: Props) {
 		setLiveTools([]);
 		setFailedTurn(null);
 		setStreamError(null);
+		setPendingConfirm(null);
+		setConfirmOutcome(null);
 		setInput("");
 		// mirror of liveTools inside this closure — read when the turn dies
 		// so the failed turn's chips survive the cleanup below
@@ -410,6 +474,14 @@ export function ChatTab({ run, pinFlow }: Props) {
 								const done = toolLog.find((t) => t.id === event.id);
 								if (done !== undefined) done.bytes = event.bytes;
 								setLiveTools([...toolLog]);
+							} else if (event.type === "confirmation-request") {
+								// a send_request parked — surface the decision card
+								setPendingConfirm({
+									id: event.id,
+									hash: event.hash,
+									preview: event.preview,
+								});
+								setConfirmOutcome(null);
 							} else if (event.type === "error") {
 								// the engine emits the error frame and ends the stream
 								// normally — keep the turn's chips visible, marked failed
@@ -436,6 +508,11 @@ export function ChatTab({ run, pinFlow }: Props) {
 					setLiveText("");
 					setLiveTools([]);
 					abortRef.current = null;
+					// a card still up when the turn ends settled: it was either
+					// decided (stays as-is) or the turn died mid-card — the engine
+					// auto-denied that (timeout / Stop / dropped SSE), so the card
+					// records "denied" until the next turn clears it
+					setConfirmOutcome((o) => o ?? "denied");
 				}
 			})(),
 		);
@@ -476,6 +553,16 @@ export function ChatTab({ run, pinFlow }: Props) {
 
 	const sendDisabled =
 		input.trim() === "" || (provider !== null && !provider.configured);
+
+	const writeMode = selectedSession?.mode === "write";
+	const confirmTarget = pendingConfirm?.preview
+		? `${pendingConfirm.preview.scheme}://${
+				pendingConfirm.preview.port !== undefined &&
+				!pendingConfirm.preview.host.endsWith(`:${pendingConfirm.preview.port}`)
+					? `${pendingConfirm.preview.host}:${pendingConfirm.preview.port}`
+					: pendingConfirm.preview.host
+			}`
+		: "";
 
 	const composer = (
 		<div className="chat-composer-wrap">
@@ -656,6 +743,33 @@ export function ChatTab({ run, pinFlow }: Props) {
 							</select>
 						</>
 					)}
+					{/* M11: write mode — the lock that turns the assistant from
+					    reader into sender; every send still needs approval */}
+					<span className="chat-mode">
+						<button
+							type="button"
+							className={`icon-btn chat-mode-btn${writeMode ? " is-write" : ""}`}
+							aria-pressed={writeMode}
+							aria-label={writeMode ? "Write mode on" : "Read-only mode"}
+							title={
+								writeMode
+									? "Write mode — send_request available; every send needs your approval"
+									: "Read-only — enable write mode to let the assistant send requests"
+							}
+							disabled={streaming}
+							onClick={toggleWriteMode}
+						>
+							<Icon name={writeMode ? "unlock" : "lock"} size={14} />
+						</button>
+						{writeMode && selectedSession !== null && (
+							<span
+								className="chat-write-budget"
+								title="Approved sends / engine-enforced write budget"
+							>
+								{selectedSession.write_used}/{selectedSession.write_limit}
+							</span>
+						)}
+					</span>
 					<button
 						type="button"
 						className="icon-btn"
@@ -714,8 +828,9 @@ export function ChatTab({ run, pinFlow }: Props) {
 									</div>
 									<div className="chat-empty-hint">
 										The assistant reads the proxy history through read-only
-										tools. Tool outputs are wrapped as untrusted data and
-										size-capped.
+										tools. Write mode (the lock, above) lets it send one request
+										at a time — each behind an explicit approval of the exact
+										bytes.
 									</div>
 								</div>
 							)}
@@ -755,6 +870,62 @@ export function ChatTab({ run, pinFlow }: Props) {
 											Thinking
 										</div>
 									)}
+								</div>
+							)}
+
+							{/* M11: a send_request parked on the user's decision. The
+							    card shows the exact bytes about to fly; the engine
+							    sends nothing until Approve, and re-checks scope even
+							    after an approval. */}
+							{pendingConfirm !== null && (
+								<div
+									className={`chat-confirm${
+										confirmOutcome !== null ? " is-settled" : ""
+									}`}
+									role="alertdialog"
+									aria-label="Write request awaiting approval"
+								>
+									<div className="chat-confirm-head">
+										<Icon
+											name="alert"
+											size={13}
+											className="chat-confirm-icon"
+										/>
+										<span className="chat-confirm-title">
+											{confirmOutcome === null
+												? "Write request — approve before it is sent"
+												: confirmOutcome === "approved"
+													? "Approved — sending"
+													: "Denied — nothing was sent"}
+										</span>
+										<span className="chat-confirm-target">{confirmTarget}</span>
+									</div>
+									<pre className="chat-confirm-bytes">
+										{pendingConfirm.preview.head || "(empty head)"}
+									</pre>
+									{confirmOutcome === null && (
+										<div className="chat-confirm-actions">
+											<button
+												type="button"
+												className="chat-confirm-deny"
+												onClick={() => decideConfirmation(false)}
+											>
+												Deny
+											</button>
+											<button
+												type="button"
+												className="chat-confirm-approve"
+												onClick={() => decideConfirmation(true)}
+											>
+												Approve & send
+											</button>
+										</div>
+									)}
+									<div className="chat-confirm-note">
+										The engine sends exactly these bytes — sha256{" "}
+										{pendingConfirm.hash.slice(0, 12)}… lands in the audit log.
+										Out-of-scope targets are refused even when approved.
+									</div>
 								</div>
 							)}
 

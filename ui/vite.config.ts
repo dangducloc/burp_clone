@@ -7,7 +7,9 @@ export default defineConfig({
 		port: 5175,
 		proxy: {
 			"/v1": {
-				target: "http://127.0.0.1:8081",
+				// BC_API_PORT lets a second stack (demos, tests) point its own
+				// UI at its own engine without editing this file
+				target: `http://127.0.0.1:${process.env.BC_API_PORT ?? 8081}`,
 				ws: true,
 			},
 		},

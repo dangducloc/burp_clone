@@ -47,6 +47,7 @@ import {
 	listSitemapRows,
 	savePassiveFindings,
 	searchFlows,
+	setChatSessionMode,
 	setRuleEnabled,
 	setScopeRuleEnabled,
 	updateFlowAnnotations,
@@ -1638,6 +1639,59 @@ export function createApiApp(opts) {
 					message: String(err).slice(0, 200),
 				});
 			}
+		});
+
+		// ---- M11: write mode + confirmations --------------------------------
+		const CHAT_MODE_INPUT = z.object({
+			mode: z.enum(["readonly", "write"]),
+		});
+		app.put("/v1/chat/sessions/:id/mode", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const parsed = CHAT_MODE_INPUT.safeParse(request.body ?? {});
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const updated = setChatSessionMode(opts.db, id, parsed.data.mode);
+			if (updated === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			addAuditEntry(opts.db, {
+				actor: "user",
+				action: "chat-mode-set",
+				params: JSON.stringify({ session_id: id, mode: parsed.data.mode }),
+				resultSummary: parsed.data.mode,
+			});
+			return { session: updated };
+		});
+
+		app.get("/v1/chat/sessions/:id/confirmations", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			return { confirmations: chat.listConfirmations(id) };
+		});
+
+		app.post("/v1/chat/confirmations/:id/decision", async (request, reply) => {
+			const id = String(/** @type {any} */ (request.params).id);
+			const parsed = z
+				.object({ approved: z.boolean() })
+				.safeParse(request.body ?? {});
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const resolved = chat.decideConfirmation(id, parsed.data.approved);
+			if (!resolved) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return { ok: true };
 		});
 
 		app.put("/v1/chat/model", async (request, reply) => {

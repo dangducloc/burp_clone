@@ -1576,6 +1576,9 @@ export function deleteHook(db, id) {
  * @property {number} id
  * @property {number} created_ms
  * @property {string} title
+ * @property {"readonly" | "write"} mode - M11: write mode unlocks send_request
+ * @property {number} write_used - approved sends against the write budget
+ * @property {number} write_limit - max approved sends per session
  */
 
 /**
@@ -1600,6 +1603,9 @@ export function createChatSession(db, opts = {}) {
 		id: 0,
 		created_ms: opts.tsMs ?? Date.now(),
 		title: opts.title ?? "",
+		mode: /** @type {"readonly"} */ ("readonly"),
+		write_used: 0,
+		write_limit: 20,
 	};
 	row.id = Number(
 		db
@@ -1635,6 +1641,36 @@ export function getChatSession(db, id) {
 	return /** @type {ChatSessionRow | undefined} */ (
 		db.prepare("SELECT * FROM chat_session WHERE id = ?").get(id)
 	);
+}
+
+/**
+ * Switches a session between read-only and write mode (M11). Returns the
+ * updated row, or undefined when the session does not exist.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {"readonly" | "write"} mode
+ * @returns {ChatSessionRow | undefined}
+ */
+export function setChatSessionMode(db, id, mode) {
+	const info = db
+		.prepare("UPDATE chat_session SET mode = @mode WHERE id = @id")
+		.run({ mode, id });
+	if (info.changes === 0) return undefined;
+	return getChatSession(db, id);
+}
+
+/**
+ * Counts one approved send against the session's write budget. The
+ * budget check itself lives in agent/guard.js — this only records.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {ChatSessionRow | undefined}
+ */
+export function bumpChatSessionWriteUsed(db, id) {
+	db.prepare(
+		"UPDATE chat_session SET write_used = write_used + 1 WHERE id = ?",
+	).run(id);
+	return getChatSession(db, id);
 }
 
 /**

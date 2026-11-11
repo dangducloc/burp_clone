@@ -131,3 +131,40 @@ export const READ_TOOLS = [
 export function findToolDef(name) {
 	return READ_TOOLS.find((t) => t.name === name);
 }
+
+// ---- write tools (M11, Gate C) -------------------------------------
+// send_request is the one write tool the chatbot gets. It is only
+// offered to sessions in write mode, and every execution passes the
+// guard gate + a user confirmation (engine/chat/confirmations.js) —
+// the schema describes WHAT can be sent, the engine decides WHETHER.
+
+export const SEND_REQUEST_INPUT = z.object({
+	request_b64: z
+		.string()
+		.max(4 * 1024 * 1024)
+		.describe("full request wire bytes (head + body), base64-encoded"),
+	scheme: z.enum(["http", "https"]).default("http"),
+	port: z.number().int().min(1).max(65535).optional(),
+	timeout_ms: z.number().int().min(100).max(120000).default(10000),
+});
+
+/** @type {ToolDef[]} */
+export const WRITE_TOOLS = [
+	{
+		name: "send_request",
+		description:
+			"Send one raw HTTP request exactly as written. Write tool: requires " +
+			"the session to be in write mode and the user to approve the exact " +
+			"bytes via a confirmation card — the turn pauses until they decide. " +
+			"Out-of-scope targets are refused by the engine (scope rules).",
+		parameters: SEND_REQUEST_INPUT,
+	},
+];
+
+/**
+ * @param {string} name
+ * @returns {ToolDef | undefined}
+ */
+export function findWriteToolDef(name) {
+	return WRITE_TOOLS.find((t) => t.name === name);
+}

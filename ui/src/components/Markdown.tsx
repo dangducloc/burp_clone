@@ -8,18 +8,56 @@ marked.setOptions({ gfm: true });
 
 /**
  * Model output is untrusted: marked parses, DOMPurify strips every
- * non-textual vector (scripts, event handlers, javascript: URLs), and all
- * remaining links are forced to open in a new tab without opener access.
- * The component never renders raw model HTML.
+ * non-textual vector (scripts, event handlers, javascript: URLs), and the
+ * exfiltration channels are closed outright (M11, Gate C): remote images
+ * (an <img> fetches its src the moment it renders — a beacon by
+ * construction), svg/math (an <image> fetches too), and link targets
+ * (an <a href> can carry stolen data in its URL; the visible text stays,
+ * the clickable target goes). The component never renders raw model HTML.
  */
 let hookInstalled = false;
-function installLinkHook() {
+/** Elements that fetch, embed, or invite interaction — model output never
+ * needs them, and each is an exfiltration or clickjacking channel. */
+const NO_EMBED_TAGS = new Set([
+	"img",
+	"picture",
+	"source",
+	"svg",
+	"math",
+	"video",
+	"audio",
+	"track",
+	"iframe",
+	"frame",
+	"frameset",
+	"object",
+	"embed",
+	"portal",
+	"canvas",
+	"form",
+	"input",
+	"button",
+	"select",
+	"textarea",
+	"option",
+	"datalist",
+]);
+
+function installSanitizerHooks() {
 	if (hookInstalled) return;
 	hookInstalled = true;
+	// images and embeddable fetch primitives: gone, alt text included —
+	// the exported markdown keeps the original source for the record
+	DOMPurify.addHook("uponSanitizeElement", (node, data) => {
+		if (NO_EMBED_TAGS.has(data.tagName)) node.remove();
+	});
 	DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 		if (node.tagName === "A") {
-			node.setAttribute("target", "_blank");
-			node.setAttribute("rel", "noopener noreferrer");
+			// text stays, target goes — no click-through to model-authored URLs
+			node.removeAttribute("href");
+			node.removeAttribute("target");
+			node.removeAttribute("rel");
+			node.setAttribute("title", "links from model output are not clickable");
 		}
 	});
 }
@@ -31,7 +69,7 @@ const COPY_SVG =
 export function Markdown({ text }: { text: string }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const html = DOMPurify.sanitize(marked.parse(text, { async: false }));
-	installLinkHook();
+	installSanitizerHooks();
 
 	// Decorate fenced code blocks with a hover Copy button. React owns the
 	// innerHTML; this runs after every content change and only appends our
