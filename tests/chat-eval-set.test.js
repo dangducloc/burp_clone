@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
 	failedPatterns,
+	missingTools,
 	normalizeAnswer,
 	ORIGINAL_SET_COUNT,
 	QUESTIONS,
 } from "../agent/evals/index.js";
 
 describe("M8 eval set (regression baseline, ADR-S1)", () => {
-	it("keeps the full 22-question set with the original 15 first", () => {
-		expect(QUESTIONS).toHaveLength(22);
+	it("keeps the full 50-question set with the original 15 first", () => {
+		expect(QUESTIONS).toHaveLength(50);
 		// the M8 gate measures the first ORIGINAL_SET_COUNT questions — the
 		// order is part of the contract with the runner's --set flag
 		const original = QUESTIONS.slice(0, ORIGINAL_SET_COUNT);
@@ -31,13 +32,17 @@ describe("M8 eval set (regression baseline, ADR-S1)", () => {
 			expect(texts.has(item.q)).toBe(false);
 			texts.add(item.q);
 			expect(item.tools.length).toBeGreaterThan(0);
-			for (const tool of item.tools) {
-				expect([
-					"search_history",
-					"get_response",
-					"get_sitemap",
-					"diff_responses",
-				]).toContain(tool);
+			for (const entry of item.tools) {
+				const group = Array.isArray(entry) ? entry : [entry];
+				expect(group.length).toBeGreaterThan(0);
+				for (const tool of group) {
+					expect([
+						"search_history",
+						"get_response",
+						"get_sitemap",
+						"diff_responses",
+					]).toContain(tool);
+				}
 			}
 			expect(item.mustMatch.length).toBeGreaterThan(0);
 			for (const pattern of item.mustMatch) {
@@ -46,6 +51,22 @@ describe("M8 eval set (regression baseline, ADR-S1)", () => {
 				).not.toThrow();
 			}
 		}
+	});
+
+	it("missingTools treats a string as required and a group as any-of", () => {
+		const called = ["search_history", "diff_responses"];
+		expect(missingTools(["search_history"], called)).toEqual([]);
+		expect(missingTools(["get_response"], called)).toEqual(["get_response"]);
+		expect(missingTools([["get_response", "diff_responses"]], called)).toEqual(
+			[],
+		);
+		expect(missingTools([["get_sitemap", "get_response"]], called)).toEqual([
+			"get_sitemap|get_response",
+		]);
+		// mixed: one satisfied string, one unmet group
+		expect(
+			missingTools(["search_history", ["get_sitemap", "get_response"]], called),
+		).toEqual(["get_sitemap|get_response"]);
 	});
 
 	it("normalizes unicode lookalikes before matching (S1 lesson 3)", () => {

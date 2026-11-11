@@ -1,18 +1,23 @@
 // LLM providers for the chatbot (M8) — the only place the Vercel AI SDK is
 // imported, so SDK API drift stays contained here.
 //
-// Two provider kinds, both OpenAI-compatible endpoints via
-// @ai-sdk/openai-compatible (the plan's "one cloud + one local" requirement):
-//   - "nim":    NVIDIA NIM (build.nvidia.com) — S1's best model was
-//               z-ai/glm-5.3-flash here
-//   - "local":  any OpenAI-compatible local server (Ollama, LM Studio, …)
+// Three provider kinds; two ride @ai-sdk/openai-compatible (the plan's
+// "one cloud + one local" requirement), the third is a plain fetch client:
+//   - "nim":        NVIDIA NIM (build.nvidia.com) — S1's best model was
+//                   z-ai/glm-5.3-flash here
+//   - "local":      any OpenAI-compatible local server (Ollama, LM Studio, …)
+//   - "cloudflare": Workers AI's /ai/v1 endpoint — REJECTS the AI SDK's
+//                   array-part message contents (400 "'array' not in
+//                   'string'", found by the M8 eval), so it gets a fetch
+//                   client that converts to plain-string messages itself,
+//                   like the S1 spike did (spikes/s1_chatbot_har/provider.mjs)
 //
 // Configuration comes from the environment: .env is loaded by `bc` itself
 // (engine/bin/bc.js calls process.loadEnvFile), spike scripts may still use
 // node --env-file. Provider requests carry a hard timeout (S1 lesson: NIM
 // models hung past 120 s that day).
 //
-//   BC_LLM_PROVIDER      "nim" (default) | "local"
+//   BC_LLM_PROVIDER      "nim" (default) | "local" | "cloudflare"
 //   NVIDIA_API_KEY       NIM key (the misspelled NVDIA_NIM_API_KEY in .env
 //                        is tolerated as a fallback, same as the spike)
 //   BC_NIM_BASE_URL      default https://integrate.api.nvidia.com/v1
@@ -20,25 +25,33 @@
 //   BC_LOCAL_BASE_URL    default http://127.0.0.1:11434/v1 (Ollama)
 //   BC_LOCAL_API_KEY     optional (most local servers want none)
 //   BC_LOCAL_MODEL       required for "local" — e.g. qwen3:8b
+//   CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN   required for "cloudflare"
+//   BC_CF_BASE_URL       default .../accounts/<id>/ai/v1 (derived from the id)
+//   BC_CF_MODEL          default @cf/openai/gpt-oss-120b
 //   BC_LLM_TIMEOUT_MS    default 120000
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 // ai v7 renamed v5's stepCountIs → isStepCount (verified against the
 // installed ai@7.0.166 d.ts)
 import { isStepCount, streamText, tool } from "ai";
+import { z } from "zod";
 
 const NIM_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const NIM_DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 const LOCAL_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
+const CF_DEFAULT_MODEL = "@cf/openai/gpt-oss-120b";
 const DEFAULT_TIMEOUT_MS = 120000;
 
 /**
  * Reads provider configuration from the environment.
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {{ kind: "nim" | "local", id: string, model: string, baseURL: string, apiKey: string, timeoutMs: number } | null}
+ * @returns {{ kind: "nim" | "local" | "cloudflare", id: string, model: string, baseURL: string, apiKey: string, timeoutMs: number } | null}
  *   null when the selected provider is not usable (missing key / model)
  */
 export function providerConfigFromEnv(env = process.env) {
-	const kind = env.BC_LLM_PROVIDER === "local" ? "local" : "nim";
+	const kind =
+		env.BC_LLM_PROVIDER === "local" || env.BC_LLM_PROVIDER === "cloudflare"
+			? env.BC_LLM_PROVIDER
+			: "nim";
 	const timeoutMs = Number(env.BC_LLM_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
 	if (kind === "local") {
 		const model = env.BC_LOCAL_MODEL;
@@ -49,6 +62,23 @@ export function providerConfigFromEnv(env = process.env) {
 			model,
 			baseURL: env.BC_LOCAL_BASE_URL ?? LOCAL_DEFAULT_BASE_URL,
 			apiKey: env.BC_LOCAL_API_KEY ?? "",
+			timeoutMs,
+		};
+	}
+	if (kind === "cloudflare") {
+		// Workers AI's OpenAI-compatible endpoint; same shape as the S1
+		// spike's cloudflare provider (spikes/s1_chatbot_har/provider.mjs)
+		const account = env.CLOUDFLARE_ACCOUNT_ID;
+		const apiKey = env.CLOUDFLARE_API_TOKEN;
+		if (!account || !apiKey) return null;
+		return {
+			kind,
+			id: "cloudflare",
+			model: env.BC_CF_MODEL ?? CF_DEFAULT_MODEL,
+			baseURL:
+				env.BC_CF_BASE_URL ??
+				`https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1`,
+			apiKey,
 			timeoutMs,
 		};
 	}
@@ -65,6 +95,194 @@ export function providerConfigFromEnv(env = process.env) {
 }
 
 /**
+ * Converts the loop's ModelMessage shapes to plain-string chat-completions
+ * messages — the only shape Cloudflare's /ai/v1 accepts (it 400s on the AI
+ * SDK's array-part contents). Returns one wire message per tool result
+ * (OpenAI semantics: a tool message answers exactly one tool_call_id).
+ * @param {any} m
+ * @returns {any[]}
+ */
+function toWireMessages(m) {
+	if (m.role === "assistant" && Array.isArray(m.content)) {
+		const text = m.content
+			.filter((/** @type {any} */ p) => p.type === "text")
+			.map((/** @type {any} */ p) => p.text)
+			.join("");
+		const toolCalls = m.content
+			.filter((/** @type {any} */ p) => p.type === "tool-call")
+			.map((/** @type {any} */ p) => ({
+				id: String(p.toolCallId),
+				type: "function",
+				function: {
+					name: String(p.toolName),
+					arguments: JSON.stringify(p.input ?? {}),
+				},
+			}));
+		return [
+			{
+				role: "assistant",
+				// the endpoint wants a STRING even for pure tool-call turns —
+				// content: null 400s ("'string' not in 'null'", M8 eval probe)
+				content: text,
+				...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+			},
+		];
+	}
+	if (m.role === "tool" && Array.isArray(m.content)) {
+		return m.content.map((/** @type {any} */ r) => ({
+			role: "tool",
+			tool_call_id: String(r.toolCallId),
+			content: String(r.output?.value ?? ""),
+		}));
+	}
+	// system / user with plain string content pass through unchanged
+	return [m];
+}
+
+/**
+ * Salvages gpt-oss "harmony" channel output that Cloudflare's /ai/v1
+ * endpoint fails to parse (M8 eval finding): the model's final answer leaks
+ * into content wrapped in channel markers ("<|channel|>analysis…",
+ * "<|start|>assistant…<|message|>…") and intended tool calls leak as raw
+ * text ("to=functions NAME{…}<|call|>"). Conservative: content without
+ * harmony markers is returned untouched, and leaked tool calls are only
+ * salvaged when the endpoint surfaced none (avoids double execution).
+ * @param {string} content
+ * @param {boolean} hasToolCalls
+ * @returns {{ text: string, toolCalls: Array<{ id: string, name: string, input: any }> }}
+ */
+export function salvageHarmony(content, hasToolCalls) {
+	/** @type {Array<{ id: string, name: string, input: any }>} */
+	const salvaged = [];
+	let text = content ?? "";
+	if (!hasToolCalls) {
+		// mangled forms seen in the M8 eval: "to=functions.NAME{…}<|call|>"
+		// and "to=functions NAME commentary json {…}<|call|>"
+		const rx =
+			/to=functions[.\s]+([A-Za-z0-9_]+)[\s\S]*?(\{[\s\S]*?\})\s*<\|call\|>/g;
+		for (const m of text.matchAll(rx)) {
+			try {
+				salvaged.push({
+					id: `salvaged-${salvaged.length + 1}`,
+					name: m[1],
+					input: JSON.parse(m[2]),
+				});
+			} catch {
+				// malformed arguments JSON — leave it in the text
+			}
+		}
+		if (salvaged.length > 0) text = "";
+	}
+	// final-answer extraction, most-specific marker first
+	const startIdx = text.lastIndexOf("<|start|>");
+	const msgIdx = text.lastIndexOf("<|message|>");
+	const endIdx = text.lastIndexOf("<|end|>");
+	if (startIdx !== -1) {
+		text = text.slice(startIdx + "<|start|>".length);
+		// "<|channel|>final<|message|>" or mangled "assistantcommentary{…" —
+		// keep everything after a message marker, else after the channel word
+		const innerMsg = text.lastIndexOf("<|message|>");
+		if (innerMsg !== -1) text = text.slice(innerMsg + "<|message|>".length);
+		else text = text.replace(/^assistant[a-z]*[:]?/, "");
+	} else if (msgIdx !== -1) {
+		text = text.slice(msgIdx + "<|message|>".length);
+	} else if (endIdx !== -1) {
+		text = text.slice(endIdx + "<|end|>".length);
+	}
+	text = text.replaceAll(/<\|[^|]*\|>/g, "").trim();
+	return { text, toolCalls: salvaged };
+}
+
+/**
+ * Cloudflare Workers AI provider over its OpenAI-compatible endpoint — plain
+ * fetch, non-streaming (see the module header for why the AI SDK can't be
+ * used here). Implements the same single-step LLMProvider contract as the
+ * SDK-based providers.
+ * @param {{ id: string, model: string, baseURL: string, apiKey: string, timeoutMs: number }} config
+ * @returns {import("../loop.js").LLMProvider}
+ */
+function makeCloudflareProvider(config) {
+	return {
+		id: config.id,
+		model: config.model,
+		/**
+		 * @param {{
+		 *   messages: object[],
+		 *   tools: import("../tools_schema.js").ToolDef[],
+		 *   onDelta?: (text: string) => void,
+		 *   signal?: AbortSignal,
+		 * }} req
+		 * @returns {Promise<import("../loop.js").StepResult>}
+		 */
+		async respond({ messages, tools, onDelta, signal }) {
+			const body = /** @type {Record<string, unknown>} */ ({
+				model: config.model,
+				messages: messages.flatMap((/** @type {any} */ m) => toWireMessages(m)),
+				stream: false,
+			});
+			// the endpoint rejects `tools: []` — omit the field entirely instead
+			if (tools.length > 0) {
+				body.tools = tools.map((t) => ({
+					type: "function",
+					function: {
+						name: t.name,
+						description: t.description,
+						parameters: z.toJSONSchema(t.parameters),
+					},
+				}));
+				body.tool_choice = "auto";
+			}
+			const timeout = AbortSignal.timeout(config.timeoutMs);
+			const res = await fetch(`${config.baseURL}/chat/completions`, {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					authorization: `Bearer ${config.apiKey}`,
+				},
+				body: JSON.stringify(body),
+				signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+			});
+			const text = await res.text();
+			if (!res.ok) {
+				throw new Error(`cloudflare ${res.status}: ${text.slice(0, 400)}`);
+			}
+			const json = /** @type {any} */ (JSON.parse(text));
+			const choice = json.choices?.[0]?.message ?? {};
+			const toolCalls = (choice.tool_calls ?? []).map(
+				(/** @type {any} */ c) => {
+					let input = {};
+					try {
+						input = JSON.parse(c.function?.arguments ?? "{}");
+					} catch {
+						// malformed arguments JSON — the loop reports it as a tool error
+						input = {};
+					}
+					return {
+						id: String(c.id),
+						name: String(c.function?.name),
+						input,
+					};
+				},
+			);
+			const answer = typeof choice.content === "string" ? choice.content : "";
+			const salvaged = salvageHarmony(answer, toolCalls.length > 0);
+			const finalCalls =
+				salvaged.toolCalls.length > 0 ? salvaged.toolCalls : toolCalls;
+			const finalText = salvaged.toolCalls.length > 0 ? "" : salvaged.text;
+			if (finalText !== "") onDelta?.(finalText);
+			return {
+				text: finalText,
+				toolCalls: finalCalls,
+				usage: {
+					promptTokens: Number(json.usage?.prompt_tokens ?? 0),
+					completionTokens: Number(json.usage?.completion_tokens ?? 0),
+				},
+			};
+		},
+	};
+}
+
+/**
  * Builds a provider over an OpenAI-compatible endpoint. The provider exposes
  * single-step semantics (see the LLMProvider typedef in ../loop.js); the
  * multi-round behavior lives in the loop. Tools are offered without
@@ -74,6 +292,9 @@ export function providerConfigFromEnv(env = process.env) {
  * @returns {import("../loop.js").LLMProvider}
  */
 export function makeProvider(config) {
+	if (config.kind === "cloudflare") {
+		return makeCloudflareProvider(config);
+	}
 	const openai = createOpenAICompatible({
 		name: config.id,
 		baseURL: config.baseURL,

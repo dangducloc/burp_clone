@@ -63,6 +63,18 @@
 export const DEFAULT_MAX_ROUNDS = 12;
 export const DEFAULT_OUTPUT_BUDGET_BYTES = 32 * 1024;
 
+// Appended to a tool result that gets cut to the remaining budget; its bytes
+// are reserved from the budget so toolOutputBytes never exceeds
+// outputBudgetBytes (the M8 eval asserts toolOutputBytes ≤ 16 KB).
+const CUT_NOTE = "\n…[cut: tool-output budget reached]";
+const CUT_NOTE_BYTES = Buffer.byteLength(CUT_NOTE);
+/** Refusal JSON for calls made once the budget is spent (not budget-counted). */
+const BUDGET_REFUSAL = JSON.stringify({
+	error: "tool-output-budget-exhausted",
+	message:
+		"The tool output budget for this question is spent. Answer from the data already collected.",
+});
+
 /**
  * Wraps captured-HTTP content so the model can tell traffic apart from
  * instructions — and so evals can assert the wrapper made it through.
@@ -154,34 +166,53 @@ export async function runAgent({
 				name: call.name,
 				input: call.input,
 			});
+			/** @type {string} */
 			let output;
+			// Loop-generated refusals don't consume the budget — only executor
+			// output does, cut to what is left, so toolOutputBytes ≤
+			// outputBudgetBytes holds by construction.
+			let counts = true;
 			if (budgetExhausted) {
-				output = JSON.stringify({
-					error: "tool-output-budget-exhausted",
-					message:
-						"The tool output budget for this question is spent. Answer from the data already collected.",
-				});
+				output = BUDGET_REFUSAL;
+				counts = false;
+			} else if (outputBudgetBytes - toolOutputBytes <= CUT_NOTE_BYTES) {
+				budgetExhausted = true;
+				output = BUDGET_REFUSAL;
+				counts = false;
 			} else {
-				try {
-					const executor = executors[call.name];
-					if (executor === undefined) {
-						output = JSON.stringify({
-							error: `unknown tool: ${call.name}`,
-							available: Object.keys(executors),
-						});
-					} else {
-						output = executor(call.input);
-					}
-				} catch (error) {
+				const executor = executors[call.name];
+				if (executor === undefined) {
 					output = JSON.stringify({
-						error: "tool-failed",
-						message: error instanceof Error ? error.message : String(error),
+						error: `unknown tool: ${call.name}`,
+						available: Object.keys(executors),
 					});
+					counts = false;
+				} else {
+					try {
+						output = String(executor(call.input));
+						const allowed =
+							outputBudgetBytes - toolOutputBytes - CUT_NOTE_BYTES;
+						if (Buffer.byteLength(output) > allowed) {
+							// structure-aware cut: the model answers from what it got
+							output =
+								Buffer.from(output, "utf8")
+									.subarray(0, allowed)
+									.toString("utf8") + CUT_NOTE;
+						}
+					} catch (error) {
+						output = JSON.stringify({
+							error: "tool-failed",
+							message: error instanceof Error ? error.message : String(error),
+						});
+						counts = false;
+					}
 				}
 			}
 			const bytes = Buffer.byteLength(output);
-			toolOutputBytes += bytes;
-			if (toolOutputBytes > outputBudgetBytes) budgetExhausted = true;
+			if (counts) {
+				toolOutputBytes += bytes;
+				if (toolOutputBytes >= outputBudgetBytes) budgetExhausted = true;
+			}
 			toolCalls.push({ name: call.name, input: call.input, bytes });
 			onEvent?.({ type: "tool-result", id: call.id, name: call.name, bytes });
 			results.push({

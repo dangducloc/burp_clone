@@ -299,6 +299,9 @@ export const api = {
 	) => send<CompareResult>("POST", "/v1/compare", { a, b }),
 	// ---- chat (M8, read-only) ------------------------------------------
 	chatProvider: () => get<ChatProviderInfo>("/v1/chat/provider"),
+	listChatModels: () => get<{ models: string[] }>("/v1/chat/models"),
+	setChatModel: (model: string) =>
+		send<{ provider: ChatProviderInfo }>("PUT", "/v1/chat/model", { model }),
 	listChatSessions: () => get<{ sessions: ChatSession[] }>("/v1/chat/sessions"),
 	createChatSession: (title?: string) =>
 		send<{ session: ChatSession }>("POST", "/v1/chat/sessions", { title }),

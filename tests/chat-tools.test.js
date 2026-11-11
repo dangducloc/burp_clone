@@ -148,6 +148,51 @@ describe("get_response executor", () => {
 		const out = JSON.parse(runGetResponse(ctx, { flow_id: 999 }));
 		expect(out.error).toContain("no flow with id 999");
 	});
+
+	it("returns the request body alongside the response body", () => {
+		const { ctx, ids } = makeCtx();
+		const out = JSON.parse(runGetResponse(ctx, { flow_id: ids[0] }));
+		// seedFlow sends no request body for the GET — null, not missing
+		expect(out.request.body).toBeNull();
+		expect(out.request.body_len).toBe(0);
+		// the response side is untouched by the request-body addition
+		expect(out.response.body).toBe("<html>ok</html>");
+	});
+
+	it("truncates the request body to max_bytes too", () => {
+		const { ctx } = makeCtx();
+		const creds = JSON.stringify({ password: "x".repeat(200) });
+		const id = createFlow(ctx.db, {
+			source: "proxy",
+			scheme: "http",
+			host: "localhost",
+			port: 3000,
+			method: "POST",
+			target: "/api/login",
+			reqHead: Buffer.from(
+				"POST /api/login HTTP/1.1\r\nHost: localhost:3000\r\nAuthorization: Bearer t\r\n",
+				"latin1",
+			),
+			reqBody: {
+				inline: Buffer.from(creds, "utf8"),
+				ref: null,
+				len: creds.length,
+				seen: null,
+				truncated: 0,
+			},
+			inScope: true,
+		});
+		finishFlow(ctx.db, id, {
+			status: 200,
+			resHead: Buffer.from("HTTP/1.1 200 OK\r\n", "latin1"),
+			resBody: { inline: null, ref: null, len: 0, seen: null, truncated: 0 },
+			resContentType: "text/plain",
+		});
+		const out = JSON.parse(runGetResponse(ctx, { flow_id: id, max_bytes: 64 }));
+		expect(out.request.body).toHaveLength(64);
+		expect(out.request.body_len).toBe(creds.length);
+		expect(out.request.truncated).toBe(true);
+	});
 });
 
 describe("diff_responses executor", () => {

@@ -109,7 +109,8 @@ export function runSearchHistory(ctx, args) {
 }
 
 /**
- * One exchange: request line + redacted heads + truncated response body.
+ * One exchange: request line + redacted heads + request body, and the
+ * truncated response body — max_bytes applies per side.
  * @param {ToolCtx} ctx
  * @param {{ flow_id: number, max_bytes?: number }} args
  * @returns {string} JSON
@@ -121,6 +122,14 @@ export function runGetResponse(ctx, args) {
 		return JSON.stringify({ error: `no flow with id ${args.flow_id}` });
 	}
 	const maxBytes = Math.min(Math.max(args.max_bytes ?? 4096, 64), 16384);
+	// max_bytes applies per side — request and response each get it, the
+	// loop's per-question output budget is what bounds the total
+	const reqBody = getFlowBody(ctx.db, ctx.blobStore, id, "req");
+	const reqTruncated = reqBody !== null && reqBody.length > maxBytes;
+	const reqText =
+		reqBody === null
+			? null
+			: decodeText(reqTruncated ? reqBody.subarray(0, maxBytes) : reqBody);
 	const resBody = getFlowBody(ctx.db, ctx.blobStore, id, "res");
 	const truncated = resBody !== null && resBody.length > maxBytes;
 	const body =
@@ -133,6 +142,9 @@ export function runGetResponse(ctx, args) {
 			method: flow.method,
 			url: `${flow.scheme}://${flow.host}:${flow.port}${flow.target}`,
 			head: redactHead(headText(flow.req_head)),
+			body: reqText,
+			body_len: reqBody?.length ?? 0,
+			truncated: reqTruncated,
 		},
 		response: {
 			status: flow.status,

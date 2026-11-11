@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApiApp } from "../engine/api/rest.js";
-import { ChatManager } from "../engine/chat/manager.js";
+import { ChatError, ChatManager } from "../engine/chat/manager.js";
 import { importHar } from "../engine/import/har.js";
 import { listAuditEntries, openDb } from "../engine/store/repo.js";
 
@@ -57,7 +57,6 @@ function appWithChat(steps) {
 	const chat = new ChatManager({ db, provider: fakeProvider(steps) });
 	return { a: createApiApp({ db, chat }), db };
 }
-
 /** @param {string} payload @returns {Array<{ event: string, data: any }>} */
 function parseSse(payload) {
 	return payload
@@ -238,5 +237,86 @@ describe("REST /v1/chat", () => {
 		expect(pins).toHaveLength(1);
 		expect(pins[0].actor).toBe("user");
 		expect(pins[0].flow_id).toBe(1);
+	});
+});
+
+describe("chat model selection (NIM)", () => {
+	/** Manager + app with injectable catalog/binder (no network in tests). */
+	function appWithModelSwitch() {
+		const db = openDb(":memory:");
+		const chat = new ChatManager({
+			db,
+			provider: fakeProvider([{ text: "ok" }]),
+			listModels: async () => ["z-ai/glm-5.3-flash", "moonshotai/kimi-k2.6"],
+			bindModel: (modelId) => ({
+				id: "nim",
+				model: modelId,
+				respond: async () => ({
+					text: "",
+					toolCalls: [],
+					usage: { promptTokens: 0, completionTokens: 0 },
+				}),
+			}),
+		});
+		return { a: createApiApp({ db, chat }), db, chat };
+	}
+
+	it("lists the NIM catalog", async () => {
+		const { a } = appWithModelSwitch();
+		const res = await a.inject({ method: "GET", url: "/v1/chat/models" });
+		expect(res.statusCode).toBe(200);
+		expect(res.json().models).toEqual([
+			"moonshotai/kimi-k2.6",
+			"z-ai/glm-5.3-flash",
+		]);
+	});
+
+	it("switches the active model, reports it and audits the switch", async () => {
+		const { a, db } = appWithModelSwitch();
+		const res = await a.inject({
+			method: "PUT",
+			url: "/v1/chat/model",
+			payload: { model: "moonshotai/kimi-k2.6" },
+		});
+		expect(res.statusCode).toBe(200);
+		expect(res.json().provider).toMatchObject({
+			configured: true,
+			id: "nim",
+			model: "moonshotai/kimi-k2.6",
+		});
+		const sets = listAuditEntries(db, 10).filter(
+			(e) => e.action === "chat-model-set",
+		);
+		expect(sets).toHaveLength(1);
+		expect(sets[0].actor).toBe("user");
+	});
+
+	it("rejects malformed model ids and surfaces binder failures as 503", async () => {
+		const { a } = appWithModelSwitch();
+		const bad = await a.inject({
+			method: "PUT",
+			url: "/v1/chat/model",
+			payload: { model: "not a model id!" },
+		});
+		expect(bad.statusCode).toBe(400);
+		const failing = openDb(":memory:");
+		const chat = new ChatManager({
+			db: failing,
+			provider: fakeProvider([{ text: "ok" }]),
+			bindModel: () => {
+				throw new ChatError(
+					"model-set-unavailable",
+					"switching models requires the nim provider",
+				);
+			},
+		});
+		const a2 = createApiApp({ db: failing, chat });
+		const res = await a2.inject({
+			method: "PUT",
+			url: "/v1/chat/model",
+			payload: { model: "z-ai/glm-5.3-flash" },
+		});
+		expect(res.statusCode).toBe(503);
+		expect(res.json().error).toBe("model-set-unavailable");
 	});
 });

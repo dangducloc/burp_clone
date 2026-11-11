@@ -175,6 +175,7 @@ function groupSessionsByDay(
  */
 export function ChatTab({ run, pinFlow }: Props) {
 	const [provider, setProvider] = useState<ChatProviderInfo | null>(null);
+	const [models, setModels] = useState<string[]>([]);
 	const [sessions, setSessions] = useState<ChatSession[]>([]);
 	const [sessionId, setSessionId] = useState<number | null>(null);
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -196,15 +197,26 @@ export function ChatTab({ run, pinFlow }: Props) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const taRef = useRef<HTMLTextAreaElement>(null);
 
-	// initial load: provider descriptor + session list
+	// initial load: provider descriptor + session list + NIM model catalog
+	// (catalog is best-effort — 503 when the provider is not NIM)
 	useEffect(() => {
 		run(
 			(async () => {
 				setProvider(await api.chatProvider());
 				setSessions((await api.listChatSessions()).sessions);
+				try {
+					setModels((await api.listChatModels()).models);
+				} catch {
+					setModels([]);
+				}
 			})(),
 		);
 	}, [run]);
+
+	// model switch: engine rebuilds the provider; the descriptor echoes it
+	const changeModel = (model: string) => {
+		run(async () => setProvider(await api.setChatModel(model)));
+	};
 
 	// "+ Chat" from History pins the flow id for the next question
 	const lastPinSeq = useRef(0);
@@ -557,6 +569,27 @@ export function ChatTab({ run, pinFlow }: Props) {
 						)}
 					</div>
 					<span className="rep-spacer" />
+					{provider?.configured === true && (
+						<select
+							className="chat-model-select"
+							aria-label="Chat model"
+							title="Active chat model (NIM)"
+							value={provider.model ?? ""}
+							disabled={models.length === 0 || streaming}
+							onChange={(e) => changeModel(e.target.value)}
+						>
+							{models.length === 0 && (
+								<option value={provider.model ?? ""}>
+									{provider.model ?? "model"}
+								</option>
+							)}
+							{models.map((m) => (
+								<option key={m} value={m}>
+									{m}
+								</option>
+							))}
+						</select>
+					)}
 					<button
 						type="button"
 						className="icon-btn"

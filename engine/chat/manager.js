@@ -19,6 +19,10 @@ import {
 	wrapUntrusted,
 } from "../../agent/loop.js";
 import { buildSystemPrompt } from "../../agent/prompts/index.js";
+import {
+	makeProvider as buildProvider,
+	providerConfigFromEnv,
+} from "../../agent/providers/index.js";
 import { findToolDef, READ_TOOLS } from "../../agent/tools_schema.js";
 import {
 	addAuditEntry,
@@ -32,6 +36,10 @@ import {
 import { EXECUTORS } from "./tools.js";
 
 /** @typedef {import("../../agent/loop.js").LLMProvider} LLMProvider */
+
+// Per-question tool-output budget for chat. Matches MAX_TOOL_OUTPUT_BYTES in
+// agent/evals/questions.js — the M8 eval asserts on exactly this number.
+const CHAT_OUTPUT_BUDGET_BYTES = 16384;
 
 /** Error with an HTTP-mappable code (matches the REST error shape). */
 export class ChatError extends Error {
@@ -69,15 +77,33 @@ export class ChatManager {
 	 * @param {LLMProvider} [opts.provider] - prebuilt provider (tests)
 	 * @param {() => LLMProvider | null} [opts.makeProvider] - lazy env build
 	 * @param {number} [opts.maxRounds]
+	 * @param {number} [opts.outputBudgetBytes]
+	 * @param {() => Promise<string[]>} [opts.listModels] - NIM catalog fetch (tests)
+	 * @param {(modelId: string) => LLMProvider} [opts.bindModel] - build a
+	 *   provider for an explicit model id (tests)
 	 */
-	constructor({ db, blobStore = null, provider, makeProvider, maxRounds }) {
+	constructor({
+		db,
+		blobStore = null,
+		provider,
+		makeProvider,
+		maxRounds,
+		outputBudgetBytes = CHAT_OUTPUT_BUDGET_BYTES,
+		listModels,
+		bindModel,
+	}) {
 		this.db = db;
 		/** @type {import("./tools.js").ToolCtx} */
 		this.ctx = { db, blobStore };
 		this.maxRounds = maxRounds ?? DEFAULT_MAX_ROUNDS;
+		this.outputBudgetBytes = outputBudgetBytes;
 		/** @type {LLMProvider | null | undefined} */
 		this._provider = provider;
 		this._makeProvider = makeProvider;
+		this._listModels = listModels;
+		this._bindModel = bindModel;
+		/** @type {{ at: number, ids: string[] } | null} */
+		this._modelsCache = null;
 	}
 
 	/** @returns {LLMProvider | null} */
@@ -94,6 +120,80 @@ export class ChatManager {
 		return p === null
 			? { configured: false }
 			: { configured: true, id: p.id, model: p.model };
+	}
+
+	/**
+	 * Model catalog of the configured NIM provider, sorted, cached 10 minutes
+	 * (the UI hits this on every chat open). Only meaningful for the "nim"
+	 * kind — local/cloudflare catalogs live elsewhere.
+	 * @returns {Promise<string[]>}
+	 */
+	async listModels() {
+		const ids =
+			this._listModels !== undefined
+				? await this._listModels()
+				: await this.fetchNimModels();
+		const sorted = [...ids].sort();
+		this._modelsCache = { at: Date.now(), ids: sorted };
+		return sorted;
+	}
+
+	/**
+	 * Default catalog source: NIM's OpenAI-compatible /models endpoint.
+	 * @returns {Promise<string[]>}
+	 */
+	async fetchNimModels() {
+		const cfg = providerConfigFromEnv(process.env);
+		if (cfg === null || cfg.kind !== "nim") {
+			throw new ChatError(
+				"models-unavailable",
+				"model listing requires the nim provider (BC_LLM_PROVIDER unset or =nim, NVIDIA_API_KEY set)",
+			);
+		}
+		const res = await fetch(`${cfg.baseURL}/models`, {
+			headers: { authorization: `Bearer ${cfg.apiKey}` },
+			signal: AbortSignal.timeout(15000),
+		});
+		if (!res.ok) {
+			throw new ChatError(
+				"models-unavailable",
+				`NIM /models answered ${res.status}`,
+			);
+		}
+		const json = /** @type {any} */ (await res.json());
+		return (json?.data ?? []).map((/** @type {any} */ m) => String(m.id));
+	}
+
+	/**
+	 * Switches the active chat model (NIM only — local/cloudflare run one
+	 * configured model). The provider is rebuilt immediately; sessions,
+	 * history and audit are untouched. The id is not pre-validated against
+	 * the catalog — an unknown id surfaces when the model is first called.
+	 * @param {string} modelId
+	 * @returns {{ configured: boolean, id?: string, model?: string }}
+	 */
+	setModel(modelId) {
+		if (this._bindModel !== undefined) {
+			this._provider = this._bindModel(modelId);
+		} else {
+			const cfg = providerConfigFromEnv(process.env);
+			if (cfg === null || cfg.kind !== "nim") {
+				throw new ChatError(
+					"model-set-unavailable",
+					"switching models requires the nim provider (BC_LLM_PROVIDER unset or =nim, NVIDIA_API_KEY set)",
+				);
+			}
+			cfg.model = modelId;
+			this._provider = buildProvider(cfg);
+		}
+		// the switch is a user action on the AI path — audit it like pins
+		addAuditEntry(this.db, {
+			actor: "user",
+			action: "chat-model-set",
+			params: JSON.stringify({ model: modelId }),
+			resultSummary: this.describeProvider().model ?? "",
+		});
+		return this.describeProvider();
 	}
 
 	/** @returns {boolean} */
@@ -209,6 +309,7 @@ export class ChatManager {
 					this.runAuditedTool("diff_responses", args, { sessionId, toolLog }),
 			},
 			maxRounds: this.maxRounds,
+			outputBudgetBytes: this.outputBudgetBytes,
 			onEvent: (event) => {
 				if (event.type === "tool-call") {
 					toolLog.push({

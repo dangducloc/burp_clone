@@ -1591,12 +1591,55 @@ export function createApiApp(opts) {
 			content: z.string().min(1).max(16384),
 			pinned_flow_ids: z.array(z.number().int().positive()).max(5).optional(),
 		});
+		// NIM model ids look like "z-ai/glm-5.3-flash" or "@cf/openai/gpt-oss"
+		const CHAT_MODEL_INPUT = z.object({
+			model: z
+				.string()
+				.min(1)
+				.max(200)
+				.regex(/^[A-Za-z0-9._@/-]+$/),
+		});
 		/** REST is snake_case, the manager is camelCase — one explicit mapping. */
 		const toSendMessage = (
 			/** @type {{ content: string, pinned_flow_ids?: number[] }} */ data,
 		) => ({ content: data.content, pinnedFlowIds: data.pinned_flow_ids });
 
 		app.get("/v1/chat/provider", async () => chat.describeProvider());
+
+		app.get("/v1/chat/models", async (_request, reply) => {
+			try {
+				return { models: await chat.listModels() };
+			} catch (err) {
+				if (err instanceof ChatError) {
+					return reply
+						.code(503)
+						.send({ error: err.code, message: err.message });
+				}
+				return reply.code(502).send({
+					error: "model-list-failed",
+					message: String(err).slice(0, 200),
+				});
+			}
+		});
+
+		app.put("/v1/chat/model", async (request, reply) => {
+			const parsed = CHAT_MODEL_INPUT.safeParse(request.body ?? {});
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			try {
+				return { provider: chat.setModel(parsed.data.model) };
+			} catch (err) {
+				if (err instanceof ChatError) {
+					return reply
+						.code(503)
+						.send({ error: err.code, message: err.message });
+				}
+				throw err;
+			}
+		});
 
 		app.post("/v1/chat/sessions", async (request, reply) => {
 			const parsed = CHAT_SESSION_INPUT.safeParse(request.body ?? {});

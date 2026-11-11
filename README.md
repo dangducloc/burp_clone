@@ -4,7 +4,7 @@ Local-first web pentest tool: HTTP(S) MITM proxy + isolated Chromium browser + A
 
 Full roadmap and architecture: [PLAN.md](./PLAN.md) (v5 — core clone first, AI assistant last).
 
-**Status (2026-11-09):** M0–M7, M9, M10 and M12 shipped. **Gate A PASS** (2026-10-21, trustworthy proxy), **Gate B PASS** (2026-10-25, clone usable end-to-end without AI), **S1 spike: GO** (2026-11-09 — see [ADR-S1](./docs/adr/adr-s1-chatbot-go-no-go.md); 15/15 eval correct without dumping bodies). 296 tests green, lint + typecheck clean. Next: M8 read-only chatbot (Vercel AI SDK, eval set as regression baseline).
+**Status (2026-11-10):** M0-M7, M9, M10, M12 and M8 (read-only chatbot) shipped. **Gate A PASS** (2026-10-21, trustworthy proxy), **Gate B PASS** (2026-10-25, clone usable end-to-end without AI), **S1 spike: GO** (2026-11-09 - see [ADR-S1](./docs/adr/adr-s1-chatbot-go-no-go.md)), **M8 gate PASS** (15/15 on the original eval set, 2026-11-10). 349 tests green, lint + typecheck clean. Next: M11 write-capable chatbot + guardrails (Gate C).
 
 ## Requirements
 
@@ -80,8 +80,11 @@ node docs/demos/m8-chat-eval.mjs --set full      # all 22 questions
 node docs/demos/m8-chat-eval.mjs --provider local --model qwen3:8b
 ```
 
-The traffic must match the S1 crawl (Juice Shop + DVWA + demo.testfire.net) —
-see `spikes/s1_chatbot_har/collect*.mjs`.
+The default DB is the S1 crawl the questions were written against
+(`spikes/s1_chatbot_har/data/s1.sqlite`: Juice Shop + DVWA + demo.testfire.net;
+re-collect with the spike's `collect*.mjs` if it is missing). Any `--db` works —
+the blob dir is derived from the DB path. Last full run: **15/15 (100%)**,
+`z-ai/glm-5.3-flash` on NIM (2026-11-10).
 
 ## Structure
 

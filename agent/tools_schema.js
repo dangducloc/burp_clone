@@ -101,9 +101,9 @@ export const READ_TOOLS = [
 	{
 		name: "get_response",
 		description:
-			"Read one recorded HTTP exchange: request line + redacted heads, and the " +
-			"response body truncated to max_bytes. Use after search_history to inspect " +
-			"a specific flow id.",
+			"Read one recorded HTTP exchange: request line + redacted heads + " +
+			"request body, and the response body — each side truncated to max_bytes. " +
+			"Use after search_history to inspect a specific flow id.",
 		parameters: GET_RESPONSE_INPUT,
 	},
 	{

@@ -2153,6 +2153,15 @@ textarea {
 	justify-content: center;
 	margin-right: 8px;
 }
+
+.chat-model-select {
+	max-width: 220px;
+	height: 24px;
+	font-size: 11px;
+	padding: 0 6px;
+	background: var(--btn);
+	border-color: var(--btnLine);
+}
 .chat-thread-title {
 	font-size: 13px;
 	font-weight: 600;

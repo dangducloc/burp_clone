@@ -198,6 +198,29 @@ describe("runAgent", () => {
 		expect(result.answer).toBe("gave up gracefully");
 	});
 
+	it("truncates a tool result that would exceed the remaining budget", async () => {
+		const provider = fakeProvider([
+			{ toolCalls: [{ id: "c1", name: "echo", input: 1 }] },
+			{ text: "ok" },
+		]);
+		const result = await runAgent({
+			provider,
+			system: "sys",
+			messages: [{ role: "user", content: "q" }],
+			tools: /** @type {any} */ (TOOLS),
+			executors: { echo: () => JSON.stringify({ pad: "x".repeat(1000) }) },
+			outputBudgetBytes: 200,
+		});
+		// the result is cut (plus the reserved cut note) but the budget holds
+		expect(result.toolOutputBytes).toBe(200);
+		const toolMessage = /** @type {any} */ (
+			provider.requests[1].find((/** @type {any} */ m) => m.role === "tool")
+		);
+		expect(toolMessage.content[0].output.value).toContain(
+			"[cut: tool-output budget reached]",
+		);
+	});
+
 	it("defaults to the documented round cap", () => {
 		expect(DEFAULT_MAX_ROUNDS).toBe(12);
 	});
