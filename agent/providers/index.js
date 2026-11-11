@@ -238,6 +238,27 @@ export function salvageHarmony(content, hasToolCalls) {
 }
 
 /**
+ * Makes provider HTTP failures actionable in the chat banner: a 404 from a
+ * model-invocation endpoint almost always means the ACCOUNT cannot use that
+ * model (NIM lists catalog entries the account has not enabled — the M8
+ * retest hit this with kimi-k2.6), which otherwise surfaces as a bare
+ * "Not Found" and reads like a broken route.
+ * @param {unknown} err
+ * @param {{ id: string, model: string }} config
+ * @returns {Error}
+ */
+export function enrichProviderError(err, config) {
+	const e = /** @type {any} */ (err);
+	const status = e?.statusCode ?? e?.status;
+	if (status === 404) {
+		return new Error(
+			`model "${config.model}" is not available on ${config.id} (404) — enable it for this account or pick another model`,
+		);
+	}
+	return err instanceof Error ? err : new Error(String(err));
+}
+
+/**
  * Cloudflare Workers AI provider over its OpenAI-compatible endpoint — plain
  * fetch, non-streaming (see the module header for why the AI SDK can't be
  * used here). Implements the same single-step LLMProvider contract as the
@@ -288,7 +309,15 @@ function makeCloudflareProvider(config) {
 			});
 			const text = await res.text();
 			if (!res.ok) {
-				throw new Error(`cloudflare ${res.status}: ${text.slice(0, 400)}`);
+				throw enrichProviderError(
+					Object.assign(
+						new Error(`cloudflare ${res.status}: ${text.slice(0, 400)}`),
+						{
+							status: res.status,
+						},
+					),
+					config,
+				);
 			}
 			const json = /** @type {any} */ (JSON.parse(text));
 			const choice = json.choices?.[0]?.message ?? {};
@@ -393,7 +422,7 @@ export function makeProvider(config) {
 					onDelta?.(part.text);
 				} else if (part.type === "error") {
 					const err = /** @type {any} */ (part).error;
-					throw err instanceof Error ? err : new Error(String(err));
+					throw enrichProviderError(err, config);
 				}
 			}
 			const text = await res.text;
