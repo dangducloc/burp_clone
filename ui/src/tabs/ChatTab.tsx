@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	parseSitemapFromMarkdown,
 	SitemapCard,
@@ -176,6 +176,9 @@ function groupSessionsByDay(
 export function ChatTab({ run, pinFlow }: Props) {
 	const [provider, setProvider] = useState<ChatProviderInfo | null>(null);
 	const [models, setModels] = useState<string[]>([]);
+	// provider kind shown in the picker; committed together with the model
+	const [modelKind, setModelKind] = useState<string>("nim");
+	const [availability, setAvailability] = useState<Record<string, boolean>>({});
 	const [sessions, setSessions] = useState<ChatSession[]>([]);
 	const [sessionId, setSessionId] = useState<number | null>(null);
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -197,15 +200,19 @@ export function ChatTab({ run, pinFlow }: Props) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const taRef = useRef<HTMLTextAreaElement>(null);
 
-	// initial load: provider descriptor + session list + NIM model catalog
-	// (catalog is best-effort — 503 when the provider is not NIM)
+	// initial load: provider descriptor + session list + per-provider catalogs
+	// (catalog is best-effort — 503 when the provider is unreachable)
 	useEffect(() => {
 		run(
 			(async () => {
 				setProvider(await api.chatProvider());
 				setSessions((await api.listChatSessions()).sessions);
 				try {
-					setModels((await api.listChatModels()).models);
+					const prov = await api.chatProviders();
+					setAvailability(prov.available);
+					const kind = prov.current.id ?? "nim";
+					setModelKind(kind);
+					setModels((await api.listChatModels(kind)).models);
 				} catch {
 					setModels([]);
 				}
@@ -213,10 +220,49 @@ export function ChatTab({ run, pinFlow }: Props) {
 		);
 	}, [run]);
 
-	// model switch: engine rebuilds the provider; the descriptor echoes it
-	const changeModel = (model: string) => {
-		run(async () => setProvider(await api.setChatModel(model)));
+	// provider pick only switches which catalog is shown; the switch commits
+	// together with a model choice (PUT carries both). Clear the stale list
+	// first — showing another provider's models while the fetch runs (or
+	// fails, e.g. quota/404) invites sending to a mismatched model.
+	const pickProvider = (kind: string) => {
+		setModelKind(kind);
+		setModels([]);
+		run((async () => setModels((await api.listChatModels(kind)).models))());
 	};
+
+	// commit: engine rebuilds the provider for (modelKind, model)
+	const changeModel = (model: string) => {
+		run((async () => setProvider(await api.setChatModel(model, modelKind)))());
+	};
+
+	// Re-fetch the provider descriptor — the engine may have restarted (or
+	// been configured) since mount; without this the "no provider" notice
+	// never clears and the pickers stay hidden.
+	const recheckProvider = useCallback(() => {
+		run(
+			(async () => {
+				const p = await api.chatProvider();
+				setProvider(p);
+				if (p.configured && p.id) {
+					try {
+						setModels((await api.listChatModels(p.id)).models);
+					} catch {
+						// catalog is best-effort — pickers still work env-configured
+					}
+				}
+			})(),
+		);
+	}, [run]);
+
+	// engine restarts happen while this tab sits in the background —
+	// re-check whenever the tab becomes visible again
+	useEffect(() => {
+		const onVisible = () => {
+			if (document.visibilityState === "visible") recheckProvider();
+		};
+		document.addEventListener("visibilitychange", onVisible);
+		return () => document.removeEventListener("visibilitychange", onVisible);
+	}, [recheckProvider]);
 
 	// "+ Chat" from History pins the flow id for the next question
 	const lastPinSeq = useRef(0);
@@ -570,25 +616,45 @@ export function ChatTab({ run, pinFlow }: Props) {
 					</div>
 					<span className="rep-spacer" />
 					{provider?.configured === true && (
-						<select
-							className="chat-model-select"
-							aria-label="Chat model"
-							title="Active chat model (NIM)"
-							value={provider.model ?? ""}
-							disabled={models.length === 0 || streaming}
-							onChange={(e) => changeModel(e.target.value)}
-						>
-							{models.length === 0 && (
-								<option value={provider.model ?? ""}>
-									{provider.model ?? "model"}
-								</option>
-							)}
-							{models.map((m) => (
-								<option key={m} value={m}>
-									{m}
-								</option>
-							))}
-						</select>
+						<>
+							<select
+								className="chat-model-select"
+								aria-label="Chat provider"
+								title="Chat provider"
+								value={modelKind}
+								disabled={streaming}
+								onChange={(e) => pickProvider(e.target.value)}
+							>
+								{(["nim", "local", "cloudflare"] as const).map((k) => (
+									<option
+										key={k}
+										value={k}
+										disabled={k !== modelKind && availability[k] !== true}
+									>
+										{k}
+									</option>
+								))}
+							</select>
+							<select
+								className="chat-model-select"
+								aria-label="Chat model"
+								title={`Active model on ${modelKind}`}
+								value={
+									modelKind === provider.id
+										? (provider.model ?? "")
+										: (models[0] ?? "")
+								}
+								disabled={models.length === 0 || streaming}
+								onChange={(e) => changeModel(e.target.value)}
+							>
+								{models.length === 0 && <option value="">(no models)</option>}
+								{models.map((m) => (
+									<option key={m} value={m}>
+										{m}
+									</option>
+								))}
+							</select>
+						</>
 					)}
 					<button
 						type="button"
@@ -618,6 +684,15 @@ export function ChatTab({ run, pinFlow }: Props) {
 							(cloud) or BC_LLM_PROVIDER=local + BC_LOCAL_MODEL (.env), then
 							restart the engine.
 						</span>
+						<button
+							type="button"
+							className="icon-btn"
+							aria-label="Re-check provider"
+							title="Re-check provider"
+							onClick={recheckProvider}
+						>
+							↻
+						</button>
 					</div>
 				)}
 

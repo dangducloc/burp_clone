@@ -66,10 +66,11 @@ its cookie names). Pin flows from History ("+ Chat") as question context.
 
 | Setting (`.env`, loaded by `bc`) | Meaning |
 | --- | --- |
-| `BC_LLM_PROVIDER` | `nim` (default) or `local` — both are OpenAI-compatible |
+| `BC_LLM_PROVIDER` | `nim` (default), `local`, or `cloudflare` — all OpenAI-compatible; the chat can switch provider+model at runtime (`GET /v1/chat/providers`, `PUT /v1/chat/model`) |
 | `NVIDIA_API_KEY` | NIM key (the misspelled `NVDIA_NIM_API_KEY` is tolerated) |
 | `BC_NIM_MODEL` | default `z-ai/glm-5.3-flash` (S1's best) |
 | `BC_LOCAL_BASE_URL` / `BC_LOCAL_MODEL` | Ollama/LM Studio endpoint + model (e.g. `qwen3:8b`) |
+| `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` | Workers AI (`/ai/v1`); `BC_CF_MODEL` default `@cf/openai/gpt-oss-120b` |
 | `BC_LLM_TIMEOUT_MS` | default 120000 |
 
 Eval regression (the S1 baseline, gate 90% on the original 15 questions):

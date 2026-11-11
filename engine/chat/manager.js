@@ -21,7 +21,8 @@ import {
 import { buildSystemPrompt } from "../../agent/prompts/index.js";
 import {
 	makeProvider as buildProvider,
-	providerConfigFromEnv,
+	buildProviderConfig,
+	providerEndpoint,
 } from "../../agent/providers/index.js";
 import { findToolDef, READ_TOOLS } from "../../agent/tools_schema.js";
 import {
@@ -36,6 +37,7 @@ import {
 import { EXECUTORS } from "./tools.js";
 
 /** @typedef {import("../../agent/loop.js").LLMProvider} LLMProvider */
+/** @typedef {import("../../agent/providers/index.js").ProviderKind} ProviderKind */
 
 // Per-question tool-output budget for chat. Matches MAX_TOOL_OUTPUT_BYTES in
 // agent/evals/questions.js — the M8 eval asserts on exactly this number.
@@ -78,9 +80,11 @@ export class ChatManager {
 	 * @param {() => LLMProvider | null} [opts.makeProvider] - lazy env build
 	 * @param {number} [opts.maxRounds]
 	 * @param {number} [opts.outputBudgetBytes]
-	 * @param {() => Promise<string[]>} [opts.listModels] - NIM catalog fetch (tests)
-	 * @param {(modelId: string) => LLMProvider} [opts.bindModel] - build a
-	 *   provider for an explicit model id (tests)
+	 * @param {(kind: ProviderKind) => Promise<string[]>} [opts.listProviderModels]
+	 *   per-kind catalog fetch (tests)
+	 * @param {(kind: ProviderKind, modelId: string) => LLMProvider} [opts.bindProvider]
+	 *   build a provider for an explicit kind + model (tests)
+	 * @param {() => Record<ProviderKind, boolean>} [opts.providerAvailability]
 	 */
 	constructor({
 		db,
@@ -89,8 +93,9 @@ export class ChatManager {
 		makeProvider,
 		maxRounds,
 		outputBudgetBytes = CHAT_OUTPUT_BUDGET_BYTES,
-		listModels,
-		bindModel,
+		listProviderModels,
+		bindProvider,
+		providerAvailability,
 	}) {
 		this.db = db;
 		/** @type {import("./tools.js").ToolCtx} */
@@ -100,10 +105,11 @@ export class ChatManager {
 		/** @type {LLMProvider | null | undefined} */
 		this._provider = provider;
 		this._makeProvider = makeProvider;
-		this._listModels = listModels;
-		this._bindModel = bindModel;
-		/** @type {{ at: number, ids: string[] } | null} */
-		this._modelsCache = null;
+		this._listProviderModels = listProviderModels;
+		this._bindProvider = bindProvider;
+		this._providerAvailability = providerAvailability;
+		/** @type {Map<ProviderKind, { at: number, ids: string[] }>} */
+		this._modelsCaches = new Map();
 	}
 
 	/** @returns {LLMProvider | null} */
@@ -123,41 +129,61 @@ export class ChatManager {
 	}
 
 	/**
-	 * Model catalog of the configured NIM provider, sorted, cached 10 minutes
-	 * (the UI hits this on every chat open). Only meaningful for the "nim"
-	 * kind — local/cloudflare catalogs live elsewhere.
+	 * Which provider kinds are usable right now (their keys/config exist in
+	 * the env). Reachability of a local server is only known when its
+	 * catalog is fetched.
+	 * @returns {Record<ProviderKind, boolean>}
+	 */
+	providerAvailability() {
+		if (this._providerAvailability !== undefined) {
+			return this._providerAvailability();
+		}
+		return {
+			nim: buildProviderConfig("nim", undefined, process.env) !== null,
+			local: buildProviderConfig("local", undefined, process.env) !== null,
+			cloudflare:
+				buildProviderConfig("cloudflare", undefined, process.env) !== null,
+		};
+	}
+
+	/**
+	 * Model catalog of one provider kind, sorted, cached 10 minutes per kind
+	 * (the UI hits this on every chat open and provider switch).
+	 * @param {import("../../agent/providers/index.js").ProviderKind} kind
 	 * @returns {Promise<string[]>}
 	 */
-	async listModels() {
+	async listProviderModels(kind) {
 		const ids =
-			this._listModels !== undefined
-				? await this._listModels()
-				: await this.fetchNimModels();
+			this._listProviderModels !== undefined
+				? await this._listProviderModels(kind)
+				: await this.fetchProviderModels(kind);
+		// sorted for every source — injected catalogs render sorted too
 		const sorted = [...ids].sort();
-		this._modelsCache = { at: Date.now(), ids: sorted };
+		this._modelsCaches.set(kind, { at: Date.now(), ids: sorted });
 		return sorted;
 	}
 
 	/**
-	 * Default catalog source: NIM's OpenAI-compatible /models endpoint.
+	 * Default catalog source: the provider's OpenAI-compatible /models.
+	 * @param {import("../../agent/providers/index.js").ProviderKind} kind
 	 * @returns {Promise<string[]>}
 	 */
-	async fetchNimModels() {
-		const cfg = providerConfigFromEnv(process.env);
-		if (cfg === null || cfg.kind !== "nim") {
+	async fetchProviderModels(kind) {
+		const endpoint = providerEndpoint(kind, process.env);
+		if (endpoint === null) {
 			throw new ChatError(
 				"models-unavailable",
-				"model listing requires the nim provider (BC_LLM_PROVIDER unset or =nim, NVIDIA_API_KEY set)",
+				`provider ${kind} is not configured (missing key/model env)`,
 			);
 		}
-		const res = await fetch(`${cfg.baseURL}/models`, {
-			headers: { authorization: `Bearer ${cfg.apiKey}` },
+		const res = await fetch(`${endpoint.baseURL}/models`, {
+			headers: { authorization: `Bearer ${endpoint.apiKey}` },
 			signal: AbortSignal.timeout(15000),
 		});
 		if (!res.ok) {
 			throw new ChatError(
 				"models-unavailable",
-				`NIM /models answered ${res.status}`,
+				`${kind} /models answered ${res.status}`,
 			);
 		}
 		const json = /** @type {any} */ (await res.json());
@@ -165,32 +191,40 @@ export class ChatManager {
 	}
 
 	/**
-	 * Switches the active chat model (NIM only — local/cloudflare run one
-	 * configured model). The provider is rebuilt immediately; sessions,
-	 * history and audit are untouched. The id is not pre-validated against
-	 * the catalog — an unknown id surfaces when the model is first called.
+	 * Switches the active chat provider and model at runtime. The provider
+	 * is rebuilt immediately; sessions, history and audit are untouched.
+	 * The id is not pre-validated against the catalog — an unknown id
+	 * surfaces when the model is first called.
+	 * @param {import("../../agent/providers/index.js").ProviderKind} kind
 	 * @param {string} modelId
 	 * @returns {{ configured: boolean, id?: string, model?: string }}
 	 */
-	setModel(modelId) {
-		if (this._bindModel !== undefined) {
-			this._provider = this._bindModel(modelId);
+	setProvider(kind, modelId) {
+		if (this._bindProvider !== undefined) {
+			this._provider = this._bindProvider(kind, modelId);
 		} else {
-			const cfg = providerConfigFromEnv(process.env);
-			if (cfg === null || cfg.kind !== "nim") {
+			const cfg = buildProviderConfig(kind, modelId, process.env);
+			if (cfg === null) {
 				throw new ChatError(
-					"model-set-unavailable",
-					"switching models requires the nim provider (BC_LLM_PROVIDER unset or =nim, NVIDIA_API_KEY set)",
+					"provider-unavailable",
+					`provider ${kind} is not configured (missing key/model env)`,
 				);
 			}
-			cfg.model = modelId;
-			this._provider = buildProvider(cfg);
+			const { model } = cfg;
+			if (model === undefined) {
+				throw new ChatError(
+					"provider-unavailable",
+					`provider ${kind} needs a model id`,
+				);
+			}
+			// model re-pinned so checkJs sees a string after the guard
+			this._provider = buildProvider({ ...cfg, model });
 		}
 		// the switch is a user action on the AI path — audit it like pins
 		addAuditEntry(this.db, {
 			actor: "user",
 			action: "chat-model-set",
-			params: JSON.stringify({ model: modelId }),
+			params: JSON.stringify({ provider: kind, model: modelId }),
 			resultSummary: this.describeProvider().model ?? "",
 		});
 		return this.describeProvider();

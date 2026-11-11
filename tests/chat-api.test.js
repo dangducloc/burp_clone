@@ -240,16 +240,19 @@ describe("REST /v1/chat", () => {
 	});
 });
 
-describe("chat model selection (NIM)", () => {
-	/** Manager + app with injectable catalog/binder (no network in tests). */
-	function appWithModelSwitch() {
+describe("chat provider + model selection", () => {
+	/** Manager + app with injectable catalog/binder/availability (no network). */
+	function appWithProviderSwitch() {
 		const db = openDb(":memory:");
 		const chat = new ChatManager({
 			db,
 			provider: fakeProvider([{ text: "ok" }]),
-			listModels: async () => ["z-ai/glm-5.3-flash", "moonshotai/kimi-k2.6"],
-			bindModel: (modelId) => ({
-				id: "nim",
+			listProviderModels: async (kind) =>
+				kind === "local"
+					? ["qwen3:8b", "llama3.1:8b"]
+					: ["moonshotai/kimi-k2.6", "z-ai/glm-5.3-flash"],
+			bindProvider: (kind, modelId) => ({
+				id: kind,
 				model: modelId,
 				respond: async () => ({
 					text: "",
@@ -257,56 +260,103 @@ describe("chat model selection (NIM)", () => {
 					usage: { promptTokens: 0, completionTokens: 0 },
 				}),
 			}),
+			providerAvailability: () => ({
+				nim: true,
+				local: true,
+				cloudflare: false,
+			}),
 		});
-		return { a: createApiApp({ db, chat }), db, chat };
+		return { a: createApiApp({ db, chat }), db };
 	}
 
-	it("lists the NIM catalog", async () => {
-		const { a } = appWithModelSwitch();
-		const res = await a.inject({ method: "GET", url: "/v1/chat/models" });
+	it("reports the current provider and per-kind availability", async () => {
+		const { a } = appWithProviderSwitch();
+		const res = await a.inject({ method: "GET", url: "/v1/chat/providers" });
 		expect(res.statusCode).toBe(200);
-		expect(res.json().models).toEqual([
-			"moonshotai/kimi-k2.6",
-			"z-ai/glm-5.3-flash",
-		]);
+		// current is the injected fake provider — only shape matters here
+		expect(res.json().current.configured).toBe(true);
+		expect(res.json().available).toEqual({
+			nim: true,
+			local: true,
+			cloudflare: false,
+		});
 	});
 
-	it("switches the active model, reports it and audits the switch", async () => {
-		const { a, db } = appWithModelSwitch();
+	it("lists a catalog per provider kind", async () => {
+		const { a } = appWithProviderSwitch();
+		const nim = await a.inject({
+			method: "GET",
+			url: "/v1/chat/models?provider=nim",
+		});
+		expect(nim.json()).toEqual({
+			provider: "nim",
+			models: ["moonshotai/kimi-k2.6", "z-ai/glm-5.3-flash"],
+		});
+		const local = await a.inject({
+			method: "GET",
+			url: "/v1/chat/models?provider=local",
+		});
+		expect(local.json()).toEqual({
+			provider: "local",
+			models: ["llama3.1:8b", "qwen3:8b"],
+		});
+	});
+
+	it("switches provider and model together, reports and audits it", async () => {
+		const { a, db } = appWithProviderSwitch();
 		const res = await a.inject({
 			method: "PUT",
 			url: "/v1/chat/model",
-			payload: { model: "moonshotai/kimi-k2.6" },
+			payload: { provider: "local", model: "qwen3:8b" },
 		});
 		expect(res.statusCode).toBe(200);
 		expect(res.json().provider).toMatchObject({
 			configured: true,
-			id: "nim",
-			model: "moonshotai/kimi-k2.6",
+			id: "local",
+			model: "qwen3:8b",
 		});
 		const sets = listAuditEntries(db, 10).filter(
 			(e) => e.action === "chat-model-set",
 		);
 		expect(sets).toHaveLength(1);
 		expect(sets[0].actor).toBe("user");
+		expect(JSON.parse(sets[0].params)).toEqual({
+			provider: "local",
+			model: "qwen3:8b",
+		});
 	});
 
-	it("rejects malformed model ids and surfaces binder failures as 503", async () => {
-		const { a } = appWithModelSwitch();
+	it("switches model only, keeping the current provider kind", async () => {
+		const { a } = appWithProviderSwitch();
+		const res = await a.inject({
+			method: "PUT",
+			url: "/v1/chat/model",
+			payload: { model: "moonshotai/kimi-k2.6" },
+		});
+		expect(res.statusCode).toBe(200);
+		// no provider in the body — the current (fake) kind is kept
+		expect(res.json().provider).toMatchObject({
+			id: "fake",
+			model: "moonshotai/kimi-k2.6",
+		});
+	});
+
+	it("rejects malformed input and surfaces binder failures as 503", async () => {
+		const { a } = appWithProviderSwitch();
 		const bad = await a.inject({
 			method: "PUT",
 			url: "/v1/chat/model",
-			payload: { model: "not a model id!" },
+			payload: { provider: "glowforge", model: "x" },
 		});
 		expect(bad.statusCode).toBe(400);
 		const failing = openDb(":memory:");
 		const chat = new ChatManager({
 			db: failing,
 			provider: fakeProvider([{ text: "ok" }]),
-			bindModel: () => {
+			bindProvider: () => {
 				throw new ChatError(
-					"model-set-unavailable",
-					"switching models requires the nim provider",
+					"provider-unavailable",
+					"provider local is not configured",
 				);
 			},
 		});
@@ -314,9 +364,9 @@ describe("chat model selection (NIM)", () => {
 		const res = await a2.inject({
 			method: "PUT",
 			url: "/v1/chat/model",
-			payload: { model: "z-ai/glm-5.3-flash" },
+			payload: { provider: "local", model: "qwen3:8b" },
 		});
 		expect(res.statusCode).toBe(503);
-		expect(res.json().error).toBe("model-set-unavailable");
+		expect(res.json().error).toBe("provider-unavailable");
 	});
 });

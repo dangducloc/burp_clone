@@ -299,9 +299,20 @@ export const api = {
 	) => send<CompareResult>("POST", "/v1/compare", { a, b }),
 	// ---- chat (M8, read-only) ------------------------------------------
 	chatProvider: () => get<ChatProviderInfo>("/v1/chat/provider"),
-	listChatModels: () => get<{ models: string[] }>("/v1/chat/models"),
-	setChatModel: (model: string) =>
-		send<{ provider: ChatProviderInfo }>("PUT", "/v1/chat/model", { model }),
+	chatProviders: () =>
+		get<{
+			current: ChatProviderInfo;
+			available: Record<string, boolean>;
+		}>("/v1/chat/providers"),
+	listChatModels: (provider?: string) =>
+		get<{ provider: string; models: string[] }>(
+			`/v1/chat/models${provider ? `?provider=${provider}` : ""}`,
+		),
+	setChatModel: (model: string, provider?: string) =>
+		send<{ provider: ChatProviderInfo }>("PUT", "/v1/chat/model", {
+			model,
+			...(provider !== undefined ? { provider } : {}),
+		}),
 	listChatSessions: () => get<{ sessions: ChatSession[] }>("/v1/chat/sessions"),
 	createChatSession: (title?: string) =>
 		send<{ session: ChatSession }>("POST", "/v1/chat/sessions", { title }),

@@ -42,24 +42,32 @@ const CF_DEFAULT_MODEL = "@cf/openai/gpt-oss-120b";
 const DEFAULT_TIMEOUT_MS = 120000;
 
 /**
- * Reads provider configuration from the environment.
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {{ kind: "nim" | "local" | "cloudflare", id: string, model: string, baseURL: string, apiKey: string, timeoutMs: number } | null}
- *   null when the selected provider is not usable (missing key / model)
+ * Provider kinds the chat can run on, all OpenAI-compatible:
+ *   - "nim":        NVIDIA NIM (build.nvidia.com)
+ *   - "local":      any OpenAI-compatible local server (Ollama, LM Studio, …)
+ *   - "cloudflare": Workers AI's /ai/v1 endpoint
+ * @typedef {"nim" | "local" | "cloudflare"} ProviderKind
  */
-export function providerConfigFromEnv(env = process.env) {
-	const kind =
-		env.BC_LLM_PROVIDER === "local" || env.BC_LLM_PROVIDER === "cloudflare"
-			? env.BC_LLM_PROVIDER
-			: "nim";
+
+/**
+ * Builds the config for an explicit kind + model, independent of which
+ * provider BC_LLM_PROVIDER selects — this is what runtime switching uses.
+ * A missing key/model yields null (the provider is not usable); `model` is
+ * optional so callers can list a catalog before any model is chosen.
+ * @param {ProviderKind} kind
+ * @param {string | undefined} model - explicit model id (overrides env)
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ kind: ProviderKind, id: string, model: string | undefined, baseURL: string, apiKey: string, timeoutMs: number } | null}
+ */
+export function buildProviderConfig(kind, model, env = process.env) {
 	const timeoutMs = Number(env.BC_LLM_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
 	if (kind === "local") {
-		const model = env.BC_LOCAL_MODEL;
-		if (!model) return null;
+		const m = model ?? env.BC_LOCAL_MODEL;
+		if (!m) return null;
 		return {
 			kind,
 			id: "local",
-			model,
+			model: m,
 			baseURL: env.BC_LOCAL_BASE_URL ?? LOCAL_DEFAULT_BASE_URL,
 			apiKey: env.BC_LOCAL_API_KEY ?? "",
 			timeoutMs,
@@ -74,7 +82,7 @@ export function providerConfigFromEnv(env = process.env) {
 		return {
 			kind,
 			id: "cloudflare",
-			model: env.BC_CF_MODEL ?? CF_DEFAULT_MODEL,
+			model: model ?? env.BC_CF_MODEL ?? CF_DEFAULT_MODEL,
 			baseURL:
 				env.BC_CF_BASE_URL ??
 				`https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1`,
@@ -82,16 +90,48 @@ export function providerConfigFromEnv(env = process.env) {
 			timeoutMs,
 		};
 	}
-	const apiKey = env.NVIDIA_API_KEY ?? env.NVDIA_NIM_API_KEY;
-	if (!apiKey) return null;
-	return {
-		kind,
-		id: "nim",
-		model: env.BC_NIM_MODEL ?? NIM_DEFAULT_MODEL,
-		baseURL: env.NIM_BASE_URL ?? env.BC_NIM_BASE_URL ?? NIM_DEFAULT_BASE_URL,
-		apiKey,
-		timeoutMs,
-	};
+	if (kind === "nim") {
+		const apiKey = env.NVIDIA_API_KEY ?? env.NVDIA_NIM_API_KEY;
+		if (!apiKey) return null;
+		return {
+			kind,
+			id: "nim",
+			model: model ?? env.BC_NIM_MODEL ?? NIM_DEFAULT_MODEL,
+			baseURL: env.NIM_BASE_URL ?? env.BC_NIM_BASE_URL ?? NIM_DEFAULT_BASE_URL,
+			apiKey,
+			timeoutMs,
+		};
+	}
+	return null;
+}
+
+/**
+ * Just the endpoint (base URL + key) of a provider — enough to list its
+ * model catalog, which needs no model id. Null when the provider's keys
+ * are missing.
+ * @param {ProviderKind} kind
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ baseURL: string, apiKey: string } | null}
+ */
+export function providerEndpoint(kind, env = process.env) {
+	const cfg = buildProviderConfig(kind, undefined, env);
+	if (cfg === null) return null;
+	return { baseURL: cfg.baseURL, apiKey: cfg.apiKey };
+}
+
+/**
+ * Reads the provider configuration from the environment (BC_LLM_PROVIDER
+ * selects the kind; the kind's own env vars supply key/model).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {ReturnType<typeof buildProviderConfig>}
+ *   null when the selected provider is not usable (missing key / model)
+ */
+export function providerConfigFromEnv(env = process.env) {
+	const kind =
+		env.BC_LLM_PROVIDER === "local" || env.BC_LLM_PROVIDER === "cloudflare"
+			? env.BC_LLM_PROVIDER
+			: "nim";
+	return buildProviderConfig(kind, undefined, env);
 }
 
 /**
@@ -382,5 +422,9 @@ export function makeProvider(config) {
  */
 export function makeProviderFromEnv(env = process.env) {
 	const config = providerConfigFromEnv(env);
-	return config === null ? null : makeProvider(config);
+	if (config === null) return null;
+	const { model } = config;
+	if (model === undefined) return null;
+	// model re-pinned so checkJs sees a string after the undefined guard
+	return makeProvider({ ...config, model });
 }

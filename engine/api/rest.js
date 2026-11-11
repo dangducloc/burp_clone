@@ -1591,13 +1591,14 @@ export function createApiApp(opts) {
 			content: z.string().min(1).max(16384),
 			pinned_flow_ids: z.array(z.number().int().positive()).max(5).optional(),
 		});
-		// NIM model ids look like "z-ai/glm-5.3-flash" or "@cf/openai/gpt-oss"
+		// NIM ids look like "z-ai/glm-5.3-flash", Ollama like "qwen3:8b"
 		const CHAT_MODEL_INPUT = z.object({
 			model: z
 				.string()
 				.min(1)
 				.max(200)
-				.regex(/^[A-Za-z0-9._@/-]+$/),
+				.regex(/^[A-Za-z0-9._@:/-]+$/),
+			provider: z.enum(["nim", "local", "cloudflare"]).optional(),
 		});
 		/** REST is snake_case, the manager is camelCase — one explicit mapping. */
 		const toSendMessage = (
@@ -1606,9 +1607,26 @@ export function createApiApp(opts) {
 
 		app.get("/v1/chat/provider", async () => chat.describeProvider());
 
-		app.get("/v1/chat/models", async (_request, reply) => {
+		app.get("/v1/chat/providers", async () => ({
+			current: chat.describeProvider(),
+			available: chat.providerAvailability(),
+		}));
+
+		app.get("/v1/chat/models", async (request, reply) => {
+			const q = /** @type {any} */ (request.query);
+			const requested = /** @type {any} */ (q?.provider);
+			const current = chat.getProvider()?.id;
+			const kind =
+				requested === "nim" ||
+				requested === "local" ||
+				requested === "cloudflare"
+					? requested
+					: (current ?? "nim");
 			try {
-				return { models: await chat.listModels() };
+				return {
+					provider: kind,
+					models: await chat.listProviderModels(kind),
+				};
 			} catch (err) {
 				if (err instanceof ChatError) {
 					return reply
@@ -1629,8 +1647,13 @@ export function createApiApp(opts) {
 					.code(400)
 					.send({ error: "invalid-request", message: parsed.error.message });
 			}
+			const current = chat.getProvider()?.id;
+			const kind =
+				/** @type {import("../../agent/providers/index.js").ProviderKind} */ (
+					parsed.data.provider ?? current ?? "nim"
+				);
 			try {
-				return { provider: chat.setModel(parsed.data.model) };
+				return { provider: chat.setProvider(kind, parsed.data.model) };
 			} catch (err) {
 				if (err instanceof ChatError) {
 					return reply
