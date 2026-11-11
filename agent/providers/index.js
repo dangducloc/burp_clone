@@ -39,7 +39,11 @@ const NIM_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const NIM_DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 const LOCAL_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
 const CF_DEFAULT_MODEL = "@cf/openai/gpt-oss-120b";
-const DEFAULT_TIMEOUT_MS = 120000;
+// 120 s (the S1 anti-hang bound) is too tight for reasoning models —
+// deepseek-v4.1-flash legitimately ran past it mid-chat with a 15.7 KB
+// tool result in context (Playwright retest 2026-11-11). 5 min still
+// bounds hangs; BC_LLM_TIMEOUT_MS overrides per deployment.
+const DEFAULT_TIMEOUT_MS = 300000;
 
 /**
  * Provider kinds the chat can run on, all OpenAI-compatible:
