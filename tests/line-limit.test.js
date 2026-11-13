@@ -38,7 +38,6 @@ const GRANDFATHERED = {
 	"engine/chat/manager.js": 782,
 	"ui/src/tabs/IntruderTab.tsx": 746,
 	"ui/src/tabs/RepeaterTab.tsx": 740,
-	"engine/tools/intruder/manager.js": 609,
 };
 
 /**
