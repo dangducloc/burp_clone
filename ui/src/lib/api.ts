@@ -1,3 +1,5 @@
+import { streamChatMessage } from "./chat-stream";
+import { explain, get, send } from "./http";
 import type {
 	AgentStep,
 	AgentTask,
@@ -7,7 +9,6 @@ import type {
 	ChatMessage,
 	ChatProviderInfo,
 	ChatSession,
-	ChatStreamEvent,
 	CompareResult,
 	DecodeResult,
 	DomSinkEvent,
@@ -54,52 +55,6 @@ export interface IntruderJobOptions {
 	follow_redirects?: boolean;
 	timeout_ms?: number;
 	baseline?: boolean;
-}
-
-async function get<T>(url: string): Promise<T> {
-	const res = await fetch(url);
-	if (!res.ok) throw new Error(`GET ${url} -> ${res.status}`);
-	return (await res.json()) as T;
-}
-
-/** Extracts a readable reason from an error response body, when present. */
-async function explain(res: Response): Promise<string> {
-	try {
-		const data = (await res.json()) as {
-			error?: string;
-			message?: string;
-			host?: string;
-			port?: number;
-		};
-		let out = data.error ?? "";
-		if (data.host !== undefined)
-			out += ` ${data.host}${data.port !== undefined ? `:${data.port}` : ""}`;
-		if (data.message !== undefined && data.message !== "")
-			out += out === "" ? data.message : ` — ${data.message}`;
-		return out;
-	} catch {
-		return "";
-	}
-}
-
-async function send<T>(
-	method: string,
-	url: string,
-	body?: unknown,
-): Promise<T> {
-	const res = await fetch(url, {
-		method,
-		headers:
-			body === undefined ? undefined : { "content-type": "application/json" },
-		body: body === undefined ? undefined : JSON.stringify(body),
-	});
-	if (!res.ok) {
-		const reason = await explain(res);
-		throw new Error(
-			`${method} ${url} -> ${res.status}${reason === "" ? "" : ` ${reason}`}`,
-		);
-	}
-	return (await res.json()) as T;
 }
 
 export const api = {
@@ -415,62 +370,8 @@ export const api = {
 		send<{ ok: boolean }>("POST", `/v1/chat/confirmations/${id}/decision`, {
 			approved,
 		}),
-	/** Sends one message and consumes the SSE stream, invoking `onEvent`
-	 * per frame. Resolves when the stream ends (done / error / close). */
-	sendChatMessage: async (
-		sessionId: number,
-		content: string,
-		pinnedFlowIds: number[],
-		onEvent: (event: ChatStreamEvent) => void,
-		signal?: AbortSignal,
-	): Promise<void> => {
-		const res = await fetch(`/v1/chat/sessions/${sessionId}/messages`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				content,
-				...(pinnedFlowIds.length > 0 ? { pinned_flow_ids: pinnedFlowIds } : {}),
-			}),
-			signal,
-		});
-		if (!res.ok) {
-			const reason = await explain(res);
-			throw new Error(
-				`chat -> ${res.status}${reason === "" ? "" : ` ${reason}`}`,
-			);
-		}
-		const reader = res.body?.getReader();
-		if (reader === undefined) throw new Error("chat: empty stream body");
-		const decoder = new TextDecoder();
-		let buffer = "";
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			buffer += decoder.decode(value, { stream: true });
-			let sep = buffer.indexOf("\n\n");
-			while (sep !== -1) {
-				const block = buffer.slice(0, sep);
-				buffer = buffer.slice(sep + 2);
-				const event = parseSseBlock(block);
-				if (event !== null) onEvent(event);
-				sep = buffer.indexOf("\n\n");
-			}
-		}
-	},
+	/** Sends one message and consumes the SSE stream (see ./chat-stream.ts). */
+	sendChatMessage: streamChatMessage,
 	eventsUrl: () =>
 		`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1/events`,
 };
-
-/** Parses one `event: <name>\ndata: <json>` block into a ChatStreamEvent. */
-function parseSseBlock(block: string): ChatStreamEvent | null {
-	const lines = block.split("\n");
-	const event = lines.find((l) => l.startsWith("event: "))?.slice(7) ?? "";
-	const data = lines.find((l) => l.startsWith("data: "))?.slice(6) ?? "";
-	if (event === "" || data === "") return null;
-	try {
-		const parsed = JSON.parse(data) as { type?: string };
-		return { ...parsed, type: event } as unknown as ChatStreamEvent;
-	} catch {
-		return null;
-	}
-}
