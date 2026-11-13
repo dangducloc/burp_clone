@@ -43,7 +43,6 @@ const GRANDFATHERED = {
 	"ui/src/App.tsx": 587,
 	"engine/api/mcp_server.js": 537,
 	"ui/src/tabs/HistoryTab.tsx": 507,
-	"ui/src/lib/types.ts": 489,
 };
 
 /**
