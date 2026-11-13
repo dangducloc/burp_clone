@@ -41,7 +41,6 @@ const GRANDFATHERED = {
 	"engine/tools/intruder/manager.js": 609,
 	"engine/pipeline/sender.js": 590,
 	"ui/src/App.tsx": 587,
-	"engine/api/mcp_server.js": 537,
 	"ui/src/tabs/HistoryTab.tsx": 507,
 };
 
