@@ -4,7 +4,8 @@ import { HtmlFrame } from "../components/HtmlView";
 import { HttpView } from "../components/HttpView";
 import { WsMessages } from "../components/WsMessages";
 import { api } from "../lib/api";
-import { hostInScope, useScopeRules } from "../lib/hooks";
+import { statusColor } from "../lib/flowDisplay";
+import { useScopeRules } from "../lib/hooks";
 import { b64ToText, pretty } from "../lib/text";
 import type {
 	BrowserEvent,
@@ -12,23 +13,13 @@ import type {
 	FlowRow,
 	HistoryFilters,
 } from "../lib/types";
-
-const ROW_H = 24;
-
-/** Status column color: 2xx green, 3xx muted, 4xx orange, 5xx red. */
-function statusColor(flow: FlowRow): string {
-	if (flow.state === "error" || flow.state === "aborted") return "var(--red)";
-	if (flow.status === null) return "var(--text2)";
-	if (flow.status < 300) return "var(--green)";
-	if (flow.status < 400) return "var(--text2)";
-	if (flow.status < 500) return "var(--orange)";
-	return "var(--red)";
-}
+import { HistoryList } from "./HistoryList";
 
 /**
- * The History view: virtualized flow list + the request/response inspector.
- * Owns all history state (filters, selection, viewer mode); refreshes when
- * `flowEvent` bumps (live WS events, scope pruning, clear).
+ * The History view: virtualized flow list (../tabs/HistoryList) + the
+ * request/response inspector. Owns all history state (filters, selection,
+ * viewer mode); refreshes when `flowEvent` bumps (live WS events, scope
+ * pruning, clear).
  */
 export function HistoryTab({
 	run,
@@ -65,7 +56,6 @@ export function HistoryTab({
 	const [resDecoded, setResDecoded] = useState<string | null>(null);
 	const [selectedBrowserEvent, setSelectedBrowserEvent] =
 		useState<BrowserEvent | null>(null);
-	const [scrollTop, setScrollTop] = useState(0);
 	const scopeRules = useScopeRules();
 	// the export dialog: generated script + copy/download (null = closed)
 	const [exported, setExported] = useState<{
@@ -73,7 +63,6 @@ export function HistoryTab({
 		format: "curl" | "python";
 		id: number;
 	} | null>(null);
-	const listRef = useRef<HTMLDivElement>(null);
 
 	const refresh = useCallback(async () => {
 		const params: Record<string, string> = { limit: "10000" };
@@ -154,10 +143,21 @@ export function HistoryTab({
 		[refresh, escapeRegex, run],
 	);
 
-	const visibleCount =
-		Math.ceil((listRef.current?.clientHeight ?? 600) / ROW_H) + 10;
-	const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 5);
-	const slice = flows.slice(start, start + visibleCount);
+	/** Deletes every flow after a confirmation (the list footer's clear). */
+	const clearAll = useCallback(() => {
+		if (!window.confirm(`delete all ${total} flows? this cannot be undone`)) {
+			return;
+		}
+		run(
+			(async () => {
+				const { deleted } = await api.clearFlows();
+				setSelected(null);
+				setSelectedBrowserEvent(null);
+				await refresh();
+				return deleted;
+			})(),
+		);
+	}, [total, refresh, run]);
 
 	const reqHead = selected ? b64ToText(selected.req_head_b64) : "";
 	const resHead = selected?.res_head_b64
@@ -221,125 +221,14 @@ export function HistoryTab({
 
 	return (
 		<div className="history-split">
-			<div
-				style={{
-					display: "flex",
-					flexDirection: "column",
-					flex: 1,
-					minHeight: 0,
-				}}
-			>
-				<div
-					className="flow-table"
-					ref={listRef}
-					onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-				>
-					<div className="flow-head" aria-hidden="true">
-						<span />
-						<span>#</span>
-						<span>Method</span>
-						<span>Host</span>
-						<span>Path</span>
-						<span>Status</span>
-						<span>Length</span>
-					</div>
-					<div
-						className="flow-rows"
-						style={{ height: flows.length * ROW_H, position: "relative" }}
-					>
-						{slice.map((flow, i) => {
-							const inScope = hostInScope(scopeRules, flow.host);
-							const cls = [
-								"flow-row",
-								selected?.id === flow.id ? "is-selected" : "",
-								inScope ? "" : "is-out",
-							]
-								.filter(Boolean)
-								.join(" ");
-							return (
-								<button
-									type="button"
-									key={flow.id}
-									className={cls}
-									style={{ top: (start + i) * ROW_H }}
-									onClick={() => run(openFlow(flow.id))}
-									title={`${flow.source} - ${flow.method} ${flow.scheme}://${flow.host}${flow.target}`}
-								>
-									<span
-										className={inScope ? "scope-dot" : "scope-dot out"}
-										aria-hidden="true"
-									/>
-									<span className="mono-cell">{flow.id}</span>
-									<span
-										className={
-											flow.method === "GET"
-												? "method get"
-												: flow.method === "POST"
-													? "method post"
-													: "method"
-										}
-									>
-										{flow.method}
-									</span>
-									<span
-										style={{
-											overflow: "hidden",
-											textOverflow: "ellipsis",
-											whiteSpace: "nowrap",
-										}}
-									>
-										{flow.host}
-									</span>
-									<span className="path-cell">
-										{/* muted host prefix, only revealed by CSS when the
-										 * Host column is hidden at narrow widths */}
-										<span className="path-host">{flow.host}</span>
-										{flow.target}
-									</span>
-									<span
-										className="mono-cell"
-										style={{ color: statusColor(flow) }}
-									>
-										{flow.status ?? flow.state}
-									</span>
-									<span className="mono-cell">
-										{flow.res_body_len > 0
-											? `${Math.max(1, Math.round(flow.res_body_len / 1024))}k`
-											: "-"}
-									</span>
-								</button>
-							);
-						})}
-					</div>
-				</div>
-				<div className="flow-list-foot">
-					{total} flows
-					<button
-						type="button"
-						onClick={() => {
-							if (
-								!window.confirm(
-									`delete all ${total} flows? this cannot be undone`,
-								)
-							) {
-								return;
-							}
-							run(
-								(async () => {
-									const { deleted } = await api.clearFlows();
-									setSelected(null);
-									setSelectedBrowserEvent(null);
-									await refresh();
-									return deleted;
-								})(),
-							);
-						}}
-						title="delete every flow in history"
-					>
-						clear
-					</button>
-				</div>
-			</div>
+			<HistoryList
+				flows={flows}
+				total={total}
+				selectedId={selected?.id ?? null}
+				scopeRules={scopeRules}
+				onSelect={(id) => run(openFlow(id))}
+				onClear={clearAll}
+			/>
 
 			<div className="detail-split">
 				{selected === null ? (
