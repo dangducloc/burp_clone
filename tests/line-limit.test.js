@@ -46,7 +46,6 @@ const GRANDFATHERED = {
 	"ui/src/lib/types.ts": 489,
 	"ui/src/lib/api.ts": 476,
 	"agent/providers/index.js": 465,
-	"engine/tools/scanner/manager.js": 444,
 };
 
 /**

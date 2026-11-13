@@ -19,14 +19,15 @@
  *   3. **The sender's scope block.** Out-of-scope targets are refused even
  *      after the two gates above passed — the enforcement point, not a
  *      courtesy check.
+ *
+ * Planning and the run loop live in ./plan.js and ./run.js; this file owns the
+ * lifecycle (start/cancel/wait) and the gates.
  */
 
 import { matchScope } from "../../pipeline/scope.js";
-import { AbortedError, sendRaw } from "../../pipeline/sender.js";
 import { emitScannerEvent } from "../../store/bus.js";
 import {
 	addAuditEntry,
-	addScanFinding,
 	createScanJob,
 	getFlow,
 	getFlowBody,
@@ -34,19 +35,17 @@ import {
 	listScanFindings,
 	listScanJobs,
 	listScopeRules,
-	updateScanJob,
 } from "../../store/repo.js";
-import { splitResponse } from "../intruder/diff.js";
-import { PauseGate, runPool } from "../intruder/pool.js";
-import { checkById, selectChecks } from "./checks.js";
+import { PauseGate } from "../intruder/pool.js";
+import { selectChecks } from "./checks.js";
 import {
 	buildPlan,
 	DEFAULT_MAX_REQUESTS,
 	describeRequest,
 	extractInsertionPoints,
 	HARD_MAX_REQUESTS,
-	renderProbe,
 } from "./plan.js";
+import { runScan } from "./run.js";
 
 /**
  * Thrown when a scan cannot be planned or started. `plan` is attached for the
@@ -247,6 +246,7 @@ export class ScannerManager {
 	/**
 	 * Runs the scan: one baseline, then one probe per step through the shared
 	 * sender, with the step's check deciding whether the response is a finding.
+	 * The loop lives in ./run.js; this keeps the lifecycle handle in sync.
 	 * @param {object} opts
 	 * @param {number} opts.scanId
 	 * @param {Buffer} opts.raw
@@ -256,141 +256,13 @@ export class ScannerManager {
 	 * @param {PauseGate} opts.gate
 	 */
 	async run(opts) {
-		const { scanId, raw, plan, config, controller, gate } = opts;
-		const pointsById = new Map(plan.points.map((point) => [point.id, point]));
-		let completed = 0;
-		let findings = 0;
-		let failures = 0;
-
-		/** @param {Buffer} request @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer }>} */
-		const send = async (request) =>
-			sendRaw({
-				db: this.db,
-				blobStore: this.blobStore,
-				raw: request,
-				source: "scanner",
-				// a redirect to the marker host is the evidence, so following it
-				// would destroy the finding
-				followRedirects: false,
-				timeoutMs: config.timeout_ms,
-				signal: controller.signal,
-				...(this.hooks !== null ? { hooks: this.hooks } : {}),
-			});
-
-		try {
-			// baseline: the unmodified request, so a check can tell "this server
-			// always answers this way" from "the payload caused it"
-			const baselineResult = await send(raw);
-			const baselineSplit = splitResponse(baselineResult.resRaw);
-			const baseline = {
-				status: baselineResult.status,
-				head: baselineSplit.head,
-				body: baselineSplit.body,
-			};
-			updateScanJob(this.db, scanId, {
-				baselineStatus: baseline.status,
-				baselineLen: baseline.body.length,
-			});
-
-			await runPool(
-				plan.steps,
-				async (step) => {
-					const point = pointsById.get(step.pointId);
-					if (point === undefined) return;
-					try {
-						const result = await send(renderProbe(raw, point, step.payload));
-						const { head, body } = splitResponse(result.resRaw);
-						const finding = checkById(step.checkId).detect({
-							payload: step.payload,
-							status: result.status,
-							head,
-							body,
-							baseline,
-						});
-						if (finding !== null) {
-							const stored = addScanFinding(this.db, {
-								jobId: scanId,
-								checkId: step.checkId,
-								severity: finding.severity,
-								title: finding.title,
-								point: `${step.pointId} (${point.location}:${point.name})`,
-								payload: step.payload,
-								flowId: result.flowId,
-								evidence: finding.evidence,
-							});
-							if (stored !== 0) findings += 1;
-						}
-					} catch (err) {
-						if (err instanceof AbortedError) throw err;
-						// a probe that never got an answer is not a finding: the
-						// sender already recorded the attempt as a flow in error
-						failures += 1;
-					} finally {
-						completed += 1;
-						updateScanJob(this.db, scanId, {
-							completed,
-							findingCount: findings,
-						});
-						emitScannerEvent({
-							event: "progress",
-							job_id: scanId,
-							completed,
-							total: plan.steps.length,
-							findings,
-						});
-					}
-				},
-				{
-					concurrency: config.concurrency ?? 1,
-					delayMs: config.delay_ms ?? 0,
-					ratePerSec: config.rate_per_sec ?? 0,
-					signal: controller.signal,
-					gate,
-				},
-			);
-
-			const state = controller.signal.aborted ? "cancelled" : "done";
-			updateScanJob(this.db, scanId, {
-				state,
-				completed,
-				findingCount: findings,
-				error:
-					failures === 0
-						? null
-						: `${failures} of ${plan.steps.length} probes got no answer`,
-			});
-			emitScannerEvent({
-				event: "finished",
-				job_id: scanId,
-				state,
-				completed,
-				total: plan.steps.length,
-				findings,
-			});
-		} catch (err) {
-			const aborted = err instanceof AbortedError || controller.signal.aborted;
-			const state = aborted ? "cancelled" : "error";
-			updateScanJob(this.db, scanId, {
-				state,
-				completed,
-				findingCount: findings,
-				error: aborted
-					? "cancelled"
-					: err instanceof Error
-						? err.message
-						: String(err),
-			});
-			emitScannerEvent({
-				event: "finished",
-				job_id: scanId,
-				state,
-				completed,
-				total: plan.steps.length,
-				findings,
-			});
-		} finally {
-			this.running.delete(scanId);
-		}
+		await runScan({
+			db: this.db,
+			blobStore: this.blobStore,
+			hooks: this.hooks,
+			...opts,
+			onSettled: () => this.running.delete(opts.scanId),
+		});
 	}
 
 	/**
