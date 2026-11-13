@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Dropdown } from "./components/Dropdown";
+import { Sidebar } from "./components/Sidebar";
+import { Toolbar } from "./components/Toolbar";
 import { api } from "./lib/api";
 import { useLiveEvents, useScopeRules, useTheme } from "./lib/hooks";
-import { Icon, type IconName } from "./lib/icons";
 import { onPop, pushTab, readTab, type TabName } from "./lib/router";
 import type { FlowDetail, HistoryFilters } from "./lib/types";
 import { AgentTab } from "./tabs/AgentTab";
@@ -20,54 +20,6 @@ import { RulesTab } from "./tabs/RulesTab";
 import { ScannerTab } from "./tabs/ScannerTab";
 import { ScopeTab } from "./tabs/ScopeTab";
 import { SitemapTab } from "./tabs/SitemapTab";
-
-/** The left navigation: grouped like Burp's tool tree but flatter —
- * every entry is one click away, no dropdowns in the sidebar itself. */
-const NAV_GROUPS: {
-	title: string;
-	items: [TabName, string, IconName][];
-}[] = [
-	{
-		title: "Proxy",
-		items: [
-			["history", "History", "history"],
-			["intercept", "Intercept", "intercept"],
-		],
-	},
-	{
-		title: "Send",
-		items: [
-			["repeater", "Repeater", "repeater"],
-			["intruder", "Intruder", "intruder"],
-			["scanner", "Scanner", "gauge"],
-		],
-	},
-	{
-		title: "Tools",
-		items: [
-			["decoder", "Decoder", "decoder"],
-			["rules", "Match & Replace", "replace"],
-			["macros", "Macros", "macros"],
-			["comparer", "Comparer", "comparer"],
-			["sitemap", "Sitemap", "sitemap"],
-			["oast", "OAST", "alert"],
-		],
-	},
-	{
-		title: "Project",
-		items: [
-			["browser", "Browser", "browser"],
-			["scope", "Scope", "scope"],
-		],
-	},
-	{
-		title: "Assistant",
-		items: [
-			["agent", "Agent", "agent"],
-			["chat", "Chat", "chat"],
-		],
-	},
-];
 
 const VIEW_TITLES: Record<TabName, string> = {
 	history: "History",
@@ -316,178 +268,33 @@ export function App() {
 
 	return (
 		<div className={`app ${theme}`}>
-			{sidebarOpen && (
-				<div
-					className="sidebar-backdrop"
-					onClick={closeSidebar}
-					aria-hidden="true"
-				/>
-			)}
-			<aside
-				className={sidebarOpen ? "sidebar" : "sidebar collapsed"}
+			<Sidebar
+				tab={tab}
+				open={sidebarOpen}
+				onToggle={() => (sidebarOpen ? closeSidebar() : setSidebarOpen(true))}
+				onPick={(key) => {
+					setTab(key);
+					// picking a tool from the drawer closes it
+					if (isDrawer()) closeSidebar();
+				}}
+				onClose={closeSidebar}
 				onKeyDown={trapSidebarFocus}
-			>
-				<div className="sidebar-titlebar">
-					<span className="traffic" aria-hidden="true">
-						<i />
-						<i />
-						<i />
-					</span>
-					<button
-						type="button"
-						className="icon-btn"
-						aria-label="Toggle sidebar"
-						aria-expanded={sidebarOpen}
-						title="Toggle sidebar"
-						onClick={() =>
-							sidebarOpen ? closeSidebar() : setSidebarOpen(true)
-						}
-					>
-						<Icon name="sidebar" size={15} />
-					</button>
-				</div>
-				<nav className="sidebar-nav" aria-label="tool navigation">
-					{NAV_GROUPS.map((group) => (
-						<div className="nav-group" key={group.title}>
-							<span className="nav-title">{group.title}</span>
-							{group.items.map(([key, name, icon]) => (
-								<button
-									type="button"
-									key={key}
-									className={tab === key ? "nav-btn is-active" : "nav-btn"}
-									title={name}
-									onClick={() => {
-										setTab(key);
-										// picking a tool from the drawer closes it
-										if (isDrawer()) closeSidebar();
-									}}
-								>
-									<Icon name={icon} size={15} />
-									<span className="nav-label">{name}</span>
-								</button>
-							))}
-						</div>
-					))}
-				</nav>
-			</aside>
+			/>
 			<div className="main">
-				<div className="toolbar">
-					{/* sidebar opener: always visible on the sm drawer (the
-					 * sidebar's own toggle is off-canvas when it is closed) and
-					 * on wider windows whenever the sidebar is collapsed */}
-					<button
-						type="button"
-						ref={toggleRef}
-						className="icon-btn drawer-toggle"
-						aria-label="Toggle sidebar"
-						aria-expanded={sidebarOpen}
-						title="Toggle sidebar"
-						onClick={() => setSidebarOpen((v) => !v)}
-					>
-						<Icon name="sidebar" size={15} />
-					</button>
-					<span className="view-title">{VIEW_TITLES[tab]}</span>
-					<span className="view-subtitle">burpclone</span>
-					{tab === "history" && (
-						<>
-							<input
-								className="search"
-								placeholder="search (FTS)…"
-								value={filters.q}
-								onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-							/>
-							<Dropdown
-								label="all sources"
-								value={filters.source}
-								isFiltering={filters.source !== ""}
-								items={[
-									["", "all sources"],
-									["proxy", "proxy"],
-									["import", "import"],
-									["repeater", "repeater"],
-									["intruder", "intruder"],
-									["macro", "macro"],
-								]}
-								onPick={(key) => setFilters({ ...filters, source: key })}
-							/>
-							<Dropdown
-								label="all scope"
-								value={filters.inScope}
-								isFiltering={filters.inScope !== ""}
-								items={[
-									["", "all scope"],
-									["1", "in scope"],
-									["0", "out of scope"],
-								]}
-								onPick={(key) => setFilters({ ...filters, inScope: key })}
-							/>
-						</>
-					)}
-					<span className="rep-spacer" />
-					{tab === "history" && (
-						<button
-							type="button"
-							onClick={() => run(api.openBrowser())}
-							title="open the managed browser"
-						>
-							<Icon name="browser" size={13} />
-							<span className="tb-label">Open Browser</span>
-						</button>
-					)}
-					{/* Burp-style "save project to disk": the browser's download
-						dialog picks the location; the engine streams a snapshot that
-						carries every flow, body and finding in one file */}
-					<a
-						className="tb-btn"
-						href="/v1/project/export"
-						download
-						title="save the whole project (flows + bodies) to a snapshot file"
-					>
-						<Icon name="save" size={13} />
-						<span className="tb-label">Save project</span>
-					</a>
-					{/* ...and the merge counterpart: pick a snapshot, its flows
-						join the live project without deleting anything */}
-					<input
-						ref={fileRef}
-						type="file"
-						accept=".sqlite,.sqlite3,application/x-sqlite3"
-						hidden
-						onChange={(e) => {
-							const file = e.target.files?.[0];
-							if (file !== undefined) run(importSnapshot(file));
-							e.target.value = "";
-						}}
-					/>
-					<button
-						type="button"
-						title="load a project snapshot file; its flows are merged into this project"
-						onClick={() => fileRef.current?.click()}
-					>
-						<Icon name="load" size={13} />
-						<span className="tb-label">Load project</span>
-					</button>
-					<div className="segmented">
-						<button
-							type="button"
-							aria-pressed={theme === "light"}
-							aria-label="light theme"
-							title="light theme"
-							onClick={() => theme !== "light" && toggleTheme()}
-						>
-							<Icon name="sun" size={13} />
-						</button>
-						<button
-							type="button"
-							aria-pressed={theme === "dark"}
-							aria-label="dark theme"
-							title="dark theme"
-							onClick={() => theme !== "dark" && toggleTheme()}
-						>
-							<Icon name="moon" size={13} />
-						</button>
-					</div>
-				</div>
+				<Toolbar
+					tab={tab}
+					title={VIEW_TITLES[tab]}
+					filters={filters}
+					onFiltersChange={setFilters}
+					theme={theme}
+					onToggleTheme={toggleTheme}
+					sidebarOpen={sidebarOpen}
+					onToggleSidebar={() => setSidebarOpen((v) => !v)}
+					toggleRef={toggleRef}
+					onOpenBrowser={() => run(api.openBrowser())}
+					fileRef={fileRef}
+					onImportFile={(file) => run(importSnapshot(file))}
+				/>
 
 				{err !== null && (
 					<div className="errbar">

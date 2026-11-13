@@ -40,7 +40,6 @@ const GRANDFATHERED = {
 	"ui/src/tabs/RepeaterTab.tsx": 740,
 	"engine/tools/intruder/manager.js": 609,
 	"engine/pipeline/sender.js": 590,
-	"ui/src/App.tsx": 587,
 };
 
 /**
