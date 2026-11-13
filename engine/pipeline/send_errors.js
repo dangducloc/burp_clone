@@ -1,0 +1,40 @@
+// Errors thrown by the shared sender (extracted from sender.js so no file
+// crosses the 400-line rule; re-exported from ./sender.js, the public path).
+
+/** Thrown when a tool-initiated request targets something out of scope. */
+export class OutOfScopeError extends Error {
+	/**
+	 * @param {{ host: string, port: number, path: string }} target
+	 */
+	constructor(target) {
+		super(`out-of-scope target ${target.host}:${target.port}${target.path}`);
+		this.name = "OutOfScopeError";
+		this.target = target;
+	}
+}
+
+/** Thrown when a request cannot be routed at all. */
+export class InvalidRequestError extends Error {
+	/**
+	 * @param {string} message
+	 */
+	constructor(message) {
+		super(message);
+		this.name = "InvalidRequestError";
+	}
+}
+
+/**
+ * Thrown when a send is aborted through its `AbortSignal` (Intruder cancel,
+ * pause). The socket is destroyed, the flow is finished as `aborted`, and no
+ * response bytes are recorded.
+ */
+export class AbortedError extends Error {
+	/**
+	 * @param {string} [message]
+	 */
+	constructor(message = "aborted") {
+		super(message);
+		this.name = "AbortedError";
+	}
+}
