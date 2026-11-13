@@ -3,6 +3,7 @@ import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { z } from "zod";
 import { makeProviderFromEnv } from "../../agent/providers/index.js";
+import { AgentTaskError, AgentTaskManager } from "../agent/index.js";
 import { ChatError, ChatManager } from "../chat/index.js";
 import { decodeContent, unchunk } from "../http/decode.js";
 import { findHeader } from "../http/model.js";
@@ -42,6 +43,7 @@ import {
 	findFlowForUrl,
 	getFlow,
 	getFlowBody,
+	listAgentSteps,
 	listAuditEntries,
 	listBrowserEvents,
 	listConnEvents,
@@ -659,6 +661,9 @@ function sendFailure(reply, err) {
  * @property {import("../chat/manager.js").ChatManager} [chat]
  *   the M8 chatbot manager; when absent one is created from `db`/`blobStore`
  *   with an env-configured provider (lazily — tests inject fakes)
+ * @property {import("../agent/manager.js").AgentTaskManager} [agentTasks]
+ *   the multi-step agent task manager; when absent one is created sharing
+ *   the chat manager's provider (tests inject their own)
  * @property {string} [payloadDir] - directory payload files are read from
  * @property {import("../tools/scanner/manager.js").ScannerManager} [scanner]
  *   an existing active-scanner manager; when absent one is created from
@@ -775,6 +780,15 @@ export function createApiApp(opts) {
 			db: opts.db,
 			blobStore: opts.blobStore ?? null,
 			makeProvider: () => makeProviderFromEnv(),
+		});
+	// the multi-step agent shares the chatbot's provider (and its hot-swap),
+	// but runs read-only goals of its own (post-MVP backlog, ADR-20)
+	const agentTasks =
+		opts.agentTasks ??
+		new AgentTaskManager({
+			db: opts.db,
+			blobStore: opts.blobStore ?? null,
+			getProvider: () => chat.getProvider(),
 		});
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
@@ -2146,6 +2160,26 @@ export function createApiApp(opts) {
 			/** @type {{ content: string, pinned_flow_ids?: number[] }} */ data,
 		) => ({ content: data.content, pinnedFlowIds: data.pinned_flow_ids });
 
+		/**
+		 * One agent task for JSON. Usage stays a parsed object when present.
+		 * @param {import("../store/repo.js").AgentTaskRow} task
+		 * @returns {Record<string, unknown>}
+		 */
+		function serializeAgentTask(task) {
+			return {
+				id: task.id,
+				goal: task.goal,
+				status: task.status,
+				steps_used: task.steps_used,
+				step_limit: task.step_limit,
+				result: task.result,
+				error: task.error,
+				usage: task.usage === null ? null : JSON.parse(task.usage),
+				created_ms: task.created_ms,
+				finished_ms: task.finished_ms,
+			};
+		}
+
 		app.get("/v1/chat/provider", async () => chat.describeProvider());
 
 		app.get("/v1/chat/providers", async () => ({
@@ -2298,6 +2332,80 @@ export function createApiApp(opts) {
 				: reply.code(404).send({ error: "not-found" });
 		});
 
+		// --- Multi-step agent tasks (post-MVP backlog, ADR-20) ---
+		const AGENT_TASK_INPUT = z.object({
+			goal: z.string().min(1).max(4096),
+			step_limit: z.number().int().min(1).max(100).optional(),
+		});
+
+		app.post("/v1/agent/tasks", async (request, reply) => {
+			const parsed = AGENT_TASK_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			try {
+				const task = agentTasks.createTask(
+					parsed.data.goal,
+					parsed.data.step_limit,
+				);
+				return reply.code(201).send({ task: serializeAgentTask(task) });
+			} catch (err) {
+				if (
+					err instanceof AgentTaskError &&
+					err.code === "llm-not-configured"
+				) {
+					return reply.code(503).send({ error: "llm-not-configured" });
+				}
+				throw err;
+			}
+		});
+
+		app.get("/v1/agent/tasks", async () => ({
+			tasks: agentTasks.listTasks().map(serializeAgentTask),
+		}));
+
+		app.get("/v1/agent/tasks/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const task = agentTasks.getTask(id);
+			if (task === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return {
+				task: serializeAgentTask(task),
+				steps: listAgentSteps(opts.db, id),
+			};
+		});
+
+		app.post("/v1/agent/tasks/:id/cancel", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const ok = agentTasks.cancelTask(id);
+			if (!ok) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			const task = agentTasks.getTask(id);
+			return {
+				task: task === undefined ? undefined : serializeAgentTask(task),
+			};
+		});
+
+		app.delete("/v1/agent/tasks/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			return agentTasks.deleteTask(id)
+				? { ok: true }
+				: reply.code(404).send({ error: "not-found" });
+		});
+
 		// Send a message and stream the agent run as Server-Sent Events.
 		// Event names match the ChatEvent types; every data payload is JSON.
 		app.post("/v1/chat/sessions/:id/messages", async (request, reply) => {
@@ -2397,6 +2505,8 @@ export function createApiApp(opts) {
 			const onOast = (payload) => forward({ type: "oast", ...payload });
 			/** @param {Record<string, unknown>} payload */
 			const onBrowser = (payload) => forward({ type: "browser", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onAgent = (payload) => forward({ type: "agent", ...payload });
 			bus.on("flow", onFlow);
 			bus.on("conn_event", onConn);
 			bus.on("intercept", onIntercept);
@@ -2406,6 +2516,7 @@ export function createApiApp(opts) {
 			bus.on("scanner", onScanner);
 			bus.on("oast", onOast);
 			bus.on("browser", onBrowser);
+			bus.on("agent", onAgent);
 			// detach when the socket goes away — otherwise dead sockets pile up
 			socket.on("close", () => {
 				bus.off("flow", onFlow);
@@ -2417,6 +2528,7 @@ export function createApiApp(opts) {
 				bus.off("scanner", onScanner);
 				bus.off("oast", onOast);
 				bus.off("browser", onBrowser);
+				bus.off("agent", onAgent);
 			});
 		});
 	});

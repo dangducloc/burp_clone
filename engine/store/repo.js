@@ -1933,6 +1933,174 @@ export function getChatMessages(db, sessionId) {
 }
 
 /**
+ * @typedef {Object} AgentTaskRow
+ * @property {number} id
+ * @property {string} goal
+ * @property {"pending" | "running" | "done" | "error" | "cancelled"} status
+ * @property {number} steps_used
+ * @property {number} step_limit
+ * @property {string | null} result
+ * @property {string | null} error
+ * @property {string | null} usage - JSON: prompt/completion tokens, rounds
+ * @property {number} created_ms
+ * @property {number | null} finished_ms
+ */
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ goal: string, stepLimit?: number, tsMs?: number }} task
+ * @returns {AgentTaskRow}
+ */
+export function createAgentTask(db, task) {
+	const info = db
+		.prepare(
+			`INSERT INTO agent_task (goal, status, steps_used, step_limit, created_ms)
+			 VALUES (?, 'pending', 0, ?, ?)`,
+		)
+		.run(task.goal, task.stepLimit ?? 25, task.tsMs ?? Date.now());
+	const id = Number(info.lastInsertRowid);
+	return /** @type {AgentTaskRow} */ (
+		db.prepare("SELECT * FROM agent_task WHERE id = ?").get(id)
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {AgentTaskRow | undefined}
+ */
+export function getAgentTask(db, id) {
+	return /** @type {AgentTaskRow | undefined} */ (
+		db.prepare("SELECT * FROM agent_task WHERE id = ?").get(id)
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} [limit]
+ * @returns {AgentTaskRow[]}
+ */
+export function listAgentTasks(db, limit = 100) {
+	return /** @type {AgentTaskRow[]} */ (
+		db.prepare("SELECT * FROM agent_task ORDER BY id DESC LIMIT ?").all(limit)
+	);
+}
+
+/**
+ * Lifecycle transition guarded by the current status — two callers (the run
+ * loop finishing, the user cancelling) must not race past each other.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {"running" | "done" | "error" | "cancelled"} status
+ * @param {{ error?: string, result?: string, usage?: { promptTokens: number, completionTokens: number, rounds: number }, finishedMs?: number }} [patch]
+ * @returns {boolean} true when the transition applied
+ */
+export function setAgentTaskStatus(db, id, status, patch = {}) {
+	const info = db
+		.prepare(
+			`UPDATE agent_task SET
+			   status = @status,
+			   error = COALESCE(@error, error),
+			   result = COALESCE(@result, result),
+			   usage = COALESCE(@usage, usage),
+			   finished_ms = COALESCE(@finishedMs, finished_ms)
+			 WHERE id = @id AND status IN ('pending', 'running')`,
+		)
+		.run({
+			id,
+			status,
+			error: patch.error ?? null,
+			result: patch.result ?? null,
+			usage: patch.usage === undefined ? null : JSON.stringify(patch.usage),
+			finishedMs: patch.finishedMs ?? null,
+		});
+	return info.changes > 0;
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {number} stepsUsed
+ * @returns {boolean}
+ */
+export function setAgentTaskProgress(db, id, stepsUsed) {
+	const info = db
+		.prepare("UPDATE agent_task SET steps_used = ? WHERE id = ?")
+		.run(stepsUsed, id);
+	return info.changes > 0;
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {boolean} true when a row was deleted (steps cascade)
+ */
+export function deleteAgentTask(db, id) {
+	const info = db.prepare("DELETE FROM agent_task WHERE id = ?").run(id);
+	return info.changes > 0;
+}
+
+/**
+ * @typedef {Object} AgentStepRow
+ * @property {number} id
+ * @property {number} task_id
+ * @property {number} idx
+ * @property {"tool-call" | "tool-result" | "report"} kind
+ * @property {string | null} name
+ * @property {string} content
+ * @property {number} ts_ms
+ */
+
+/**
+ * Appends one journal entry. Like `addWsMessage`, a step whose task was
+ * deleted while the run was in flight is dropped instead of failing the run.
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ taskId: number, idx: number, kind: "tool-call" | "tool-result" | "report", name?: string, content: string, tsMs?: number }} step
+ * @returns {number} the new agent_step id, or 0 when the task is gone
+ */
+export function addAgentStep(db, step) {
+	try {
+		const info = db
+			.prepare(
+				`INSERT INTO agent_step (task_id, idx, kind, name, content, ts_ms)
+				 VALUES (@taskId, @idx, @kind, @name, @content, @tsMs)`,
+			)
+			.run({
+				taskId: step.taskId,
+				idx: step.idx,
+				kind: step.kind,
+				name: step.name ?? null,
+				content: step.content,
+				tsMs: step.tsMs ?? Date.now(),
+			});
+		return Number(info.lastInsertRowid);
+	} catch (error) {
+		if (
+			/** @type {{ code?: string }} */ (error).code !==
+			"SQLITE_CONSTRAINT_FOREIGNKEY"
+		) {
+			throw error;
+		}
+		return 0;
+	}
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} taskId
+ * @returns {AgentStepRow[]}
+ */
+export function listAgentSteps(db, taskId) {
+	return /** @type {AgentStepRow[]} */ (
+		db
+			.prepare(
+				"SELECT * FROM agent_step WHERE task_id = ? ORDER BY idx ASC, id ASC",
+			)
+			.all(taskId)
+	);
+}
+
+/**
  * @typedef {Object} ScanJobRow
  * @property {number} id
  * @property {number} ts_ms

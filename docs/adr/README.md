@@ -6,7 +6,7 @@ Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reach
 
 ## Status (2026-11-12)
 
-Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last one, written at M11.
+Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last one, written at M11. Post-MVP backlog items add ADR-15 → ADR-20.
 
 ## Planned ADR index
 
@@ -33,8 +33,9 @@ Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-
 | ADR-17 | OAST: an HTTP listener with tokens (no domain, no DNS) | Done at the backlog item — [adr-017](./adr-017-oast-listener.md) |
 | ADR-18 | Browser bridge: an unpacked MV3 extension the launcher injects | Done at the backlog item — [adr-018](./adr-018-browser-bridge-extension.md) |
 | ADR-19 | HTTP/2 through the MITM (stage 1): Node's stack, reconstructed flows | Done at the backlog item — [adr-019](./adr-019-http2-through-the-mitm.md) — **revises ADR-5** |
+| ADR-20 | Multi-step agent: read-only by construction, task as a first-class object | Done at the backlog item — [adr-020](./adr-020-multi-step-agent.md) |
 
-All planned ADRs are written (ADR-1 → ADR-19 + ADR-S1). ADR-15 to ADR-19 come
+All planned ADRs are written (ADR-1 → ADR-20 + ADR-S1). ADR-15 to ADR-20 come
 from the post-MVP backlog rather than from the roadmap.
 
 ## Milestone ADR dispositions
