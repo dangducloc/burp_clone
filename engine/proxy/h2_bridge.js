@@ -1,5 +1,5 @@
 /**
- * HTTP/2 through the MITM (backlog: HTTP/2, stage 1).
+ * HTTP/2 through the MITM (backlog: HTTP/2, stage 2).
  *
  * The client-facing TLS socket arrives here *after* ALPN, so this module never
  * touches TLS: it takes a socket whose protocol is h2 and gives it to Node's
@@ -18,25 +18,44 @@
  * keeps its byte-exact contract. What is stored is honest and useful: the
  * request line, the headers, the body bytes and the status.
  *
- * Stage-1 limits, stated rather than implied: Match & Replace and Intercept do
- * not run on h2 traffic (they rewrite HTTP/1.x bytes, and rewriting an h2
- * stream means re-encoding header blocks), and the upstream connection is one
- * per request — the same shape the HTTP/1.x path uses today.
+ * **Stage 2** lifts the three stage-1 limits (ADR-19):
+ *
+ * - *Match & Replace and Intercept run on h2 traffic.* The rule engine speaks
+ *   HTTP/1.1 bytes, so the gates run on the **reconstructed** message — the
+ *   same h1.1-shaped bytes the flow stores — and the result is parsed back
+ *   into Node's header objects before dispatch. What is stored stays the
+ *   original; what flies may differ, exactly like the h1.1 path.
+ * - *Upstream sessions are pooled* per origin (`h2_pool.js`): the browser
+ *   multiplexes onto one negotiated session instead of paying a handshake
+ *   per subresource. HTTP/1.1 origins stay per-request — there is nothing
+ *   to multiplex.
+ * - *Trailers are reassembled and forwarded.* Both sides' trailer blocks are
+ *   recorded in `flow_trailer` (migration 015) and response trailers are
+ *   forwarded to the h2 client; request trailers are forwarded to h2
+ *   origins. h1.1-origin translation still drops trailers (their wire form
+ *   needs chunked framing we do not synthesize) — recorded, not forwarded.
+ *
+ * Server push stays off.
  */
 
 import http2 from "node:http2";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
+import { findHeadEnd } from "../http/parser.js";
+import { applyRules, hasResponseRules } from "../pipeline/rules.js";
 import { matchScope } from "../pipeline/scope.js";
 import { decodeText, storeBody } from "../store/blobs.js";
 import { emitFlowEvent } from "../store/bus.js";
 import {
+	addFlowTrailers,
 	createFlow,
 	finishFlow,
+	listRules,
 	listScopeRules,
 	recordFlowText,
 } from "../store/repo.js";
+import { createH2SessionPool } from "./h2_pool.js";
 
 /** Headers that never survive an h2 → HTTP/1.1 translation. */
 const HOP_BY_HOP = new Set([
@@ -56,7 +75,183 @@ const HOP_BY_HOP = new Set([
  * @property {string} host
  * @property {number} port
  * @property {import("./listener.js").TlsInfo | null} [tlsInfo]
+ * @property {net.Socket} [clientSocket] - the raw socket behind the CONNECT,
+ *   owner of the idle timeout the intercept holds suspend
+ * @property {number} [idleTimeoutMs] - the timeout to restore after a hold
+ * @property {number} [holds] - internal: active intercept holds on this socket
  */
+
+/**
+ * Lenient parse of a reconstructed h1.1-shaped message back into fields. The
+ * rule engine rewrites bytes, so after every rewrite the result is read back
+ * the same way it was written. The version token is ignored for requests
+ * (`HTTP/2` in our reconstructed line) and IS the status carrier for
+ * responses (`HTTP/2 200`). Returns null when no head end exists — a rule
+ * that broke the framing falls back to the untouched message.
+ * @param {Buffer} buf
+ * @returns {{ isResponse: boolean, method: string | null, target: string | null, status: number | null, headers: Record<string, string | string[]>, body: Buffer } | null}
+ */
+function parseMessage(buf) {
+	const headEnd = findHeadEnd(buf);
+	if (headEnd === -1) return null;
+	const head = buf.toString("latin1", 0, headEnd);
+	const lines = head.split(/\r?\n/);
+	const first = lines[0] ?? "";
+	const parts = first.split(" ");
+	const isResponse = /^HTTP\//.test(parts[0] ?? "");
+	/** @type {Record<string, string | string[]>} */
+	const headers = {};
+	for (const line of lines.slice(1)) {
+		if (line === "") continue;
+		const idx = line.indexOf(":");
+		if (idx === -1) continue;
+		const name = line.slice(0, idx).trim().toLowerCase();
+		const value = line.slice(idx + 1).trim();
+		const existing = headers[name];
+		if (existing === undefined) headers[name] = value;
+		else if (Array.isArray(existing)) existing.push(value);
+		else headers[name] = [existing, value];
+	}
+	return {
+		isResponse,
+		method: isResponse ? null : (parts[0] ?? null),
+		target: isResponse
+			? null
+			: parts.length >= 3
+				? parts.slice(1, -1).join(" ")
+				: (parts[1] ?? null),
+		status: isResponse ? Number(parts[1] ?? 0) || null : null,
+		headers,
+		body: buf.subarray(headEnd),
+	};
+}
+
+/**
+ * @param {Record<string, unknown>} headers
+ * @returns {number}
+ */
+function trailerCount(headers) {
+	return Object.keys(headers).length;
+}
+
+/**
+ * @param {Record<string, unknown>} headers
+ * @param {string} name
+ * @returns {string | null}
+ */
+function headerOf(headers, name) {
+	const lower = name.toLowerCase();
+	for (const [key, value] of Object.entries(headers)) {
+		if (key.toLowerCase() === lower) {
+			return Array.isArray(value) ? value.join(", ") : String(value);
+		}
+	}
+	return null;
+}
+
+/**
+ * The request line and headers as an HTTP/1.1-shaped head — what History,
+ * search, the viewers and the M&R rule engine speak. `:authority` becomes
+ * Host.
+ * @param {string} method
+ * @param {string} target
+ * @param {Record<string, unknown>} headers
+ * @returns {Buffer}
+ */
+function requestHead(method, target, headers) {
+	/** @type {string[]} */
+	const lines = [`${method} ${target} HTTP/2`];
+	for (const [name, value] of Object.entries(headers)) {
+		if (name.startsWith(":")) continue;
+		if (Array.isArray(value)) {
+			for (const item of value) lines.push(`${name}: ${String(item)}`);
+		} else if (value !== undefined) {
+			lines.push(`${name}: ${String(value)}`);
+		}
+	}
+	const authority = headers[":authority"];
+	if (authority !== undefined) lines.splice(1, 0, `Host: ${String(authority)}`);
+	return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
+}
+
+/**
+ * @param {number} status
+ * @param {Record<string, unknown>} headers
+ * @returns {Buffer}
+ */
+function responseHead(status, headers) {
+	/** @type {string[]} */
+	const lines = [`HTTP/2 ${status}`];
+	for (const [name, value] of Object.entries(headers)) {
+		if (name.startsWith(":")) continue;
+		if (Array.isArray(value)) {
+			for (const item of value) lines.push(`${name}: ${String(item)}`);
+		} else if (value !== undefined) {
+			lines.push(`${name}: ${String(value)}`);
+		}
+	}
+	return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
+}
+
+/**
+ * @param {Record<string, unknown>} headers
+ * @returns {Record<string, string>}
+ */
+function toH1Headers(headers) {
+	/** @type {Record<string, string>} */
+	const out = {};
+	for (const [name, value] of Object.entries(headers)) {
+		if (name.startsWith(":")) continue;
+		if (HOP_BY_HOP.has(name.toLowerCase())) continue;
+		out[name] = Array.isArray(value) ? value.join(", ") : String(value);
+	}
+	return out;
+}
+
+/**
+ * @param {Record<string, unknown>} headers
+ * @returns {Record<string, string | string[]>}
+ */
+function toH2Headers(headers) {
+	/** @type {Record<string, string | string[]>} */
+	const out = {};
+	for (const [name, value] of Object.entries(headers)) {
+		if (name.startsWith(":")) continue;
+		if (HOP_BY_HOP.has(name.toLowerCase())) continue;
+		if (value === undefined) continue;
+		out[name.toLowerCase()] = Array.isArray(value)
+			? /** @type {string[]} */ (value).map(String)
+			: String(value);
+	}
+	return out;
+}
+
+/**
+ * Trailer access for the two origin response shapes: an h2 stream delivers
+ * its trailing HEADERS block on the `'trailers'` event (before `'end'`), an
+ * HTTP/1.1 `IncomingMessage` exposes `.trailers` once `'end'` fired.
+ * @param {import("node:http2").ClientHttp2Stream | import("node:http").IncomingMessage} body
+ * @returns {{ now(): Record<string, string | string[]> }}
+ */
+function trailerSource(body) {
+	// an h2 stream has no `trailers` property (the block arrives on the
+	// 'trailers' event); an h1.1 IncomingMessage always carries one, empty
+	// until 'end'
+	if (!("trailers" in body)) {
+		/** @type {Record<string, string | string[]>} */
+		let seen = {};
+		body.on("trailers", (t) => {
+			seen = /** @type {Record<string, string | string[]>} */ (t);
+		});
+		return { now: () => seen };
+	}
+	/** @type {import("node:http").IncomingMessage} */
+	const res = body;
+	return {
+		now: () =>
+			/** @type {Record<string, string | string[]>} */ (res.trailers ?? {}),
+	};
+}
 
 /**
  * @param {object} opts
@@ -64,10 +259,13 @@ const HOP_BY_HOP = new Set([
  * @param {import("../store/blobs.js").BlobStore | null} opts.blobStore
  * @param {import("../store/batch_writer.js").BatchWriter} opts.writer
  * @param {number} opts.maxBodyBytes
+ * @param {import("../pipeline/intercept.js").InterceptQueue | null} [opts.intercept]
  * @returns {{ attach(socket: tls.TLSSocket, context: H2Context): void, close(): void, connections(): number }}
  */
 export function createH2Bridge(opts) {
 	const maxBodyBytes = opts.maxBodyBytes;
+	const intercept = opts.intercept ?? null;
+	const pool = createH2SessionPool();
 	/** @type {Map<number, H2Context>} */
 	const contexts = new Map();
 	/** @type {Set<import("node:http2").ServerHttp2Session>} */
@@ -130,101 +328,35 @@ export function createH2Bridge(opts) {
 	});
 
 	/**
-	 * @param {Record<string, unknown>} headers
-	 * @param {string} name
-	 * @returns {string | null}
+	 * An intercept hold can outlive the client socket's idle timeout, and the
+	 * h2 session rides that raw socket — suspend it for the review window.
+	 * Several streams may hold at once; the timeout comes back when the last
+	 * one resolves.
+	 * @param {H2Context} context
 	 */
-	function headerOf(headers, name) {
-		const lower = name.toLowerCase();
-		for (const [key, value] of Object.entries(headers)) {
-			if (key.toLowerCase() === lower) {
-				return Array.isArray(value) ? value.join(", ") : String(value);
-			}
+	function suspendIdle(context) {
+		context.holds = (context.holds ?? 0) + 1;
+		if (context.holds === 1 && context.clientSocket !== undefined) {
+			context.clientSocket.setTimeout(0);
 		}
-		return null;
 	}
 
-	/**
-	 * The request line and headers as an HTTP/1.1-shaped head — what History,
-	 * search and the viewers speak. `:authority` becomes Host.
-	 * @param {string} method
-	 * @param {string} target
-	 * @param {Record<string, unknown>} headers
-	 * @returns {Buffer}
-	 */
-	function requestHead(method, target, headers) {
-		/** @type {string[]} */
-		const lines = [`${method} ${target} HTTP/2`];
-		for (const [name, value] of Object.entries(headers)) {
-			if (name.startsWith(":")) continue;
-			if (Array.isArray(value)) {
-				for (const item of value) lines.push(`${name}: ${String(item)}`);
-			} else if (value !== undefined) {
-				lines.push(`${name}: ${String(value)}`);
-			}
+	/** @param {H2Context} context */
+	function resumeIdle(context) {
+		context.holds = Math.max(0, (context.holds ?? 0) - 1);
+		if (
+			context.holds === 0 &&
+			context.clientSocket !== undefined &&
+			!context.clientSocket.destroyed
+		) {
+			context.clientSocket.setTimeout(context.idleTimeoutMs ?? 30_000);
 		}
-		const authority = headers[":authority"];
-		if (authority !== undefined)
-			lines.splice(1, 0, `Host: ${String(authority)}`);
-		return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
-	}
-
-	/**
-	 * @param {number} status
-	 * @param {Record<string, unknown>} headers
-	 * @returns {Buffer}
-	 */
-	function responseHead(status, headers) {
-		/** @type {string[]} */
-		const lines = [`HTTP/2 ${status}`];
-		for (const [name, value] of Object.entries(headers)) {
-			if (name.startsWith(":")) continue;
-			if (Array.isArray(value)) {
-				for (const item of value) lines.push(`${name}: ${String(item)}`);
-			} else if (value !== undefined) {
-				lines.push(`${name}: ${String(value)}`);
-			}
-		}
-		return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
-	}
-
-	/**
-	 * @param {Record<string, unknown>} headers
-	 * @returns {Record<string, string>}
-	 */
-	function toH1Headers(headers) {
-		/** @type {Record<string, string>} */
-		const out = {};
-		for (const [name, value] of Object.entries(headers)) {
-			if (name.startsWith(":")) continue;
-			if (HOP_BY_HOP.has(name.toLowerCase())) continue;
-			out[name] = Array.isArray(value) ? value.join(", ") : String(value);
-		}
-		return out;
-	}
-
-	/**
-	 * @param {Record<string, unknown>} headers
-	 * @returns {Record<string, string | string[]>}
-	 */
-	function toH2Headers(headers) {
-		/** @type {Record<string, string | string[]>} */
-		const out = {};
-		for (const [name, value] of Object.entries(headers)) {
-			if (name.startsWith(":")) continue;
-			if (HOP_BY_HOP.has(name.toLowerCase())) continue;
-			if (value === undefined) continue;
-			out[name.toLowerCase()] = Array.isArray(value)
-				? /** @type {string[]} */ (value).map(String)
-				: String(value);
-		}
-		return out;
 	}
 
 	/**
 	 * One upstream TLS connection offering both protocols, so the origin's ALPN
-	 * answer decides how the request is made — no probe, no cache, and the
-	 * HTTP/1.1 fallback costs nothing but the translation.
+	 * answer decides how the request is made — no probe, and the HTTP/1.1
+	 * fallback costs nothing but the translation. h2 answers are pooled.
 	 * @param {H2Context} context
 	 * @returns {Promise<tls.TLSSocket>}
 	 */
@@ -245,17 +377,26 @@ export function createH2Bridge(opts) {
 	}
 
 	/**
-	 * The whole life of one stream: record the request, forward it, record the
-	 * response.
+	 * The whole life of one stream: record the request, gate it (M&R, then
+	 * intercept), forward it, gate the response back.
 	 * @param {import("node:http2").ServerHttp2Stream} stream
 	 * @param {Record<string, unknown>} headers
 	 * @param {H2Context} context
 	 */
 	async function forward(stream, headers, context) {
 		const startedAt = Date.now();
-		const method = String(headers[":method"] ?? "GET");
-		const target = String(headers[":path"] ?? "/");
-		const reqHead = requestHead(method, target, headers);
+		const method0 = String(headers[":method"] ?? "GET");
+		const target0 = String(headers[":path"] ?? "/");
+		const reqHead0 = requestHead(method0, target0, headers);
+		const poolKey = `${context.host}:${context.port}`;
+
+		// request trailers arrive as a trailing HEADERS block, before 'end'
+		/** @type {Record<string, string | string[]>} */
+		let reqTrailers = {};
+		stream.on("trailers", (t) => {
+			reqTrailers = /** @type {Record<string, string | string[]>} */ (t);
+		});
+		stream.on("error", () => undefined);
 
 		/** @type {Buffer[]} */
 		const reqChunks = [];
@@ -267,7 +408,6 @@ export function createH2Bridge(opts) {
 				reqBytes += chunk.length;
 			}
 		});
-		stream.on("error", () => undefined);
 
 		/** @type {{ id: number }} */
 		const holder = { id: -1 };
@@ -284,9 +424,11 @@ export function createH2Bridge(opts) {
 		let upstreamSession = null;
 		/** @type {tls.TLSSocket | null} */
 		let upstreamSocket = null;
+		/** whether upstreamSession belongs to the pool (release, never close) */
+		let pooled = false;
 
 		/**
-		 * @param {"complete" | "error"} state
+		 * @param {"complete" | "error" | "aborted"} state
 		 * @param {string | null} error
 		 */
 		const settle = (state, error) => {
@@ -321,18 +463,38 @@ export function createH2Bridge(opts) {
 					error: error ?? null,
 				});
 			});
-			upstreamSession?.close();
+			if (pooled && upstreamSession !== null) {
+				pool.release(poolKey, upstreamSession);
+			} else {
+				upstreamSession?.close();
+			}
 			upstreamSocket?.destroy();
 		};
 
-		/** @param {number} resStatus @param {Record<string, unknown>} resHeaders @param {NodeJS.ReadableStream} body */
-		const deliver = (resStatus, resHeaders, body) => {
+		/**
+		 * Response without gates: stream through (stage-1 shape) and forward
+		 * whatever trailer block the origin appended.
+		 * @param {number} resStatus @param {Record<string, unknown>} resHeaders
+		 * @param {import("node:http2").ClientHttp2Stream | import("node:http").IncomingMessage} body
+		 * @param {{ now(): Record<string, string | string[]> }} trailers
+		 */
+		const deliver = (resStatus, resHeaders, body, trailers) => {
 			/** @type {Record<string, string | string[]>} */
 			const out = { ":status": String(resStatus) };
 			for (const [name, value] of Object.entries(toH2Headers(resHeaders))) {
 				out[name] = value;
 			}
-			if (!stream.destroyed) stream.respond(out);
+			if (!stream.destroyed) {
+				stream.respond(out, { waitForTrailers: true });
+				stream.once("wantTrailers", () => {
+					if (stream.destroyed) return;
+					try {
+						stream.sendTrailers(trailers.now());
+					} catch {
+						// the client session died mid-stream — nothing to send
+					}
+				});
+			}
 
 			/** @type {Buffer[]} */
 			const chunks = [];
@@ -353,14 +515,18 @@ export function createH2Bridge(opts) {
 				resHead = responseHead(resStatus, resHeaders);
 				storedRes = stored;
 				resContentType = headerOf(resHeaders, "content-type");
+				const resTrailers = trailers.now();
 				const head = resHead;
 				opts.writer.enqueue(() => {
 					const id = holder.id;
 					if (id <= 0) return;
+					if (trailerCount(resTrailers) > 0) {
+						addFlowTrailers(opts.db, id, "response", resTrailers);
+					}
 					recordFlowText(opts.db, id, {
 						host: context.host,
-						target,
-						reqHeaders: decodeText(reqHead),
+						target: target0,
+						reqHeaders: decodeText(reqHead0),
 						resHeaders: decodeText(head),
 						reqBody: decodeText(reqBodyRaw.subarray(0, storedReq.len)),
 						resBody: decodeText(raw.subarray(0, stored.len)),
@@ -376,6 +542,127 @@ export function createH2Bridge(opts) {
 			});
 		};
 
+		/**
+		 * Response with gates: buffer the whole body (the rule engine and the
+		 * intercept editor work on whole messages), finish the flow with what
+		 * the origin sent, then run M&R → intercept → deliver.
+		 * @param {number} resStatus @param {Record<string, unknown>} resHeaders
+		 * @param {import("node:http2").ClientHttp2Stream | import("node:http").IncomingMessage} body
+		 * @param {{ now(): Record<string, string | string[]> }} trailers
+		 */
+		const deliverGated = (resStatus, resHeaders, body, trailers) => {
+			/** @type {Buffer[]} */
+			const chunks = [];
+			let bytes = 0;
+			body.on("data", (chunk) => {
+				const buf = /** @type {Buffer} */ (chunk);
+				if (bytes < maxBodyBytes) {
+					chunks.push(buf);
+					bytes += buf.length;
+				}
+			});
+			body.on("error", (err) => {
+				if (!stream.destroyed) {
+					stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
+				}
+				settle("error", err instanceof Error ? err.message : String(err));
+			});
+			body.on("end", () => {
+				void finishGated(
+					resStatus,
+					resHeaders,
+					Buffer.concat(chunks),
+					trailers,
+				);
+			});
+		};
+
+		/**
+		 * @param {number} resStatus
+		 * @param {Record<string, unknown>} resHeaders
+		 * @param {Buffer} raw
+		 * @param {{ now(): Record<string, string | string[]> }} trailers
+		 */
+		const finishGated = async (resStatus, resHeaders, raw, trailers) => {
+			const stored = storeBody(opts.blobStore, raw);
+			status = resStatus;
+			resHead = responseHead(resStatus, resHeaders);
+			storedRes = stored;
+			resContentType = headerOf(resHeaders, "content-type");
+			const resTrailers = trailers.now();
+			const head = resHead;
+			// the row is finished with what the origin sent before the gates
+			// run — exactly like the HTTP/1.x path, where the intercept editor
+			// may still change what reaches the browser but never the record
+			opts.writer.enqueue(() => {
+				const id = holder.id;
+				if (id <= 0) return;
+				if (trailerCount(resTrailers) > 0) {
+					addFlowTrailers(opts.db, id, "response", resTrailers);
+				}
+				recordFlowText(opts.db, id, {
+					host: context.host,
+					target: target0,
+					reqHeaders: decodeText(reqHead0),
+					resHeaders: decodeText(head),
+					reqBody: decodeText(reqBodyRaw.subarray(0, storedReq.len)),
+					resBody: decodeText(raw.subarray(0, stored.len)),
+				});
+			});
+			settle("complete", null);
+
+			// M5 pipeline on the reconstructed response bytes
+			const raw0 = Buffer.concat([head, raw]);
+			const outRes = applyRules(rules, "response", raw0);
+			let toDeliver = outRes;
+			if (interceptOn && intercept !== null) {
+				suspendIdle(context);
+				const item = intercept.hold(
+					"response",
+					{
+						host: context.host,
+						port: context.port,
+						status: resStatus,
+						scheme: "https",
+						http: "h2",
+					},
+					outRes,
+				);
+				const outcome = await item.settled;
+				resumeIdle(context);
+				if (outcome.action === "drop") {
+					// the record is complete; the client gets RST_STREAM, the
+					// browser retries or fails the fetch — same shape as h1.1
+					if (!stream.destroyed) {
+						stream.close(http2.constants.NGHTTP2_CANCEL);
+					}
+					return;
+				}
+				toDeliver = outcome.raw;
+			}
+			const parsed = parseMessage(toDeliver);
+			const dStatus = parsed?.status ?? resStatus;
+			const dHeaders = parsed?.headers ?? resHeaders;
+			const dBody = parsed?.body ?? raw;
+			/** @type {Record<string, string | string[]>} */
+			const out = { ":status": String(dStatus) };
+			for (const [name, value] of Object.entries(toH2Headers(dHeaders))) {
+				out[name] = value;
+			}
+			if (stream.destroyed) return;
+			stream.respond(out, { waitForTrailers: true });
+			stream.once("wantTrailers", () => {
+				if (stream.destroyed) return;
+				try {
+					stream.sendTrailers(resTrailers);
+				} catch {
+					// the client session died mid-review — nothing to send
+				}
+			});
+			if (dBody.length > 0) stream.write(dBody);
+			stream.end();
+		};
+
 		// the request body first: the flow row must be complete from the first
 		// read, exactly like the HTTP/1.x path (raw bytes stored before parsing)
 		await new Promise((resolve) => {
@@ -389,15 +676,17 @@ export function createH2Bridge(opts) {
 		const reqBodyRaw = Buffer.concat(reqChunks);
 		const storedReq = storeBody(opts.blobStore, reqBodyRaw);
 
+		const inScope = matchScope(listScopeRules(opts.db), context.host, target0);
+
 		opts.writer.enqueue(() => {
 			holder.id = createFlow(opts.db, {
 				source: "proxy",
 				scheme: "https",
 				host: context.host,
 				port: context.port,
-				method,
-				target,
-				reqHead,
+				method: method0,
+				target: target0,
+				reqHead: reqHead0,
 				reqBody: storedReq,
 				httpVersion: "HTTP/2",
 				// Node owns the framing: what is stored is the decoded message,
@@ -406,7 +695,7 @@ export function createH2Bridge(opts) {
 				...(context.tlsInfo == null
 					? {}
 					: { tlsInfo: JSON.stringify(context.tlsInfo) }),
-				inScope: matchScope(listScopeRules(opts.db), context.host, target),
+				inScope,
 			});
 			emitFlowEvent({
 				kind: "new",
@@ -414,74 +703,214 @@ export function createH2Bridge(opts) {
 				scheme: "https",
 				host: context.host,
 				port: context.port,
-				method,
-				target,
+				method: method0,
+				target: target0,
 			});
 		});
 
-		try {
-			upstreamSocket = await connectUpstream(context);
-			if (upstreamSocket.alpnProtocol === "h2") {
-				const session = http2.connect(
-					`https://${context.host}:${context.port}`,
-					{ createConnection: () => /** @type {any} */ (upstreamSocket) },
-				);
-				upstreamSession = session;
-				await new Promise((resolve, reject) => {
-					session.once("connect", () => resolve(undefined));
-					session.once("error", reject);
-				});
-				/** @type {Record<string, string>} */
-				const outbound = { ":method": method, ":path": target };
-				const authority = headerOf(headers, ":authority");
-				if (authority !== null) outbound[":authority"] = authority;
-				for (const [name, value] of Object.entries(toH2Headers(headers))) {
-					outbound[name] = Array.isArray(value) ? value.join(", ") : value;
-				}
-				const req = session.request(outbound);
-				req.on("response", (resHeaders) => {
-					deliver(Number(resHeaders[":status"] ?? 0), resHeaders, req);
-				});
-				req.on("error", (err) => {
-					settle("error", err.message);
-				});
-				if (reqBodyRaw.length > 0) req.write(reqBodyRaw);
-				req.end();
-			} else {
-				// the origin is HTTP/1.1 and the browser's session with us is
-				// already h2, so the message is translated over the TLS socket
-				// this bridge already negotiated (https.request with an explicit
-				// connection: the protocol is ours to pick, not a second
-				// handshake's)
-				const authority =
-					headerOf(headers, ":authority") ?? `${context.host}:${context.port}`;
-				const req = https.request({
-					method,
-					path: target,
-					headers: { ...toH1Headers(headers), host: authority },
-					// the socket is already connected and negotiated; these just
-					// keep Node's client from opening its own
+		if (trailerCount(reqTrailers) > 0) {
+			const block = reqTrailers;
+			opts.writer.enqueue(() => {
+				const id = holder.id;
+				if (id <= 0) return;
+				addFlowTrailers(opts.db, id, "request", block);
+			});
+		}
+
+		// M5 pipeline: capture -> scope -> match&replace -> intercept -> forward.
+		// The gates run on the reconstructed message (the bytes the flow stores);
+		// what flies may differ, exactly like the h1.1 path.
+		const rules = inScope ? listRules(opts.db) : [];
+		const interceptOn = intercept?.enabled ?? false;
+		const reqFull0 = Buffer.concat([reqHead0, reqBodyRaw]);
+		const outReq = applyRules(rules, "request", reqFull0);
+
+		/**
+		 * Dispatch inputs after every rewrite. Null when a rule broke the
+		 * framing — the caller falls back to the untouched message.
+		 * @param {Buffer} buf
+		 */
+		const buildDispatch = (buf) => {
+			const parsed = parseMessage(buf);
+			if (
+				parsed === null ||
+				parsed.isResponse ||
+				parsed.method === null ||
+				parsed.target === null
+			) {
+				return null;
+			}
+			const authority =
+				headerOf(parsed.headers, "host") ??
+				headerOf(headers, ":authority") ??
+				`${context.host}:${context.port}`;
+			return {
+				method: parsed.method,
+				target: parsed.target,
+				authority,
+				headers: parsed.headers,
+				body: parsed.body,
+			};
+		};
+
+		/** @type {{ method: string, target: string, authority: string, headers: Record<string, unknown>, body: Buffer }} */
+		let dispatch =
+			outReq === reqFull0
+				? {
+						method: method0,
+						target: target0,
+						authority:
+							headerOf(headers, ":authority") ??
+							`${context.host}:${context.port}`,
+						headers,
+						body: reqBodyRaw,
+					}
+				: (buildDispatch(outReq) ?? {
+						method: method0,
+						target: target0,
+						authority:
+							headerOf(headers, ":authority") ??
+							`${context.host}:${context.port}`,
+						headers,
+						body: reqBodyRaw,
+					});
+
+		if (interceptOn && intercept !== null) {
+			suspendIdle(context);
+			const item = intercept.hold(
+				"request",
+				{
 					host: context.host,
 					port: context.port,
-					servername: context.host,
-					agent: false,
-					rejectUnauthorized: false,
-					/** @returns {tls.TLSSocket} */
-					createConnection: () => /** @type {any} */ (upstreamSocket),
-				});
-				req.on("response", (res) => {
-					deliver(res.statusCode ?? 0, res.headers, res);
-				});
-				req.on("error", (err) => {
-					if (!stream.destroyed && !stream.headersSent) {
-						stream.respond({ ":status": 502, "content-type": "text/plain" });
-						stream.end(`proxy: ${err.message}`);
-					}
-					settle("error", err.message);
-				});
-				if (reqBodyRaw.length > 0) req.write(reqBodyRaw);
-				req.end();
+					method: method0,
+					target: target0,
+					scheme: "https",
+					http: "h2",
+				},
+				outReq,
+			);
+			const outcome = await item.settled;
+			resumeIdle(context);
+			if (outcome.action === "drop") {
+				if (!stream.destroyed) {
+					stream.close(http2.constants.NGHTTP2_CANCEL);
+				}
+				settle("aborted", "dropped-in-intercept");
+				return;
 			}
+			const rebuilt = buildDispatch(outcome.raw);
+			if (rebuilt !== null) dispatch = rebuilt;
+		}
+
+		try {
+			let session = pool.take(poolKey);
+			if (session !== null) {
+				upstreamSession = session;
+				pooled = true;
+			} else {
+				upstreamSocket = await connectUpstream(context);
+				if (upstreamSocket.alpnProtocol === "h2") {
+					const fresh = http2.connect(
+						`https://${context.host}:${context.port}`,
+						{ createConnection: () => /** @type {any} */ (upstreamSocket) },
+					);
+					// the session owns the socket from here — settle releases the
+					// pooled session and must NOT destroy the socket under it
+					upstreamSocket = null;
+					upstreamSession = fresh;
+					session = fresh;
+					await new Promise((resolve, reject) => {
+						fresh.once("connect", () => resolve(undefined));
+						fresh.once("error", reject);
+					});
+					// pooled from here on: the session outlives this stream
+					pool.add(poolKey, fresh);
+					pooled = true;
+				} else {
+					// the origin is HTTP/1.1 and the browser's session with us is
+					// already h2, so the message is translated over the TLS socket
+					// this bridge already negotiated (https.request with an explicit
+					// connection: the protocol is ours to pick, not a second
+					// handshake's). Per-request socket — there is nothing to
+					// multiplex, and trailers are recorded but not forwarded.
+					const req = https.request({
+						method: dispatch.method,
+						path: dispatch.target,
+						headers: {
+							...toH1Headers(dispatch.headers),
+							host: dispatch.authority,
+						},
+						// the socket is already connected and negotiated; these just
+						// keep Node's client from opening its own
+						host: context.host,
+						port: context.port,
+						servername: context.host,
+						agent: false,
+						rejectUnauthorized: false,
+						/** @returns {tls.TLSSocket} */
+						createConnection: () => /** @type {any} */ (upstreamSocket),
+					});
+					const gated = interceptOn || hasResponseRules(rules);
+					const sink = gated ? deliverGated : deliver;
+					req.on("response", (res) => {
+						sink(res.statusCode ?? 0, res.headers, res, trailerSource(res));
+					});
+					req.on("error", (err) => {
+						if (!stream.destroyed && !stream.headersSent) {
+							stream.respond({ ":status": 502, "content-type": "text/plain" });
+							stream.end(`proxy: ${err.message}`);
+						}
+						settle("error", err.message);
+					});
+					if (dispatch.body.length > 0) req.write(dispatch.body);
+					req.end();
+					return;
+				}
+			}
+
+			// the origin speaks h2: build the outbound stream from the (possibly
+			// rewritten) dispatch and multiplex it on the pooled session
+			/** @type {Record<string, string>} */
+			const outbound = {
+				":method": dispatch.method,
+				":path": dispatch.target,
+				":authority": dispatch.authority,
+			};
+			for (const [name, value] of Object.entries(
+				toH2Headers(dispatch.headers),
+			)) {
+				if (name === "host") continue; // it became :authority
+				outbound[name] = Array.isArray(value) ? value.join(", ") : value;
+			}
+			const reqHasTrailers = trailerCount(reqTrailers) > 0;
+			const req = session.request(
+				outbound,
+				reqHasTrailers ? { waitForTrailers: true } : undefined,
+			);
+			if (reqHasTrailers) {
+				req.once("wantTrailers", () => {
+					try {
+						req.sendTrailers(reqTrailers);
+					} catch {
+						// the session died mid-request — nothing to send
+					}
+				});
+			}
+			const gated = interceptOn || hasResponseRules(rules);
+			const sink = gated ? deliverGated : deliver;
+			req.on("response", (resHeaders) => {
+				sink(
+					Number(resHeaders[":status"] ?? 0),
+					resHeaders,
+					req,
+					trailerSource(req),
+				);
+			});
+			req.on("error", (err) => {
+				settle("error", err.message);
+			});
+			if (dispatch.body.length > 0) req.write(dispatch.body);
+			req.end();
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
 			if (!stream.destroyed) {
@@ -522,6 +951,7 @@ export function createH2Bridge(opts) {
 		close() {
 			for (const session of sessions) session.destroy();
 			sessions.clear();
+			pool.close();
 			for (const loop of loops) loop.destroy();
 			loops.clear();
 			relay.close();

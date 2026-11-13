@@ -33,6 +33,7 @@ import {
 	addScopeRule,
 	clearFlows,
 	countFlows,
+	countFlowTrailers,
 	countScanFindings,
 	countWsMessages,
 	deleteFlows,
@@ -46,6 +47,7 @@ import {
 	listConnEvents,
 	listDomSinkEvents,
 	listFlows,
+	listFlowTrailers,
 	listPassiveFindings,
 	listRules,
 	listScopeRules,
@@ -878,6 +880,7 @@ export function createApiApp(opts) {
 			return {
 				flow: serializeFlow(flow, { includeHeads: true }),
 				ws_count: countWsMessages(opts.db, id),
+				trailer_count: countFlowTrailers(opts.db, id),
 			};
 		});
 
@@ -898,6 +901,23 @@ export function createApiApp(opts) {
 					offset: parsed.data.offset,
 				}).map(serializeWsMessage),
 				total: countWsMessages(opts.db, id),
+			};
+		});
+
+		// The trailer blocks of one exchange (HTTP/2 stage 2). Empty for every
+		// other flow, so the UI can call it unconditionally.
+		app.get("/v1/flows/:id/trailers", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			const parsed = WS_MESSAGES_QUERY.safeParse(request.query);
+			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			if (getFlow(opts.db, id) === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return {
+				trailers: listFlowTrailers(opts.db, id),
+				total: countFlowTrailers(opts.db, id),
 			};
 		});
 

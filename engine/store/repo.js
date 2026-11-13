@@ -946,6 +946,93 @@ export function countWsMessages(db, flowId) {
 }
 
 /**
+ * @typedef {Object} FlowTrailerRow
+ * @property {number} id
+ * @property {number} flow_id
+ * @property {"request" | "response"} direction
+ * @property {string} name
+ * @property {string} value
+ * @property {number} ts_ms
+ */
+
+/**
+ * Records the trailer header block of one side of an exchange (HTTP/2
+ * stage 2, ADR-19). Like `addWsMessage`, a block whose flow was deleted
+ * while it sat in the batch writer's queue is dropped instead of failing
+ * the write — there is nothing left to attach it to.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} flowId
+ * @param {"request" | "response"} direction
+ * @param {Record<string, string | string[]>} trailers - as received from the wire
+ * @param {number} [tsMs]
+ * @returns {number} how many rows were written, 0 when the flow is gone
+ */
+export function addFlowTrailers(db, flowId, direction, trailers, tsMs) {
+	const entries = Object.entries(trailers);
+	if (entries.length === 0) return 0;
+	const ts = tsMs ?? Date.now();
+	try {
+		const insert = db.prepare(
+			`INSERT INTO flow_trailer (flow_id, direction, name, value, ts_ms)
+			 VALUES (?, ?, ?, ?, ?)`,
+		);
+		const write = db.transaction(() => {
+			let written = 0;
+			for (const [name, value] of entries) {
+				const values = Array.isArray(value) ? value : [value];
+				for (const item of values) {
+					insert.run(flowId, direction, name, String(item), ts);
+					written += 1;
+				}
+			}
+			return written;
+		});
+		return write();
+	} catch (error) {
+		if (
+			/** @type {{ code?: string }} */ (error).code !==
+			"SQLITE_CONSTRAINT_FOREIGNKEY"
+		) {
+			throw error;
+		}
+		return 0;
+	}
+}
+
+/**
+ * The trailers of one flow, request side first, in wire order.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} flowId
+ * @returns {FlowTrailerRow[]}
+ */
+export function listFlowTrailers(db, flowId) {
+	return /** @type {FlowTrailerRow[]} */ (
+		db
+			.prepare(
+				`SELECT * FROM flow_trailer WHERE flow_id = ?
+				 ORDER BY id`,
+			)
+			.all(flowId)
+	);
+}
+
+/**
+ * How many trailer rows a flow carries — the flow detail uses it to mark
+ * the flow without loading every row.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} flowId
+ * @returns {number}
+ */
+export function countFlowTrailers(db, flowId) {
+	const row = /** @type {{ n: number }} */ (
+		db
+			.prepare("SELECT COUNT(*) AS n FROM flow_trailer WHERE flow_id = ?")
+			.get(flowId)
+	);
+	return row.n;
+}
+
+/**
  * @param {import("better-sqlite3").Database} db
  * @returns {ScopeRuleRow[]}
  */

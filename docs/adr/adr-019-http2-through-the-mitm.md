@@ -1,6 +1,6 @@
 # ADR-19: HTTP/2 through the MITM, stage 1 — Node's stack, reconstructed flows
 
-- Status: Accepted (revises ADR-5)
+- Status: Accepted (revises ADR-5) — extended by stage 2 on 2026-11-13 (below)
 - Date: 2026-11-13 (post-MVP backlog)
 
 ## Context
@@ -93,3 +93,56 @@ translation is claimed: no trailers, no push → see below.
   path is a hand-written framing + HPACK layer behind the same `h2_bridge`
   seam: the bridge's job (one flow per stream, bodies, records) would not
   change.
+
+## Stage 2 — gates, pooling, trailers (2026-11-13)
+
+The backlog's stage-2 item lifted the three stage-1 limits. The decisions:
+
+**Match & Replace and Intercept run on the reconstructed message.** The rule
+engine (ADR-11) speaks HTTP/1.1 bytes with head-framing guarantees — that is
+its contract, and it is tested against ReDoS and framing-eating rules. Rather
+than teach it HPACK, the bridge reuses the representation it already stores:
+the h1.1-shaped head (request line tagged `HTTP/2`, `:authority` as Host) plus
+the body. The gates run on those bytes exactly where they run on the h1.1
+path — rules first (scope-gated, ADR-9), then the intercept hold — and the
+rewritten bytes are parsed back into Node's header objects before dispatch.
+The intercept editor sees the same reconstructed bytes, with `http: "h2"` in
+the hold meta. What is *stored* stays the original (the flow row is written
+before the gates, like h1.1); what *flies* may differ. A rule that breaks the
+framing falls back to the untouched message instead of corrupting the stream.
+
+**Upstream h2 sessions are pooled per origin** (`engine/proxy/h2_pool.js`).
+Stage 1 paid a TLS + h2 handshake per request and closed the session when the
+stream settled; a browser loading one page over h2 paid that per subresource.
+The pool keys by `host:port`, refcounts active streams (`add`/`take` +1,
+`release` once in the settle path — exactly where the per-request session used
+to close), evicts on `goaway`/`error`/`close`, and idles a session out after
+10 s of no streams. HTTP/1.1 origins stay per-request on purpose: there is no
+multiplexing to win, so their branch is unchanged. One implementation lesson:
+the pooled session owns its TLS socket — the settle path must release the
+session and **not** destroy the socket underneath it, or every pooled session
+dies with its first stream (the tests caught it).
+
+**Trailers are reassembled, recorded, and forwarded.** Migration 015 adds
+`flow_trailer` (one row per field, `direction` request/response — the
+`ws_message` child-table pattern). Both sides' blocks are recorded; response
+trailers are forwarded to the h2 client (`respond({ waitForTrailers })` →
+`wantTrailers` → `sendTrailers`), request trailers are forwarded to h2
+origins. Limits, stated: h1.1-origin translation still drops trailers (their
+wire form needs chunked framing we do not synthesize) — recorded, not
+forwarded; no rule ever rewrites a trailer block; server push stays off.
+
+**The third Node finding** (join the two in the stage-1 section): a *bodyless*
+client request (`session.request()` without a body) is auto-ended by Node the
+moment it is created — END_STREAM goes out and no trailer window ever opens;
+`wantTrailers` fires only for requests that wrote a body and ended it
+explicitly. Verified by probe (`docs/demos/h2-stage2-verify.mjs` sends a POST
+for exactly this reason). On the receiving side the ordering is kind:
+`'trailers'` fires before `'end'`, so a collector attached at response time
+sees the block before the body completes.
+
+Verification: `tests/h2-stage2.test.js` (6 integration tests — rules both
+directions, out-of-scope untouched, request hold/edit/drop, response hold/edit,
+pooling + GOAWAY reconnect, trailers recorded and forwarded both ways) and
+`docs/demos/h2-stage2-verify.mjs` (10 checks against a live engine and an
+in-process h2 origin, 10/10 pass).

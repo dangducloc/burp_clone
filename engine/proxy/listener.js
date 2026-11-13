@@ -90,8 +90,9 @@ export async function startProxyListener(opts) {
 	/** @type {Set<net.Socket>} */
 	const upstreams = new Set();
 	// HTTP/2 (backlog, stage 1): sockets that negotiated h2 through ALPN are
-	// handed to this bridge instead of the HTTP/1.x parser
-	const h2 = createH2Bridge({ db, blobStore, writer, maxBodyBytes });
+	// handed to this bridge instead of the HTTP/1.x parser. Stage 2 shares the
+	// intercept queue (holds + edits on the reconstructed message) with it.
+	const h2 = createH2Bridge({ db, blobStore, writer, maxBodyBytes, intercept });
 
 	const server = net.createServer((client) => {
 		sockets.add(client);
@@ -345,11 +346,15 @@ export async function startProxyListener(opts) {
 				sni,
 			};
 			if (alpn === "h2") {
-				// the browser wants h2: the bridge owns this socket from here
+				// the browser wants h2: the bridge owns this socket from here.
+				// The raw client socket rides along: its idle timeout is what an
+				// intercept hold suspends (the bridge cannot reach it otherwise)
 				h2.attach(tlsSock, {
 					host: target.host,
 					port: target.port,
 					tlsInfo,
+					clientSocket: stream,
+					idleTimeoutMs: timeoutMs,
 				});
 				return;
 			}
