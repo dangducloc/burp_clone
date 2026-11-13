@@ -45,7 +45,6 @@ const GRANDFATHERED = {
 	"ui/src/tabs/HistoryTab.tsx": 507,
 	"ui/src/lib/types.ts": 489,
 	"ui/src/lib/api.ts": 476,
-	"agent/providers/index.js": 465,
 };
 
 /**
