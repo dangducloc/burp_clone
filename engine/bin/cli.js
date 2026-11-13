@@ -1,0 +1,115 @@
+// Shared helpers for the `bc` command line (extracted from bc.js so the
+// entry file stays under the 400-line rule). Pure argument/path helpers plus
+// the usage text — no side effects on import.
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+/**
+ * @param {string[]} argv
+ * @param {string} name
+ * @returns {string | undefined}
+ */
+export function flagValue(argv, name) {
+	const index = argv.indexOf(name);
+	return index === -1 ? undefined : argv[index + 1];
+}
+
+/**
+ * The blob directory for a project DB lives next to it — so a DB at a custom
+ * path (e.g. the eval fixture `data/s1-crawl/s1.sqlite`) keeps its oversized
+ * bodies with it, and the chatbot tools that derive the blob dir from the DB
+ * path find them. The default `data/proxy.sqlite` still yields `data/blobs`.
+ * @param {string} dbPath
+ * @returns {string}
+ */
+export function blobDirFor(dbPath) {
+	return join(dirname(dbPath), "blobs");
+}
+
+/**
+ * The unpacked bridge extension, when it sits next to the code (both the repo
+ * and the packaged bundle carry `browser-extension/`). Resolved from this
+ * module, so it works from any working directory; absent means the browser
+ * simply opens without it.
+ * @returns {string | undefined}
+ */
+export function extensionDirFor() {
+	const dir = resolve(import.meta.dirname, "..", "..", "browser-extension");
+	return existsSync(join(dir, "manifest.json")) ? dir : undefined;
+}
+
+/**
+ * The extension directory to actually load: a copy of the shipped extension
+ * with `config.js` written for the engine this process serves, so the bridge
+ * reports to the right API port without the user configuring anything (the
+ * options page still overrides it). The copy lives in `data/extension`
+ * (git-ignored scratch), never in the source tree.
+ * @param {number} apiPort
+ * @returns {string | undefined}
+ */
+export function prepareExtensionDir(apiPort) {
+	const source = extensionDirFor();
+	if (source === undefined) return undefined;
+	// one copy per API port: two bc processes (a serve and a browser open)
+	// would otherwise overwrite each other's engine URL in the same file
+	const target = resolve("data", `extension-${apiPort}`);
+	mkdirSync(target, { recursive: true });
+	cpSync(source, target, { recursive: true });
+	// JSON, not a module: a service worker cannot `import()` (and `fetch` of an
+	// extension-internal file is the supported way to read it)
+	writeFileSync(
+		join(target, "config.json"),
+		`${JSON.stringify({ engineUrl: `http://127.0.0.1:${apiPort}` }, null, "\t")}\n`,
+		"utf8",
+	);
+	return target;
+}
+
+/** @param {string[]} argv @returns {string | undefined} */
+export function firstPositional(argv) {
+	const rest = argv.filter(
+		(a) =>
+			!a.startsWith("-") &&
+			a !== flagValue(argv, "-o") &&
+			a !== flagValue(argv, "--db"),
+	);
+	return rest[0];
+}
+
+/** @param {string[]} argv @returns {string | undefined} */
+export function firstPositionalAfterBrowser(argv) {
+	const rest = argv.filter(
+		(a) =>
+			a !== "open" &&
+			!a.startsWith("--proxy-port") &&
+			!a.startsWith("--db") &&
+			!a.startsWith("--cache-dir") &&
+			a !== flagValue(argv, "--proxy-port") &&
+			a !== flagValue(argv, "--db") &&
+			a !== flagValue(argv, "--cache-dir"),
+	);
+	return rest[0];
+}
+
+export function usage() {
+	console.log(`usage: bc <command>
+
+commands:
+  serve                     proxy + REST/WS API for the UI
+      [--proxy-port 8080] [--api-port 8081] [--db data/proxy.sqlite]
+      [--ui-dir ui/dist]    also serve a built UI from the API port
+                            (the packaged bundle does this; dev uses Vite)
+      [--oast-port 8085] [--oast-host 127.0.0.1] [--oast-base-url URL]
+                            out-of-band listener for OAST callbacks; the base
+                            URL is what payloads carry (env BC_OAST_BASE_URL)
+  mcp                       MCP server (stdio) over the same project database
+      [--db data/proxy.sqlite]
+  browser open [url]        start the proxy + open an isolated Chrome for Testing
+      [--proxy-port 8080]   proxy listen port (default 8080)
+      [--db data/proxy.sqlite]  project database path
+      [--cache-dir data/browsers]  Chrome for Testing cache
+  project save -o <file>    export the project to a snapshot file
+      [--db data/proxy.sqlite]
+  project restore <file>    restore a snapshot over the project database
+      [--db data/proxy.sqlite]`);
+}

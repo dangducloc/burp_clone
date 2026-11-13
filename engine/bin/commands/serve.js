@@ -1,0 +1,155 @@
+// `bc serve` — proxy + REST/WS API in one process (extracted from bc.js).
+import { createApiApp } from "../../api/rest.js";
+import {
+	computeSpkiPin,
+	ensureChromeExecutable,
+	launchBrowser,
+	pickFreePort,
+} from "../../browser/launcher.js";
+import { createBrowserRecorder } from "../../browser/recorder.js";
+import { HookRegistry } from "../../pipeline/hooks.js";
+import { InterceptQueue } from "../../pipeline/intercept.js";
+import { startProxyListener } from "../../proxy/listener.js";
+import { loadOrCreateCa } from "../../proxy/tls/ca.js";
+import { BlobStore } from "../../store/blobs.js";
+import { openDb } from "../../store/repo.js";
+import { IntruderManager } from "../../tools/intruder/manager.js";
+import { OastManager } from "../../tools/oast/manager.js";
+import { startOastServer } from "../../tools/oast/server.js";
+import { ScannerManager } from "../../tools/scanner/manager.js";
+import { blobDirFor, flagValue, prepareExtensionDir } from "../cli.js";
+
+/**
+ * Starts the proxy + API pair shared by `bc serve` and the UI.
+ * @param {string[]} argv
+ */
+export async function serve(argv) {
+	const proxyPort = Number(flagValue(argv, "--proxy-port") ?? 8080);
+	const apiPort = Number(flagValue(argv, "--api-port") ?? 8081);
+	const dbPath = flagValue(argv, "--db") ?? "data/proxy.sqlite";
+	// the packaged bundle ships a built UI and serves it from the API port;
+	// in development Vite serves it instead and this stays unset
+	const uiDir = flagValue(argv, "--ui-dir");
+	// the OAST listener: where a target's out-of-band callbacks land
+	const oastPort = Number(flagValue(argv, "--oast-port") ?? 8085);
+	const oastHost = flagValue(argv, "--oast-host") ?? "127.0.0.1";
+	const oastBaseUrl =
+		flagValue(argv, "--oast-base-url") ?? process.env.BC_OAST_BASE_URL;
+
+	const ca = await loadOrCreateCa("data/ca");
+	const db = openDb(dbPath);
+	const blobStore = new BlobStore(blobDirFor(dbPath));
+	const intercept = new InterceptQueue();
+	const hooks = new HookRegistry({ db });
+	const intruder = new IntruderManager({
+		db,
+		blobStore,
+		payloadDir: "data/payloads",
+	});
+	const scanner = new ScannerManager({ db, blobStore, hooks });
+	// the extension copy the browser loads points at this process's API port
+	const extensionDir = prepareExtensionDir(apiPort);
+	// the OAST listener is its own server: a target has to reach it directly,
+	// so it gets its own port (and optionally its own public base URL)
+	const oast = new OastManager({
+		db,
+		port: oastPort,
+		host: oastHost,
+		...(oastBaseUrl === undefined ? {} : { baseUrl: oastBaseUrl }),
+	});
+	let oastHandle = null;
+	try {
+		oastHandle = await startOastServer({
+			manager: oast,
+			port: oastPort,
+			host: oastHost,
+		});
+		oast.setPort(oastHandle.port);
+	} catch (err) {
+		// a busy port should not stop the proxy: OAST is opt-in evidence
+		console.log(
+			`oast     : disabled (${err instanceof Error ? err.message : String(err)})`,
+		);
+	}
+	const proxy = await startProxyListener({
+		port: proxyPort,
+		db,
+		ca,
+		blobStore,
+		intercept,
+		hooks,
+	});
+
+	const spkiPin = computeSpkiPin(ca.certPem);
+	/** @type {import("../../browser/recorder.js").BrowserRecorder | null} */
+	let activeBrowser = null;
+	const api = createApiApp({
+		db,
+		blobStore,
+		intercept,
+		hooks,
+		intruder,
+		scanner,
+		oast,
+		browser: {
+			open: async (openUrl) => {
+				const { executablePath } = await ensureChromeExecutable({
+					cacheDir: "data/browsers",
+				});
+				const debugPort = await pickFreePort();
+				const launched = launchBrowser({
+					executablePath,
+					spkiPin,
+					proxy: { host: "127.0.0.1", port: proxy.port },
+					url: openUrl,
+					debugPort,
+					extensionDir,
+				});
+				void launched.done.then(async () => {
+					const current = activeBrowser;
+					activeBrowser = null;
+					await current?.close();
+				});
+				try {
+					activeBrowser = await createBrowserRecorder({
+						db,
+						debugPort,
+					});
+				} catch {
+					activeBrowser = null; // proxy works, just no tab context
+				}
+				// the command-line URL is best-effort in Chromium — the startup
+				// navigation may never run, so drive it over CDP for real
+				if (openUrl !== undefined) {
+					await activeBrowser?.navigate(openUrl).catch(() => {});
+				}
+				return {
+					pid: launched.process.pid ?? -1,
+					profileDir: launched.profileDir,
+					debugPort,
+				};
+			},
+			tabs: () => activeBrowser?.tabs() ?? [],
+		},
+		...(uiDir !== undefined ? { uiDir } : {}),
+	});
+	await api.listen({ port: apiPort, host: "127.0.0.1" });
+	const apiAddr = api.server.address();
+	const apiBound =
+		typeof apiAddr === "object" && apiAddr !== null ? apiAddr.port : apiPort;
+
+	console.log(`proxy : 127.0.0.1:${proxy.port}`);
+	console.log(`api   : http://127.0.0.1:${apiBound} (REST + /v1/events)`);
+	console.log(`CA SPKI: ${spkiPin}`);
+	console.log("payloads: data/payloads");
+	console.log(
+		uiDir !== undefined
+			? `UI: http://127.0.0.1:${apiBound} (serving ${uiDir})`
+			: "UI: pnpm -C ui dev  (dev server proxies /v1 here)",
+	);
+	if (oastHandle !== null) {
+		console.log(
+			`oast  : ${oast.baseUrl} (callbacks land here; set BC_OAST_BASE_URL when the target cannot reach ${oastHost})`,
+		);
+	}
+}
