@@ -30,7 +30,6 @@ const SKIP_DIRS = new Set([
  * @type {Record<string, number>}
  */
 const GRANDFATHERED = {
-	"engine/store/repo.js": 2630,
 	"engine/api/rest.js": 2537,
 	"engine/proxy/listener.js": 1191,
 	"ui/src/tabs/ChatTab.tsx": 969,
