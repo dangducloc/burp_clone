@@ -96,6 +96,8 @@ export function useLiveEvents(handlers: {
 	/** The browser extension reported sinks or asked for a page in Repeater
 	 * (backlog: MV3 bridge). `kind` is "dom_sinks" or "send_to_repeater". */
 	onBrowser: (kind?: string, flowId?: number) => void;
+	/** An agent task reported progress or settled (backlog: ADR-20). */
+	onAgent: (event?: string, taskId?: number) => void;
 }): boolean {
 	const [live, setLive] = useState(false);
 	const h = useRef(handlers);
@@ -120,6 +122,8 @@ export function useLiveEvents(handlers: {
 					kind?: string;
 					id?: number;
 					flow_id?: number;
+					event?: string;
+					task_id?: number;
 				};
 				if (msg.type === "flow") h.current.onFlow(msg.kind, msg.id);
 				if (msg.type === "intercept") h.current.onIntercept();
@@ -131,6 +135,9 @@ export function useLiveEvents(handlers: {
 				if (msg.type === "oast") h.current.onOast();
 				if (msg.type === "browser") {
 					h.current.onBrowser(msg.kind, msg.flow_id);
+				}
+				if (msg.type === "agent") {
+					h.current.onAgent(msg.event, msg.task_id);
 				}
 			};
 		};

@@ -1,4 +1,6 @@
 import type {
+	AgentStep,
+	AgentTask,
 	BrowserEvent,
 	BrowserTab,
 	ChatConfirmation,
@@ -101,6 +103,16 @@ async function send<T>(
 }
 
 export const api = {
+	/** Creates a multi-step agent task; the run starts in the background. */
+	createAgentTask: (body: { goal: string; step_limit?: number }) =>
+		send<{ task: AgentTask }>("POST", "/v1/agent/tasks", body),
+	listAgentTasks: () => get<{ tasks: AgentTask[] }>("/v1/agent/tasks"),
+	getAgentTask: (id: number) =>
+		get<{ task: AgentTask; steps: AgentStep[] }>(`/v1/agent/tasks/${id}`),
+	cancelAgentTask: (id: number) =>
+		send<{ task?: AgentTask }>("POST", `/v1/agent/tasks/${id}/cancel`, {}),
+	deleteAgentTask: (id: number) =>
+		send<{ ok: boolean }>("DELETE", `/v1/agent/tasks/${id}`),
 	listFlows: (params: Record<string, string>) =>
 		get<{ flows: FlowRow[]; total: number }>(
 			`/v1/flows?${new URLSearchParams(params)}`,

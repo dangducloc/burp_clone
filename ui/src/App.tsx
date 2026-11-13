@@ -5,6 +5,7 @@ import { useLiveEvents, useScopeRules, useTheme } from "./lib/hooks";
 import { Icon, type IconName } from "./lib/icons";
 import { onPop, pushTab, readTab, type TabName } from "./lib/router";
 import type { FlowDetail, HistoryFilters } from "./lib/types";
+import { AgentTab } from "./tabs/AgentTab";
 import { BrowserTab } from "./tabs/BrowserTab";
 import { ChatTab } from "./tabs/ChatTab";
 import { ComparerTab } from "./tabs/ComparerTab";
@@ -61,7 +62,10 @@ const NAV_GROUPS: {
 	},
 	{
 		title: "Assistant",
-		items: [["chat", "Chat", "chat"]],
+		items: [
+			["agent", "Agent", "agent"],
+			["chat", "Chat", "chat"],
+		],
 	},
 ];
 
@@ -79,6 +83,7 @@ const VIEW_TITLES: Record<TabName, string> = {
 	oast: "OAST",
 	browser: "Browser",
 	scope: "Scope",
+	agent: "Agent",
 	chat: "Chat",
 };
 
@@ -149,6 +154,8 @@ export function App() {
 	const [oastVersion, setOastVersion] = useState(0);
 	// the extension bridge: bumped when it reports DOM sinks
 	const [browserVersion, setBrowserVersion] = useState(0);
+	// the multi-step agent: bumped when a task reports progress
+	const [agentVersion, setAgentVersion] = useState(0);
 
 	/** Runs an async UI action, surfacing failures instead of swallowing them. */
 	const run = useCallback(
@@ -188,6 +195,7 @@ export function App() {
 				setBrowserVersion((v) => v + 1);
 			}
 		},
+		onAgent: () => setAgentVersion((v) => v + 1),
 	});
 	const scopeRules = useScopeRules();
 	// narrow windows start with the drawer closed so the content gets the
@@ -548,6 +556,8 @@ export function App() {
 						<ComparerTab run={run} importPick={comparerImport} />
 					) : tab === "chat" ? (
 						<ChatTab run={run} pinFlow={chatPin} />
+					) : tab === "agent" ? (
+						<AgentTab run={run} version={agentVersion} />
 					) : (
 						<InterceptTab version={interceptVersion} run={run} />
 					)}
