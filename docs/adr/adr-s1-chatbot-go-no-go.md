@@ -133,3 +133,15 @@ AI phase proceeds:
   not a single pass/fail.
 - The eval set lives in `eval.mjs` as throwaway; M8 must port the questions
   and assertions into the repo's test layout when the SDK lands.
+
+## Postscript (2026-11-12)
+
+The spike was deleted as planned, once M8's eval superseded it. What it
+produced lives on:
+
+- the questions and assertions moved into `agent/evals/questions.js`, run
+  through the real `ChatManager` by `docs/demos/m8-chat-eval.mjs` (M8's
+  regression baseline);
+- the crawl the ground truth was verified against moved from
+  `spikes/s1_chatbot_har/data/` to `data/s1-crawl/` (git-ignored), rebuildable
+  with `docs/demos/m8-eval-collect.mjs` + `m8-eval-collect-testfire.mjs`.

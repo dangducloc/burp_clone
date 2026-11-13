@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>burpclone bridge — options</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				font: 14px/1.5 system-ui, sans-serif;
+			}
+			body {
+				max-width: 520px;
+				margin: 32px auto;
+				padding: 0 16px;
+			}
+			label {
+				display: block;
+				margin-bottom: 6px;
+			}
+			input {
+				width: 100%;
+				padding: 6px 8px;
+				font: inherit;
+			}
+			button {
+				margin-top: 12px;
+				padding: 6px 14px;
+				cursor: pointer;
+			}
+			.hint {
+				opacity: 0.7;
+				font-size: 13px;
+			}
+		</style>
+	</head>
+	<body>
+		<h1>burpclone bridge</h1>
+		<label for="engine">Engine API URL</label>
+		<input id="engine" type="url" placeholder="http://127.0.0.1:8081" />
+		<p class="hint">
+			The API port of <code>bc serve</code> (default 8081). The extension
+			posts DOM sink reports to
+			<code>&lt;engine&gt;/v1/browser/dom-sinks</code> and asks the engine for
+			a flow when you send a page to Repeater.
+		</p>
+		<button id="save" type="button">Save</button>
+		<span id="saved" class="hint"></span>
+		<script src="options.js" type="module"></script>
+	</body>
+</html>

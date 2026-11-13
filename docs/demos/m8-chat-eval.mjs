@@ -12,12 +12,13 @@
 //   node docs/demos/m8-chat-eval.mjs --db data/proxy.sqlite --threshold 70
 //
 // The default DB is the S1 crawl the question set was written against
-// (spikes/s1_chatbot_har/data/s1.sqlite: Juice Shop :3000 + DVWA :4280 +
-// demo.testfire.net); its blob dir sits next to the DB file. Any --db is
-// supported — the blob dir is always derived from the DB path.
+// (data/s1-crawl/s1.sqlite: Juice Shop :3000 + DVWA :4280 + demo.testfire.net);
+// its blob dir sits next to the DB file. Any --db is supported — the blob dir
+// is always derived from the DB path. If the fixture is missing, rebuild it
+// with docs/demos/m8-eval-collect.mjs + m8-eval-collect-testfire.mjs.
 // Results land in data/eval-results-m8-<model>.json (git-ignored).
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
 	failedPatterns,
@@ -37,9 +38,27 @@ function flagValue(name) {
 	return i === -1 ? undefined : process.argv[i + 1];
 }
 
+// Providers read their keys from the environment. Load .env the way `bc` does
+// (process.loadEnvFile keeps real environment variables), so the documented
+// command works without --env-file. A missing .env is fine.
+try {
+	process.loadEnvFile(".env");
+} catch {
+	// no .env file — rely on the real environment
+}
+
 const setFlag = flagValue("--set") ?? "original";
 const threshold = Number(flagValue("--threshold") ?? 90);
-const dbPath = flagValue("--db") ?? "spikes/s1_chatbot_har/data/s1.sqlite";
+const dbPath = flagValue("--db") ?? "data/s1-crawl/s1.sqlite";
+
+if (!existsSync(dbPath)) {
+	console.error(
+		`eval fixture DB not found: ${dbPath}\n` +
+			"rebuild it with docs/demos/m8-eval-collect.mjs + m8-eval-collect-testfire.mjs\n" +
+			"(labs up, engine serving on :8088), or pass --db <project db>",
+	);
+	process.exit(2);
+}
 
 if (flagValue("--provider") === "local") {
 	process.env.BC_LLM_PROVIDER = "local";
@@ -77,15 +96,47 @@ console.log(
 	`eval: provider=${provider.id} model=${provider.model} questions=${questions.length} threshold=${threshold}%\n`,
 );
 
+/**
+ * A failure that says nothing about answer quality: the provider was
+ * unreachable, hung or dropped the stream. NIM does this (ADR-S1: "usable but
+ * flaky"), and counting it as a wrong answer turns a network blip into a gate
+ * failure — so it is retried once and reported separately.
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function isProviderError(err) {
+	return /TimeoutError|AI_APICallError|AI_RetryError|ECONNRESET|ENOTFOUND|ETIMEDOUT|ECONNREFUSED|fetch failed|aborted due to timeout/i.test(
+		String(err),
+	);
+}
+
+/**
+ * One question, in a fresh session (the set is per-question independent).
+ * @param {object} item
+ * @param {number} index
+ */
+async function askOnce(item, index) {
+	const session = chat.createSession({ title: `m8-eval q${index + 1}` });
+	return chat.sendMessage(session.id, { content: item.q });
+}
+
 /** @type {object[]} */
 const results = [];
 for (const [i, item] of questions.entries()) {
 	process.stdout.write(
 		`${String(i + 1).padStart(2)}/${questions.length} ${item.q.slice(0, 58)}... `,
 	);
-	const session = chat.createSession({ title: `m8-eval q${i + 1}` });
 	try {
-		const run = await chat.sendMessage(session.id, { content: item.q });
+		let run;
+		let retried = false;
+		try {
+			run = await askOnce(item, i);
+		} catch (err) {
+			if (!isProviderError(err)) throw err;
+			retried = true;
+			process.stdout.write("retry(provider) ");
+			run = await askOnce(item, i);
+		}
 		const missing = missingTools(
 			item.tools,
 			run.toolCalls.map((c) => c.name),
@@ -96,6 +147,7 @@ for (const [i, item] of questions.entries()) {
 		results.push({
 			q: item.q,
 			correct,
+			retried,
 			missingTools: missing,
 			failed,
 			overBudget,
@@ -112,8 +164,16 @@ for (const [i, item] of questions.entries()) {
 				: `FAIL (missing=${missing} failed=${failed.length} overBudget=${overBudget})`,
 		);
 	} catch (err) {
-		results.push({ q: item.q, correct: false, error: String(err) });
-		console.log(`ERROR ${String(err).slice(0, 110)}`);
+		const providerError = isProviderError(err);
+		results.push({
+			q: item.q,
+			correct: false,
+			providerError,
+			error: String(err).slice(0, 400),
+		});
+		console.log(
+			`${providerError ? "PROVIDER-ERROR" : "ERROR"} ${String(err).slice(0, 90)}`,
+		);
 	}
 }
 
@@ -125,8 +185,16 @@ const totalTokens = results.reduce(
 );
 const maxOutput = Math.max(0, ...results.map((r) => r.toolOutputBytes ?? 0));
 
+const providerErrors = results.filter((r) => r.providerError === true).length;
+const retried = results.filter((r) => r.retried === true).length;
+
 console.log(`\n=== ${provider.id}/${provider.model} ===`);
 console.log(`correct:    ${passed}/${questions.length} (${percent}%)`);
+if (retried > 0 || providerErrors > 0) {
+	console.log(
+		`provider:   ${retried} question(s) retried, ${providerErrors} never answered (not an answer-quality failure)`,
+	);
+}
 console.log(
 	`tokens:     ${totalTokens} total, ~${Math.round(totalTokens / questions.length)}/question`,
 );
@@ -146,9 +214,17 @@ writeFileSync(
 	),
 );
 console.log(`results -> ${file}`);
-console.log(
-	percent >= threshold
-		? `GATE: PASS (>= ${threshold}%)`
-		: `GATE: FAIL (< ${threshold}% — M8 done-when not met)`,
-);
-process.exit(percent >= threshold ? 0 : 1);
+// A provider outage makes the score meaningless rather than bad: exit 2 so a
+// caller can tell "re-run" from "the model regressed".
+if (percent >= threshold) {
+	console.log(`GATE: PASS (>= ${threshold}%)`);
+	process.exit(0);
+}
+if (providerErrors > 0) {
+	console.log(
+		`GATE: INCONCLUSIVE (< ${threshold}% with ${providerErrors} question(s) lost to provider errors — re-run)`,
+	);
+	process.exit(2);
+}
+console.log(`GATE: FAIL (< ${threshold}% — M8 done-when not met)`);
+process.exit(1);

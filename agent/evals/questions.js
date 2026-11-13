@@ -6,9 +6,10 @@
 //
 // Ground truth was verified against the collected crawl (25 flows on
 // localhost:3000 Juice Shop + localhost:4280 DVWA, 18 on demo.testfire.net:443)
-// before the spike's first run. Questions assume THAT database — collect it
-// with the spike's collect.mjs / collect-testfire.mjs or point the runner at
-// the matching project DB.
+// before the spike's first run. Questions assume THAT database — the fixture
+// lives at data/s1-crawl/s1.sqlite (git-ignored), rebuildable with
+// docs/demos/m8-eval-collect.mjs + m8-eval-collect-testfire.mjs, or point the
+// runner at any matching project DB with --db.
 //
 // This module is pure data + pure functions (no imports) so it can be
 // asserted on in unit tests and shared by any harness.

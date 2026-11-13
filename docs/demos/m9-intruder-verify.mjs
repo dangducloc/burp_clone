@@ -2,8 +2,10 @@
 // and measures the acceptance criteria of the milestone:
 //   1. Pitchfork finds the correct credential pair
 //   2. Sniper finds it too, one position at a time
-//   3. Cancel stops the job in well under a second
-//   4. A long run completes with every result recorded and no leaked socket
+//   3. Cluster bomb finds it too — one payload set per position, every
+//      combination fired
+//   4. Cancel stops the job in well under a second
+//   5. A long run completes with every result recorded and no leaked socket
 // Usage:
 //   node docs/demos/m9-intruder-verify.mjs                     # local origin
 //   node docs/demos/m9-intruder-verify.mjs http://localhost:4280 # DVWA lab
@@ -225,7 +227,29 @@ check(
 	`matched=${sniperResults.filter((r) => r.matched === 1).length}/${sniperResults.length} position=${sniperHit?.position ?? "-"} payload="${sniperHit?.payload ?? "-"}"`,
 );
 
-// 3. cancel: a slow job that is cancelled mid-flight
+// 3. cluster bomb: one set per position, every combination fired
+const clusterJob = manager.start({
+	raw: templateFor(target.body),
+	mode: "clusterbomb",
+	payload_sets: [
+		{ type: "manual", values: [target.correctUser, "nobody"] },
+		{ type: "manual", values: target.passwordList },
+	],
+	config: { concurrency: 4, timeout_ms: 10_000 },
+	match_pattern: target.matchPattern,
+});
+await waitForJob(clusterJob);
+const clusterResults = manager.listResults(clusterJob, { limit: 200 });
+const clusterState = manager.getJob(clusterJob);
+const clusterHit = clusterResults.find((r) => r.matched === 1);
+check(
+	"cluster bomb finds the correct credential pair",
+	clusterState?.total === 2 * target.passwordList.length &&
+		clusterHit?.payload === `${target.correctUser} | ${target.correctPass}`,
+	`total=${clusterState?.total ?? "-"} matched=${clusterResults.filter((r) => r.matched === 1).length}/${clusterResults.length} hit="${clusterHit?.payload ?? "-"}"`,
+);
+
+// 4. cancel: a slow job that is cancelled mid-flight
 const cancelJob = manager.start({
 	raw: templateFor(target.body),
 	mode: "sniper",
@@ -244,7 +268,7 @@ check(
 	`${cancelMs}ms state=${cancelState?.state ?? "-"}`,
 );
 
-// 4. throughput: a long run, no leaked socket, every result recorded
+// 5. throughput: a long run, no leaked socket, every result recorded
 const manyPayloads = Array.from({ length: target.bulkSize }, (_, i) => `p${i}`);
 const bulkJob = manager.start({
 	raw: templateFor(target.bulkBody),

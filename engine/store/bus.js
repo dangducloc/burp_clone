@@ -86,6 +86,83 @@ export function emitIntruderEvent(payload) {
 }
 
 /**
+ * A WebSocket message was recorded on an upgraded flow, so the UI can append
+ * it to an open socket view without polling. The payload is deliberately not
+ * part of the event: the UI fetches it through GET /v1/flows/:id/ws when the
+ * message is selected.
+ * @typedef {Object} WsMessageEvent
+ * @property {number} flow_id
+ * @property {"client_to_server" | "server_to_client"} direction
+ * @property {number} opcode
+ * @property {number} size
+ */
+
+/**
+ * @param {WsMessageEvent} payload
+ */
+export function emitWsMessage(payload) {
+	bus.emit("ws_message", payload);
+}
+
+/**
+ * Active scanner progress (post-MVP backlog). `event` is "progress" while the
+ * pool runs and "finished" when the scan settles; `findings` counts hits so
+ * far.
+ * @typedef {Object} ScannerEvent
+ * @property {"progress" | "finished"} event
+ * @property {number} job_id
+ * @property {number} [completed]
+ * @property {number} [total]
+ * @property {number} [findings]
+ * @property {"running" | "done" | "cancelled" | "error"} [state]
+ */
+
+/**
+ * @param {ScannerEvent} payload
+ */
+export function emitScannerEvent(payload) {
+	bus.emit("scanner", payload);
+}
+
+/**
+ * Something the browser extension did (post-MVP backlog): a batch of DOM sink
+ * hits was stored, or the user asked for a page in Repeater. Forwarded as
+ * `{ type: "browser", ...payload }` on /events.
+ * @typedef {Object} BrowserMessageEvent
+ * @property {"dom_sinks" | "send_to_repeater"} kind
+ * @property {number} [count]
+ * @property {number | null} [flow_id]
+ * @property {string} [url]
+ */
+
+/**
+ * @param {BrowserMessageEvent} payload
+ */
+export function emitBrowserMessage(payload) {
+	bus.emit("browser", payload);
+}
+
+/**
+ * An out-of-band callback landed on the OAST listener (post-MVP backlog).
+ * `known` is false when the token does not match a generated payload — the
+ * callback is still recorded.
+ * @typedef {Object} OastEvent
+ * @property {string} token
+ * @property {boolean} known
+ * @property {number} interaction_id
+ * @property {string} method
+ * @property {string} path
+ * @property {string} remote_addr
+ */
+
+/**
+ * @param {OastEvent} payload
+ */
+export function emitOastEvent(payload) {
+	bus.emit("oast", payload);
+}
+
+/**
  * Hook dispatch snapshot, forwarded as `{ type: "hook", ...payload }` on
  * /events. Fields: hook_id, hook_name, event ("on_request" | "on_response"),
  * flow_id, scheme, host, port, method, target, status?, req_head_b64,

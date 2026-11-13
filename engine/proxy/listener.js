@@ -16,9 +16,10 @@ import { applyRules, hasResponseRules } from "../pipeline/rules.js";
 import { matchScope } from "../pipeline/scope.js";
 import { BatchWriter } from "../store/batch_writer.js";
 import { decodeText, storeBody } from "../store/blobs.js";
-import { emitConnEvent, emitFlowEvent } from "../store/bus.js";
+import { emitConnEvent, emitFlowEvent, emitWsMessage } from "../store/bus.js";
 import {
 	addConnEvent,
+	addWsMessage,
 	createFlow,
 	finishFlow,
 	listRules,
@@ -27,8 +28,10 @@ import {
 	recordResponseHead,
 } from "../store/repo.js";
 import { hostNeedsPassthrough, parseConnectTarget } from "./connect.js";
+import { createH2Bridge } from "./h2_bridge.js";
 import { LeafCertCache } from "./tls/certs.js";
-import { isWebSocketUpgrade } from "./ws_passthrough.js";
+import { WsHistory } from "./ws_history.js";
+import { isWebSocketUpgrade, negotiatedDeflate } from "./ws_passthrough.js";
 
 /**
  * @typedef {Object} ProxyOptions
@@ -86,6 +89,9 @@ export async function startProxyListener(opts) {
 	const sockets = new Set();
 	/** @type {Set<net.Socket>} */
 	const upstreams = new Set();
+	// HTTP/2 (backlog, stage 1): sockets that negotiated h2 through ALPN are
+	// handed to this bridge instead of the HTTP/1.x parser
+	const h2 = createH2Bridge({ db, blobStore, writer, maxBodyBytes });
 
 	const server = net.createServer((client) => {
 		sockets.add(client);
@@ -293,9 +299,11 @@ export async function startProxyListener(opts) {
 		stream.removeListener("data", onData);
 		stream.write("HTTP/1.1 200 Connection Established\r\n\r\n");
 		/** @type {tls.TLSSocket} */
+		// both protocols are offered: a browser takes h2 and an HTTP/1.1 client
+		// keeps working exactly as before (ADR-5 revision, ADR-19)
 		const tlsSock = new tls.TLSSocket(stream, {
 			isServer: true,
-			ALPNProtocols: ["http/1.1"],
+			ALPNProtocols: ["h2", "http/1.1"],
 			SNICallback: (servername, cb) => {
 				cache
 					.forHost(servername)
@@ -327,16 +335,6 @@ export async function startProxyListener(opts) {
 		tlsSock.on("secure", () => {
 			secured = true;
 			const alpn = tlsSock.alpnProtocol || "";
-			if (alpn !== "" && alpn !== "http/1.1") {
-				connEvent(
-					"tls_handshake_fail",
-					`alpn ${alpn} unsupported (HTTP/1.1 only per ADR-5)`,
-					target.host,
-					target.port,
-				);
-				tlsSock.destroy();
-				return;
-			}
 			const sni =
 				typeof tlsSock.servername === "string" ? tlsSock.servername : null;
 			/** @type {import("./listener.js").TlsInfo} */
@@ -346,6 +344,25 @@ export async function startProxyListener(opts) {
 				alpn: alpn === "" ? null : alpn,
 				sni,
 			};
+			if (alpn === "h2") {
+				// the browser wants h2: the bridge owns this socket from here
+				h2.attach(tlsSock, {
+					host: target.host,
+					port: target.port,
+					tlsInfo,
+				});
+				return;
+			}
+			if (alpn !== "" && alpn !== "http/1.1") {
+				connEvent(
+					"tls_handshake_fail",
+					`alpn ${alpn} unsupported (h2 and HTTP/1.1 only)`,
+					target.host,
+					target.port,
+				);
+				tlsSock.destroy();
+				return;
+			}
 			setupStream(tlsSock, { scheme: "https", tlsInfo, connectTarget: target });
 		});
 		tlsSock.on("error", (e) => {
@@ -423,6 +440,7 @@ export async function startProxyListener(opts) {
 		port,
 		close: () =>
 			new Promise((resolve) => {
+				h2.close();
 				for (const s of sockets) s.destroy();
 				for (const u of upstreams) u.destroy();
 				writer.stop();
@@ -486,6 +504,8 @@ class Exchange {
 		this.tunnelResHead = null;
 		this.tunnelMode = false;
 		this.tunnelStarted = false;
+		/** @type {WsHistory | null} */
+		this.wsHistory = null;
 		/** @type {Buffer[]} */
 		this.resChunks = [];
 		this.resBytes = 0;
@@ -684,7 +704,9 @@ class Exchange {
 		});
 		upstream.on("data", (chunk) => {
 			if (this.tunnelStarted) {
-				// WebSocket passthrough: byte-for-byte, no history
+				// WebSocket passthrough: the bytes are forwarded untouched; the
+				// reader sees a copy for History
+				this.wsHistory?.add("server_to_client", /** @type {Buffer} */ (chunk));
 				if (!this.client.destroyed) {
 					this.client.write(/** @type {Buffer} */ (chunk));
 				}
@@ -919,6 +941,11 @@ class Exchange {
 		this.tunnelResHead = buf.subarray(0, res.headEnd);
 		this.client.setTimeout(0);
 		this.upstream?.setTimeout(0);
+		// read the frames for History; the bytes on the wire are untouched
+		this.wsHistory = new WsHistory({
+			deflate: negotiatedDeflate(this.tunnelResHead),
+			onMessage: (message) => this.recordWsMessage(message),
+		});
 		this.writer.enqueue(() => {
 			const id = this.holder.id;
 			if (id <= 0) return;
@@ -943,6 +970,14 @@ class Exchange {
 	endTunnel(error) {
 		if (this.finished) return;
 		this.finished = true;
+		// inflating a deflate payload is asynchronous: let the queued messages
+		// land before the reader's streams are released
+		const history = this.wsHistory;
+		if (history !== null) {
+			void history.settled().then(() => {
+				history.close();
+			});
+		}
 		this.writer.enqueue(() => {
 			finishFlow(this.db, this.holder.id, {
 				state: error === null ? "complete" : "error",
@@ -985,9 +1020,40 @@ class Exchange {
 	 * @param {Buffer} chunk
 	 */
 	tunnelFromClient(chunk) {
+		this.wsHistory?.add("client_to_server", chunk);
 		if (this.upstream !== null && !this.upstream.destroyed) {
 			this.upstream.write(chunk);
 		}
+	}
+
+	/**
+	 * Persists one WebSocket message of the upgraded flow. The message ids
+	 * matter (they are the wire order), so the insert rides the batch writer
+	 * like every other write; a message whose flow is gone is dropped there.
+	 * @param {import("./ws_history.js").WsMessage} message
+	 */
+	recordWsMessage(message) {
+		// the id is read inside the queued write: createFlow runs on the same
+		// queue, and a frame can arrive before that callback has run
+		this.writer.enqueue(() => {
+			const id = this.holder.id;
+			if (id <= 0) return;
+			addWsMessage(this.db, {
+				flowId: id,
+				direction: message.direction,
+				opcode: message.opcode,
+				payload: message.payload,
+				size: message.size,
+				note: message.note,
+				tsMs: message.ts_ms,
+			});
+			emitWsMessage({
+				flow_id: id,
+				direction: message.direction,
+				opcode: message.opcode,
+				size: message.size,
+			});
+		});
 	}
 
 	/**

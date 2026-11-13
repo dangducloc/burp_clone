@@ -1,0 +1,34 @@
+{
+	"manifest_version": 3,
+	"name": "burpclone bridge",
+	"version": "0.1.0",
+	"description": "Reports DOM XSS sinks to the local burpclone engine and sends a page's traffic to Repeater.",
+	"permissions": ["storage", "contextMenus", "tabs"],
+	"host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+	"background": {
+		"service_worker": "background.js",
+		"type": "module"
+	},
+	"content_scripts": [
+		{
+			"matches": ["http://*/*", "https://*/*"],
+			"js": ["sink-hook.js"],
+			"run_at": "document_start",
+			"all_frames": true,
+			"world": "MAIN",
+			"match_about_blank": false
+		},
+		{
+			"matches": ["http://*/*", "https://*/*"],
+			"js": ["bridge.js"],
+			"run_at": "document_start",
+			"all_frames": true,
+			"match_about_blank": false
+		}
+	],
+	"action": {
+		"default_popup": "popup.html",
+		"default_title": "burpclone bridge"
+	},
+	"options_page": "options.html"
+}

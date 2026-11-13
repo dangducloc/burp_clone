@@ -1,10 +1,22 @@
-// S1 testfire crawl: scripted HTTPS requests through the S1 proxy
-// (127.0.0.1:8088) so every request lands in data/s1.sqlite. Uses curl.exe
-// for CONNECT + MITM (node:http CONNECT tunneling is more code than a
-// throwaway crawl needs). -k accepts the engine's MITM leaf certificate.
-const PROXY = "http://127.0.0.1:8088";
+// M8 eval fixture crawl — HTTPS pass of demo.testfire.net (the third host in
+// the eval set). Run after m8-eval-collect.mjs, against the same proxy/DB.
+//
+//   node docs/demos/m8-eval-collect-testfire.mjs [--proxy-port 8088]
+//
+// Ported from the S1 spike's collect-testfire.mjs when the spike was deleted;
+// the only change is that the proxy port is a flag. Uses curl.exe for CONNECT
+// + MITM (node:http CONNECT tunneling is more code than a fixture crawl
+// needs); -k accepts the engine's MITM leaf certificate.
 
 import { execFileSync } from "node:child_process";
+
+/** @param {string} name @returns {string | undefined} */
+function flagValue(name) {
+	const i = process.argv.indexOf(name);
+	return i === -1 ? undefined : process.argv[i + 1];
+}
+
+const PROXY = `http://127.0.0.1:${flagValue("--proxy-port") ?? 8088}`;
 
 const TF = "https://demo.testfire.net";
 const jar = new Map(); // cookie name -> pair

@@ -10,7 +10,8 @@
 //                   array-part message contents (400 "'array' not in
 //                   'string'", found by the M8 eval), so it gets a fetch
 //                   client that converts to plain-string messages itself,
-//                   like the S1 spike did (spikes/s1_chatbot_har/provider.mjs)
+//                   like the S1 spike did (spikes/s1_chatbot_har/provider.mjs,
+//                   deleted 2026-11-12)
 //
 // Configuration comes from the environment: .env is loaded by `bc` itself
 // (engine/bin/bc.js calls process.loadEnvFile), spike scripts may still use
@@ -79,7 +80,8 @@ export function buildProviderConfig(kind, model, env = process.env) {
 	}
 	if (kind === "cloudflare") {
 		// Workers AI's OpenAI-compatible endpoint; same shape as the S1
-		// spike's cloudflare provider (spikes/s1_chatbot_har/provider.mjs)
+		// spike's cloudflare provider (spikes/s1_chatbot_har/provider.mjs,
+		// deleted 2026-11-12)
 		const account = env.CLOUDFLARE_ACCOUNT_ID;
 		const apiKey = env.CLOUDFLARE_API_TOKEN;
 		if (!account || !apiKey) return null;

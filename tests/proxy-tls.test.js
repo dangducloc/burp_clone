@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startProxyListener } from "../engine/proxy/listener.js";
 import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
 import { LeafCertCache } from "../engine/proxy/tls/certs.js";
-import { listFlows, openDb } from "../engine/store/repo.js";
+import { listFlows, listWsMessages, openDb } from "../engine/store/repo.js";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -19,7 +19,10 @@ const cleanups = [];
 afterEach(async () => {
 	for (const c of cleanups.reverse()) await c();
 	cleanups.length = 0;
-	for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+	// maxRetries: Windows can hold a just-closed file for a moment
+	for (const d of tempDirs) {
+		rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+	}
 	tempDirs.length = 0;
 });
 
@@ -394,4 +397,90 @@ describe("WebSocket passthrough", () => {
 		const upgrade = events.find((e) => e.kind === "ws_upgrade");
 		expect(upgrade?.flow_id).toBe(flow?.id);
 	});
+
+	it("records both directions of an upgraded socket in the history", async () => {
+		const origin = await listenServer((sock) => {
+			let upgraded = false;
+			sock.on("data", (d) => {
+				if (!upgraded) {
+					upgraded = true;
+					sock.write(
+						Buffer.from(
+							"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: zzz\r\n\r\n",
+							"latin1",
+						),
+					);
+					return;
+				}
+				// one unmasked text frame back per frame received
+				sock.write(wsTextFrame("from-origin", false));
+				void d;
+			});
+		});
+		const db = openDb(":memory:");
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+
+		const client = net.connect(proxy.port, "127.0.0.1");
+		cleanups.push(
+			async () =>
+				await new Promise((resolve) => {
+					client.destroy();
+					resolve(undefined);
+				}),
+		);
+		/** @type {Buffer[]} */
+		const parts = [];
+		client.on("data", (d) => parts.push(/** @type {Buffer} */ (d)));
+		client.write(
+			Buffer.from(
+				`GET ws://127.0.0.1:${origin.port}/socket HTTP/1.1\r\nHost: 127.0.0.1:${origin.port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
+				"latin1",
+			),
+		);
+		await waitForText(parts, "101 Switching Protocols");
+		client.write(wsTextFrame("from-client", true));
+		// the echo proves the bytes crossed; the history is written on the
+		// batch writer's own schedule
+		await waitForText(parts, "from-origin");
+		client.destroy();
+
+		const flowId = await (async () => {
+			for (let i = 0; i < 100; i++) {
+				const flow = listFlows(db)[0];
+				if (flow !== undefined && listWsMessages(db, flow.id).length >= 2) {
+					return flow.id;
+				}
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			return listFlows(db)[0]?.id ?? -1;
+		})();
+		const messages = listWsMessages(db, flowId);
+		expect(
+			messages.map((m) => [m.direction, m.payload?.toString("utf8")]),
+		).toEqual([
+			["client_to_server", "from-client"],
+			["server_to_client", "from-origin"],
+		]);
+		expect(messages.every((m) => m.opcode === 1 && m.note === null)).toBe(true);
+	});
 });
+
+/**
+ * One WebSocket text frame. RFC 6455 makes clients mask and servers not, and
+ * the reader has to handle both.
+ * @param {string} text
+ * @param {boolean} masked
+ * @returns {Buffer}
+ */
+function wsTextFrame(text, masked) {
+	const body = Buffer.from(text, "utf8");
+	const header = Buffer.from([0x81, body.length | (masked ? 0x80 : 0)]);
+	if (!masked) return Buffer.concat([header, body]);
+	const mask = Buffer.from([0x11, 0x22, 0x33, 0x44]);
+	const payload = Buffer.allocUnsafe(body.length);
+	for (let i = 0; i < body.length; i++) {
+		payload[i] = /** @type {number} */ (body[i]) ^ mask[i & 3];
+	}
+	return Buffer.concat([header, mask, payload]);
+}

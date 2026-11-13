@@ -5,6 +5,7 @@ import { crlfHead } from "../lib/text";
 import type {
 	IntruderJob,
 	IntruderJobState,
+	IntruderMode,
 	IntruderResult,
 	Macro,
 } from "../lib/types";
@@ -124,7 +125,7 @@ const STATE_LABEL: Record<IntruderJobState, string> = {
  */
 export function IntruderTab({ run, version }: Props) {
 	const [template, setTemplate] = useState(DEFAULT_TEMPLATE);
-	const [mode, setMode] = useState<"sniper" | "pitchfork">("sniper");
+	const [mode, setMode] = useState<IntruderMode>("sniper");
 	const [sources, setSources] = useState<SourceState[]>([newSource()]);
 	const [prefix, setPrefix] = useState("");
 	const [suffix, setSuffix] = useState("");
@@ -278,6 +279,14 @@ export function IntruderTab({ run, version }: Props) {
 							onClick={() => setMode("pitchfork")}
 						>
 							Pitchfork
+						</button>
+						<button
+							type="button"
+							className={mode === "clusterbomb" ? "is-active" : ""}
+							aria-pressed={mode === "clusterbomb"}
+							onClick={() => setMode("clusterbomb")}
+						>
+							Cluster bomb
 						</button>
 					</div>
 				</fieldset>

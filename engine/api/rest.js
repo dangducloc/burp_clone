@@ -25,26 +25,32 @@ import {
 } from "../project/snapshot.js";
 import { buildPreview, flowBaseUrl, PREVIEW_CSP } from "../render/index.js";
 import { decodeText } from "../store/blobs.js";
-import { bus, emitFlowEvent } from "../store/bus.js";
+import { bus, emitBrowserMessage, emitFlowEvent } from "../store/bus.js";
 import {
 	addAuditEntry,
+	addDomSinkEvent,
 	addRule,
 	addScopeRule,
 	clearFlows,
 	countFlows,
+	countScanFindings,
+	countWsMessages,
 	deleteFlows,
 	deleteRule,
 	deleteScopeRule,
+	findFlowForUrl,
 	getFlow,
 	getFlowBody,
 	listAuditEntries,
 	listBrowserEvents,
 	listConnEvents,
+	listDomSinkEvents,
 	listFlows,
 	listPassiveFindings,
 	listRules,
 	listScopeRules,
 	listSitemapRows,
+	listWsMessages,
 	savePassiveFindings,
 	searchFlows,
 	setChatSessionMode,
@@ -68,8 +74,13 @@ import {
 	MacroManager,
 	serializeMacro,
 } from "../tools/macro/manager.js";
+import { OastManager } from "../tools/oast/manager.js";
 import { runPassiveChecks } from "../tools/passive/index.js";
+import { CHECK_IDS } from "../tools/scanner/checks.js";
+import { ScannerError, ScannerManager } from "../tools/scanner/manager.js";
+import { HARD_MAX_REQUESTS } from "../tools/scanner/plan.js";
 import { buildSitemap } from "../tools/sitemap.js";
+import { registerStaticUi } from "./static.js";
 
 /** Only the shape the import consumes is validated; entries are lenient. */
 const HAR_SCHEMA = z.object({
@@ -90,6 +101,7 @@ const LIST_QUERY = z.object({
 			"agent",
 			"browser",
 			"import",
+			"scanner",
 		])
 		.optional(),
 	host: z.string().min(1).max(253).optional(),
@@ -278,7 +290,7 @@ const INTRUDER_JOB = z.object({
 		.string()
 		.min(1)
 		.max(4 * 1024 * 1024),
-	mode: z.enum(["sniper", "pitchfork"]),
+	mode: z.enum(["sniper", "pitchfork", "clusterbomb"]),
 	payload_sets: z.array(PAYLOAD_SOURCE).min(1).max(16),
 	processors: INTRUDER_PROCESSORS.optional(),
 	config: INTRUDER_CONFIG.optional(),
@@ -290,6 +302,85 @@ const INTRUDER_JOB = z.object({
 		})
 		.optional(),
 	macro_ids: z.array(z.number().int().positive()).max(16).optional(),
+});
+
+/** Check ids the scanner knows; an unknown id is a caller mistake, not a skip. */
+const SCANNER_CHECKS = z
+	.array(z.string().min(1).max(64))
+	.max(16)
+	.refine((ids) => ids.every((id) => CHECK_IDS.includes(id)), {
+		message: "unknown check id",
+	});
+
+const SCANNER_POINTS = z.array(z.string().min(1).max(128)).max(64);
+
+const SCANNER_PLAN_INPUT = z.object({
+	flow_id: z.number().int().positive(),
+	checks: SCANNER_CHECKS.optional(),
+	points: SCANNER_POINTS.optional(),
+});
+
+const SCANNER_START_INPUT = SCANNER_PLAN_INPUT.extend({
+	max_requests: z.number().int().min(1).max(HARD_MAX_REQUESTS).optional(),
+	// the plan's hash, echoed back after the user approved the plan
+	confirm_hash: z.string().length(64).optional(),
+	config: z
+		.object({
+			concurrency: z.number().int().min(1).max(16).optional(),
+			delay_ms: z.number().int().min(0).max(60000).optional(),
+			rate_per_sec: z.number().min(0).max(200).optional(),
+			timeout_ms: z.number().int().min(100).max(300000).optional(),
+		})
+		.optional(),
+});
+
+/** One DOM sink report from the extension. Values are capped, not trusted. */
+const DOM_SINK_EVENT = z.object({
+	sink: z.string().min(1).max(64),
+	target: z.string().max(256).optional(),
+	url: z.string().max(2048).optional(),
+	value: z.string().max(8192).optional(),
+	value_len: z.number().int().min(0).optional(),
+	ts: z.number().int().min(0).optional(),
+});
+
+const DOM_SINKS_INPUT = z.object({
+	events: z.array(DOM_SINK_EVENT).min(1).max(100),
+});
+
+const DOM_SINKS_QUERY = z.object({
+	limit: z.coerce.number().int().min(1).max(1000).default(200),
+	offset: z.coerce.number().int().min(0).default(0),
+	flow_id: z.coerce.number().int().positive().optional(),
+});
+
+const SEND_TO_REPEATER_INPUT = z.object({
+	url: z.string().min(1).max(2048),
+});
+
+const OAST_PAYLOAD_INPUT = z
+	.object({
+		note: z.string().max(512).optional(),
+		label: z.string().max(512).optional(),
+		flow_id: z.number().int().positive().optional(),
+	})
+	.strict();
+
+const OAST_LIST_QUERY = z.object({
+	limit: z.coerce.number().int().min(1).max(500).default(100),
+	offset: z.coerce.number().int().min(0).default(0),
+});
+
+const OAST_INTERACTIONS_QUERY = z.object({
+	token: z.string().min(1).max(128).optional(),
+	limit: z.coerce.number().int().min(1).max(1000).default(100),
+	offset: z.coerce.number().int().min(0).default(0),
+});
+
+const SCANNER_FINDINGS_QUERY = z.object({
+	limit: z.coerce.number().int().min(1).max(2000).default(500),
+	offset: z.coerce.number().int().min(0).default(0),
+	severity: z.enum(["low", "medium", "high"]).optional(),
 });
 
 const INTRUDER_RESULTS_QUERY = z.object({
@@ -327,6 +418,131 @@ const EXPORT_INPUT = z.object({
 	format: z.enum(["curl", "python"]),
 	scheme: z.enum(["http", "https"]).optional(),
 });
+
+const WS_MESSAGES_QUERY = z.object({
+	limit: z.coerce.number().int().min(1).max(5000).default(1000),
+	offset: z.coerce.number().int().min(0).default(0),
+});
+
+/** RFC 6455 opcode names, for display. */
+const WS_OPCODE_NAMES = {
+	0: "continuation",
+	1: "text",
+	2: "binary",
+	8: "close",
+	9: "ping",
+	10: "pong",
+};
+
+/**
+ * A payload is shown as text only when it round-trips through UTF-8 — a
+ * binary frame must not be silently mangled into replacement characters.
+ * @param {Buffer} buf
+ * @returns {string | null}
+ */
+function utf8OrNull(buf) {
+	if (buf.length === 0) return "";
+	const text = buf.toString("utf8");
+	return Buffer.from(text, "utf8").equals(buf) ? text : null;
+}
+
+/**
+ * One OAST callback for JSON: headers come back parsed, the body travels as
+ * base64 plus a text view when it is valid UTF-8 (the payload is whatever the
+ * target sent, so it is never assumed to be text).
+ * @param {import("../store/repo.js").OastInteractionRow} row
+ * @returns {Record<string, unknown>}
+ */
+function serializeOastInteraction(row) {
+	const body = row.body ?? Buffer.alloc(0);
+	return {
+		id: row.id,
+		token: row.token,
+		token_id: row.token_id,
+		known: row.token_id !== null,
+		ts_ms: row.ts_ms,
+		remote_addr: row.remote_addr,
+		method: row.method,
+		path: row.path,
+		host_header: row.host_header,
+		headers: JSON.parse(row.headers),
+		body_b64: body.toString("base64"),
+		body_text: utf8OrNull(body),
+		body_len: row.body_len,
+		truncated: row.truncated === 1,
+	};
+}
+
+/**
+ * A scan for JSON: the JSON columns come back parsed, so a client does not
+ * have to know they were stored as strings.
+ * @param {import("../store/repo.js").ScanJobRow} row
+ * @returns {Record<string, unknown>}
+ */
+function serializeScan(row) {
+	const { request_b64, checks, points, config, ...rest } = row;
+	void request_b64; // the probed request stays in the database, not in every list response
+	return {
+		...rest,
+		checks: JSON.parse(checks),
+		points: JSON.parse(points),
+		config: JSON.parse(config),
+	};
+}
+
+/**
+ * A plan for JSON. Byte offsets stay out: a caller needs to know *what* will
+ * be probed and how many requests that is, not where in the buffer it sits.
+ * @param {import("../tools/scanner/plan.js").ScanPlan} plan
+ * @returns {Record<string, unknown>}
+ */
+function serializePlan(plan) {
+	return {
+		total: plan.total,
+		baseline: plan.baseline,
+		hash: plan.hash,
+		checks: plan.checks,
+		target: plan.target,
+		points: plan.points.map((point) => ({
+			id: point.id,
+			location: point.location,
+			name: point.name,
+			original: point.original,
+		})),
+		step_count: plan.steps.length,
+		// the preview is capped: a plan can carry thousands of steps
+		steps: plan.steps.slice(0, 100).map((step) => ({
+			seq: step.seq,
+			point_id: step.pointId,
+			check_id: step.checkId,
+			payload: step.payload,
+		})),
+	};
+}
+
+/**
+ * One WebSocket message for JSON. The payload travels base64 (bytes are the
+ * truth, ADR-2); `text` is a convenience view and is null for binary frames.
+ * @param {import("../store/repo.js").WsMessageRow} row
+ * @returns {Record<string, unknown>}
+ */
+function serializeWsMessage(row) {
+	const payload = row.payload ?? Buffer.alloc(0);
+	return {
+		id: row.id,
+		direction: row.direction,
+		opcode: row.opcode,
+		opcode_name:
+			WS_OPCODE_NAMES[
+				/** @type {keyof typeof WS_OPCODE_NAMES} */ (row.opcode)
+			] ?? String(row.opcode),
+		size: row.size,
+		note: row.note,
+		ts_ms: row.ts_ms,
+		payload_b64: payload.toString("base64"),
+		text: row.opcode === 2 ? null : utf8OrNull(payload),
+	};
+}
 
 const HOOK_INPUT = z
 	.object({
@@ -442,6 +658,18 @@ function sendFailure(reply, err) {
  *   the M8 chatbot manager; when absent one is created from `db`/`blobStore`
  *   with an env-configured provider (lazily — tests inject fakes)
  * @property {string} [payloadDir] - directory payload files are read from
+ * @property {import("../tools/scanner/manager.js").ScannerManager} [scanner]
+ *   an existing active-scanner manager; when absent one is created from
+ *   `db`/`blobStore`
+ * @property {import("../tools/oast/manager.js").OastManager} [oast]
+ *   the OAST manager whose tokens/interactions these endpoints expose; when
+ *   absent one is created with the default port (the listener itself is
+ *   started by `bc serve`, not by the API)
+ * @property {number} [oastPort] - display port for generated payload URLs
+ *   when no manager is injected
+ * @property {string} [uiDir] - serve the built UI (`ui/dist`) from this
+ *   directory; the packaged bundle sets it, development leaves it unset
+ *   because Vite serves the UI there
  */
 
 /**
@@ -503,8 +731,25 @@ export function createApiApp(opts) {
 		{ parseAs: "buffer" },
 		(_req, body, done) => done(null, body),
 	);
+	// the built UI (packaged bundle) — registered before the routes so a
+	// missing directory fails loudly at startup, not per request
+	if (opts.uiDir !== undefined) {
+		const served = registerStaticUi(app, { dir: opts.uiDir });
+		if (!served) {
+			throw new Error(`ui-dir does not exist: ${opts.uiDir}`);
+		}
+	}
 	// the hook registry is DB-backed, so the API and the proxy always agree
 	const hooks = opts.hooks ?? new HookRegistry({ db: opts.db });
+	const oast =
+		opts.oast ?? new OastManager({ db: opts.db, port: opts.oastPort ?? 8085 });
+	const scanner =
+		opts.scanner ??
+		new ScannerManager({
+			db: opts.db,
+			blobStore: opts.blobStore ?? null,
+			...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
+		});
 	const intruder =
 		opts.intruder ??
 		new IntruderManager({
@@ -630,7 +875,30 @@ export function createApiApp(opts) {
 			if (flow === undefined) {
 				return reply.code(404).send({ error: "not-found" });
 			}
-			return { flow: serializeFlow(flow, { includeHeads: true }) };
+			return {
+				flow: serializeFlow(flow, { includeHeads: true }),
+				ws_count: countWsMessages(opts.db, id),
+			};
+		});
+
+		// The WebSocket messages of an upgraded flow (backlog: WS history).
+		// Empty for every other flow, so the UI can call it unconditionally.
+		app.get("/v1/flows/:id/ws", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			const parsed = WS_MESSAGES_QUERY.safeParse(request.query);
+			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			if (getFlow(opts.db, id) === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return {
+				messages: listWsMessages(opts.db, id, {
+					limit: parsed.data.limit,
+					offset: parsed.data.offset,
+				}).map(serializeWsMessage),
+				total: countWsMessages(opts.db, id),
+			};
 		});
 
 		app.get("/v1/flows/:id/body", async (request, reply) => {
@@ -1165,6 +1433,258 @@ export function createApiApp(opts) {
 			if (!ok) return reply.code(404).send({ error: "not-running" });
 			return { job: intruder.getJob(id) };
 		});
+
+		// --- backlog: the active scanner ----------------------------------
+		//
+		// The two-step shape is the safety model, not an API quirk: plan first
+		// (nothing is sent, the caller gets the request count and the hash),
+		// then start with `confirm_hash` — the engine refuses a start whose
+		// plan no longer hashes to what the user approved (ADR-7).
+		/** @param {import("../tools/scanner/manager.js").ScannerError} err */
+		const scannerFailure = (err) =>
+			err.code === "out-of-scope"
+				? 403
+				: err.code === "confirmation-required"
+					? 409
+					: 422;
+
+		app.post("/v1/scanner/plan", async (request, reply) => {
+			const parsed = SCANNER_PLAN_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			try {
+				const { plan } = scanner.planScan({
+					flowId: parsed.data.flow_id,
+					checks: parsed.data.checks,
+					points: parsed.data.points,
+				});
+				return { plan: serializePlan(plan) };
+			} catch (err) {
+				if (err instanceof ScannerError) {
+					return reply
+						.code(scannerFailure(err))
+						.send({ error: err.code, message: err.message });
+				}
+				return sendFailure(reply, err);
+			}
+		});
+
+		app.post("/v1/scanner/scans", async (request, reply) => {
+			const parsed = SCANNER_START_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			try {
+				const scanId = scanner.start({
+					flowId: parsed.data.flow_id,
+					checks: parsed.data.checks,
+					points: parsed.data.points,
+					maxRequests: parsed.data.max_requests,
+					confirmHash: parsed.data.confirm_hash,
+					config: parsed.data.config,
+				});
+				const job = scanner.getJob(scanId);
+				return reply
+					.code(201)
+					.send({ scan: job === undefined ? null : serializeScan(job) });
+			} catch (err) {
+				if (err instanceof ScannerError) {
+					const plan =
+						"plan" in err
+							? serializePlan(
+									/** @type {import("../tools/scanner/plan.js").ScanPlan} */ (
+										err.plan
+									),
+								)
+							: undefined;
+					return reply.code(scannerFailure(err)).send({
+						error: err.code,
+						message: err.message,
+						...(plan === undefined ? {} : { plan }),
+					});
+				}
+				return sendFailure(reply, err);
+			}
+		});
+
+		app.get("/v1/scanner/scans", async (request) => {
+			const parsed = z
+				.object({
+					limit: z.coerce.number().int().min(1).max(500).default(50),
+					offset: z.coerce.number().int().min(0).default(0),
+				})
+				.safeParse(request.query);
+			const { limit, offset } = parsed.success
+				? parsed.data
+				: { limit: 50, offset: 0 };
+			return { scans: scanner.listJobs({ limit, offset }).map(serializeScan) };
+		});
+
+		app.get("/v1/scanner/scans/:id", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const job = scanner.getJob(id);
+			if (job === undefined) {
+				return reply.code(404).send({ error: "not-found" });
+			}
+			return { scan: serializeScan(job) };
+		});
+
+		app.get("/v1/scanner/scans/:id/findings", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			const parsed = SCANNER_FINDINGS_QUERY.safeParse(request.query);
+			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			return {
+				findings: scanner.listFindings(id, {
+					limit: parsed.data.limit,
+					offset: parsed.data.offset,
+					severity: parsed.data.severity,
+				}),
+				total: countScanFindings(opts.db, id, {
+					...(parsed.data.severity === undefined
+						? {}
+						: { severity: parsed.data.severity }),
+				}),
+			};
+		});
+
+		app.post("/v1/scanner/scans/:id/cancel", async (request, reply) => {
+			const id = Number(/** @type {any} */ (request.params).id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return reply.code(400).send({ error: "invalid-id" });
+			}
+			const ok = scanner.cancel(id);
+			if (!ok) return reply.code(404).send({ error: "not-running" });
+			const job = scanner.getJob(id);
+			return { scan: job === undefined ? null : serializeScan(job) };
+		});
+
+		// --- backlog: the browser extension bridge ------------------------
+		//
+		// The extension's MAIN-world hook reports DOM sink assignments the
+		// proxy cannot see. Reports are batched, treated as untrusted page
+		// data (capped, stored as text) and linked to the flow the page most
+		// likely belongs to.
+		app.post("/v1/browser/dom-sinks", async (request, reply) => {
+			const parsed = DOM_SINKS_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			let stored = 0;
+			for (const event of parsed.data.events) {
+				const flow =
+					event.url === undefined
+						? undefined
+						: findFlowForUrl(opts.db, event.url);
+				addDomSinkEvent(opts.db, {
+					sink: event.sink,
+					target: event.target,
+					pageUrl: event.url,
+					value: event.value,
+					valueLen: event.value_len,
+					truncated: (event.value_len ?? 0) > (event.value?.length ?? 0),
+					flowId: flow?.id ?? null,
+					tsMs: event.ts,
+				});
+				stored += 1;
+			}
+			emitBrowserMessage({ kind: "dom_sinks", count: stored });
+			return reply.code(201).send({ stored });
+		});
+
+		app.get("/v1/browser/dom-sinks", async (request, reply) => {
+			const parsed = DOM_SINKS_QUERY.safeParse(request.query);
+			if (!parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			const rows = listDomSinkEvents(opts.db, {
+				limit: parsed.data.limit,
+				offset: parsed.data.offset,
+				...(parsed.data.flow_id === undefined
+					? {}
+					: { flowId: parsed.data.flow_id }),
+			});
+			return {
+				events: rows.map((row) => ({ ...row, truncated: row.truncated === 1 })),
+			};
+		});
+
+		app.post("/v1/browser/send-to-repeater", async (request, reply) => {
+			const parsed = SEND_TO_REPEATER_INPUT.safeParse(request.body);
+			if (!parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			const flow = findFlowForUrl(opts.db, parsed.data.url);
+			if (flow === undefined) {
+				return reply.code(404).send({
+					error: "no-flow",
+					message: `the proxy has not seen ${parsed.data.url} yet`,
+				});
+			}
+			// the UI is listening: it opens the flow in Repeater itself
+			emitBrowserMessage({ kind: "send_to_repeater", flow_id: flow.id });
+			return { flow_id: flow.id, target: flow.target };
+		});
+
+		// --- backlog: OAST (out-of-band interactions) ---------------------
+		app.post("/v1/oast/payloads", async (request, reply) => {
+			const parsed = OAST_PAYLOAD_INPUT.safeParse(request.body ?? {});
+			if (!parsed.success) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: parsed.error.message });
+			}
+			const payload = oast.createPayload({
+				note: parsed.data.note,
+				label: parsed.data.label,
+				flowId: parsed.data.flow_id ?? null,
+			});
+			return reply.code(201).send({ payload });
+		});
+
+		app.get("/v1/oast/payloads", async (request) => {
+			const parsed = OAST_LIST_QUERY.safeParse(request.query);
+			const { limit, offset } = parsed.success
+				? parsed.data
+				: { limit: 100, offset: 0 };
+			return {
+				payloads: oast.listPayloads({ limit, offset }),
+				base_url: oast.baseUrl,
+			};
+		});
+
+		app.get("/v1/oast/interactions", async (request, reply) => {
+			const parsed = OAST_INTERACTIONS_QUERY.safeParse(request.query);
+			if (!parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			const rows = oast.listInteractions({
+				...(parsed.data.token === undefined
+					? {}
+					: { token: parsed.data.token }),
+				limit: parsed.data.limit,
+				offset: parsed.data.offset,
+			});
+			return {
+				interactions: rows.map(serializeOastInteraction),
+				total: rows.length,
+			};
+		});
+
+		app.delete("/v1/oast/interactions", async () => ({
+			cleared: oast.clearInteractions(),
+		}));
 
 		// --- M10: macros, sitemap, comparer --------------------------------
 
@@ -1848,11 +2368,24 @@ export function createApiApp(opts) {
 			const onIntruder = (payload) => forward({ type: "intruder", ...payload });
 			/** @param {Record<string, unknown>} payload */
 			const onHook = (payload) => forward({ type: "hook", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onWsMessage = (payload) =>
+				forward({ type: "ws_message", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onScanner = (payload) => forward({ type: "scanner", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onOast = (payload) => forward({ type: "oast", ...payload });
+			/** @param {Record<string, unknown>} payload */
+			const onBrowser = (payload) => forward({ type: "browser", ...payload });
 			bus.on("flow", onFlow);
 			bus.on("conn_event", onConn);
 			bus.on("intercept", onIntercept);
 			bus.on("intruder", onIntruder);
 			bus.on("hook", onHook);
+			bus.on("ws_message", onWsMessage);
+			bus.on("scanner", onScanner);
+			bus.on("oast", onOast);
+			bus.on("browser", onBrowser);
 			// detach when the socket goes away — otherwise dead sockets pile up
 			socket.on("close", () => {
 				bus.off("flow", onFlow);
@@ -1860,6 +2393,10 @@ export function createApiApp(opts) {
 				bus.off("intercept", onIntercept);
 				bus.off("intruder", onIntruder);
 				bus.off("hook", onHook);
+				bus.off("ws_message", onWsMessage);
+				bus.off("scanner", onScanner);
+				bus.off("oast", onOast);
+				bus.off("browser", onBrowser);
 			});
 		});
 	});

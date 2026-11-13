@@ -151,35 +151,36 @@ export function applyMigrations(db, dir = MIGRATIONS_DIR) {
  * Opens (and creates) the project database, sets the per-connection pragmas
  * and applies pending migrations. One database file = one project.
  * @param {string} dbPath - file path or ":memory:"
+ * @param {string} [dir] - migrations directory (tests replay a partial set
+ *   to build an older schema on purpose)
  * @returns {import("better-sqlite3").Database}
  */
-export function openDb(dbPath) {
+export function openDb(dbPath, dir = MIGRATIONS_DIR) {
 	const db = new Database(dbPath);
 	db.pragma("journal_mode = WAL");
 	db.pragma("foreign_keys = ON");
 	db.pragma("busy_timeout = 5000");
 	try {
-		applyMigrations(db);
+		applyMigrations(db, dir);
 	} catch (err) {
 		// Two processes opening a fresh database at the same time race on the
 		// migration (the loser sees "table project already exists"). If the
 		// winner finished in the meantime, the schema is there and the error
 		// is harmless.
 		const version = db.pragma("user_version", { simple: true });
-		const latest = latestMigrationVersion();
+		const latest = latestMigrationVersion(dir);
 		if (typeof version !== "number" || version < latest) throw err;
 	}
 	return db;
 }
 
 /**
- * Highest migration version present in the migrations directory.
+ * Highest migration version present in a migrations directory.
+ * @param {string} [dir]
  * @returns {number}
  */
-function latestMigrationVersion() {
-	const files = readdirSync(MIGRATIONS_DIR).filter((f) =>
-		/^\d{3}_.+\.sql$/.test(f),
-	);
+function latestMigrationVersion(dir = MIGRATIONS_DIR) {
+	const files = readdirSync(dir).filter((f) => /^\d{3}_.+\.sql$/.test(f));
 	if (files.length === 0) return 0;
 	return Number(files.sort().at(-1)?.slice(0, 3) ?? 0);
 }
@@ -847,6 +848,104 @@ export function listBrowserEvents(db, opts = {}) {
 }
 
 /**
+ * @typedef {Object} WsMessageRow
+ * @property {number} id
+ * @property {number} flow_id
+ * @property {"client_to_server" | "server_to_client"} direction
+ * @property {number} opcode
+ * @property {Buffer | null} payload
+ * @property {number} size
+ * @property {string | null} note
+ * @property {number} ts_ms
+ */
+
+/**
+ * @typedef {Object} WsMessageInput
+ * @property {number} flowId
+ * @property {"client_to_server" | "server_to_client"} direction
+ * @property {number} opcode
+ * @property {Buffer | null} [payload]
+ * @property {number} [size]
+ * @property {string | null} [note]
+ * @property {number} [tsMs]
+ */
+
+/**
+ * Records one WebSocket message of an upgraded flow. Like `recordFlowText`,
+ * a message whose flow was deleted while it sat in the batch writer's queue
+ * is dropped instead of failing the write — there is nothing left to attach
+ * it to.
+ * @param {import("better-sqlite3").Database} db
+ * @param {WsMessageInput} message
+ * @returns {number} the new ws_message id, or 0 when the flow is gone
+ */
+export function addWsMessage(db, message) {
+	try {
+		const info = db
+			.prepare(
+				`INSERT INTO ws_message (flow_id, direction, opcode, payload, size, note, ts_ms)
+				 VALUES (@flowId, @direction, @opcode, @payload, @size, @note, @tsMs)`,
+			)
+			.run({
+				flowId: message.flowId,
+				direction: message.direction,
+				opcode: message.opcode,
+				payload: message.payload ?? null,
+				size: message.size ?? message.payload?.length ?? 0,
+				note: message.note ?? null,
+				tsMs: message.tsMs ?? Date.now(),
+			});
+		return Number(info.lastInsertRowid);
+	} catch (error) {
+		if (
+			/** @type {{ code?: string }} */ (error).code !==
+			"SQLITE_CONSTRAINT_FOREIGNKEY"
+		) {
+			throw error;
+		}
+		return 0;
+	}
+}
+
+/**
+ * The messages of one upgraded flow, in wire order.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} flowId
+ * @param {{ limit?: number, offset?: number }} [opts]
+ * @returns {WsMessageRow[]}
+ */
+export function listWsMessages(db, flowId, opts = {}) {
+	return /** @type {WsMessageRow[]} */ (
+		db
+			.prepare(
+				`SELECT * FROM ws_message WHERE flow_id = @flowId
+				 ORDER BY id LIMIT @limit OFFSET @offset`,
+			)
+			.all({
+				flowId,
+				limit: opts.limit ?? 1000,
+				offset: opts.offset ?? 0,
+			})
+	);
+}
+
+/**
+ * How many messages an upgraded flow carries — the History list uses it to
+ * mark the flow without loading every payload.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} flowId
+ * @returns {number}
+ */
+export function countWsMessages(db, flowId) {
+	const row = /** @type {{ n: number }} */ (
+		db
+			.prepare("SELECT COUNT(*) AS n FROM ws_message WHERE flow_id = ?")
+			.get(flowId)
+	);
+	return row.n;
+}
+
+/**
  * @param {import("better-sqlite3").Database} db
  * @returns {ScopeRuleRow[]}
  */
@@ -861,7 +960,7 @@ export function listScopeRules(db) {
  * @property {number} id
  * @property {number} ts_ms
  * @property {"running" | "paused" | "done" | "cancelled" | "error"} state
- * @property {"sniper" | "pitchfork"} mode
+ * @property {"sniper" | "pitchfork" | "clusterbomb"} mode
  * @property {"http" | "https"} scheme
  * @property {string} host
  * @property {number} port
@@ -902,7 +1001,7 @@ export function listScopeRules(db) {
 /**
  * @typedef {Object} IntruderJobInput
  * @property {"running" | "paused" | "done" | "cancelled" | "error"} state
- * @property {"sniper" | "pitchfork"} mode
+ * @property {"sniper" | "pitchfork" | "clusterbomb"} mode
  * @property {"http" | "https"} scheme
  * @property {string} host
  * @property {number} port
@@ -1743,5 +1842,534 @@ export function getChatMessages(db, sessionId) {
 				"SELECT * FROM chat_message WHERE session_id = ? ORDER BY id ASC",
 			)
 			.all(sessionId)
+	);
+}
+
+/**
+ * @typedef {Object} ScanJobRow
+ * @property {number} id
+ * @property {number} ts_ms
+ * @property {"running" | "done" | "cancelled" | "error"} state
+ * @property {number | null} flow_id
+ * @property {"http" | "https"} scheme
+ * @property {string} host
+ * @property {number} port
+ * @property {string} method
+ * @property {string} target
+ * @property {string} request_b64
+ * @property {string} plan_hash
+ * @property {string} checks
+ * @property {string} points
+ * @property {string} config
+ * @property {number} total
+ * @property {number} completed
+ * @property {number} finding_count
+ * @property {number | null} baseline_status
+ * @property {number | null} baseline_len
+ * @property {string | null} error
+ */
+
+/**
+ * @typedef {Object} ScanJobInput
+ * @property {number | null} flowId
+ * @property {"http" | "https"} scheme
+ * @property {string} host
+ * @property {number} port
+ * @property {string} method
+ * @property {string} target
+ * @property {string} requestB64
+ * @property {string} planHash
+ * @property {string[]} checks
+ * @property {unknown[]} points
+ * @property {Record<string, unknown>} config
+ * @property {number} total
+ * @property {number} [tsMs]
+ */
+
+/**
+ * @typedef {Object} ScanFindingRow
+ * @property {number} id
+ * @property {number} job_id
+ * @property {number} ts_ms
+ * @property {string} check_id
+ * @property {"low" | "medium" | "high"} severity
+ * @property {string} title
+ * @property {string} point
+ * @property {string} payload
+ * @property {number | null} flow_id
+ * @property {string} evidence
+ */
+
+/**
+ * @typedef {Object} ScanFindingInput
+ * @property {number} jobId
+ * @property {string} checkId
+ * @property {"low" | "medium" | "high"} severity
+ * @property {string} title
+ * @property {string} point
+ * @property {string} payload
+ * @property {number | null} [flowId]
+ * @property {string} [evidence]
+ * @property {number} [tsMs]
+ */
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {ScanJobInput} job
+ * @returns {number} the new scan_job id
+ */
+export function createScanJob(db, job) {
+	const info = db
+		.prepare(
+			`INSERT INTO scan_job (
+				 ts_ms, state, flow_id, scheme, host, port, method, target,
+				 request_b64, plan_hash, checks, points, config, total
+			 ) VALUES (
+				 @tsMs, 'running', @flowId, @scheme, @host, @port, @method, @target,
+				 @requestB64, @planHash, @checks, @points, @config, @total
+			 )`,
+		)
+		.run({
+			tsMs: job.tsMs ?? Date.now(),
+			flowId: job.flowId,
+			scheme: job.scheme,
+			host: job.host,
+			port: job.port,
+			method: job.method,
+			target: job.target,
+			requestB64: job.requestB64,
+			planHash: job.planHash,
+			checks: JSON.stringify(job.checks),
+			points: JSON.stringify(job.points),
+			config: JSON.stringify(job.config),
+			total: job.total,
+		});
+	return Number(info.lastInsertRowid);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {{ state?: string, completed?: number, findingCount?: number, baselineStatus?: number | null, baselineLen?: number | null, error?: string | null }} patch
+ * @returns {boolean} whether any column changed
+ */
+export function updateScanJob(db, id, patch) {
+	/** @type {string[]} */
+	const sets = [];
+	/** @type {Record<string, unknown>} */
+	const params = { id };
+	if (patch.state !== undefined) {
+		sets.push("state = @state");
+		params.state = patch.state;
+	}
+	if (patch.completed !== undefined) {
+		sets.push("completed = @completed");
+		params.completed = patch.completed;
+	}
+	if (patch.findingCount !== undefined) {
+		sets.push("finding_count = @findingCount");
+		params.findingCount = patch.findingCount;
+	}
+	if (patch.baselineStatus !== undefined) {
+		sets.push("baseline_status = @baselineStatus");
+		params.baselineStatus = patch.baselineStatus;
+	}
+	if (patch.baselineLen !== undefined) {
+		sets.push("baseline_len = @baselineLen");
+		params.baselineLen = patch.baselineLen;
+	}
+	if (patch.error !== undefined) {
+		sets.push("error = @error");
+		params.error = patch.error;
+	}
+	if (sets.length === 0) return false;
+	const info = db
+		.prepare(`UPDATE scan_job SET ${sets.join(", ")} WHERE id = @id`)
+		.run(params);
+	return info.changes > 0;
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {ScanJobRow | undefined}
+ */
+export function getScanJob(db, id) {
+	return /** @type {ScanJobRow | undefined} */ (
+		db.prepare("SELECT * FROM scan_job WHERE id = ?").get(id)
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ limit?: number, offset?: number }} [opts]
+ * @returns {ScanJobRow[]}
+ */
+export function listScanJobs(db, opts = {}) {
+	return /** @type {ScanJobRow[]} */ (
+		db
+			.prepare(
+				"SELECT * FROM scan_job ORDER BY ts_ms DESC, id DESC LIMIT @limit OFFSET @offset",
+			)
+			.all({ limit: opts.limit ?? 50, offset: opts.offset ?? 0 })
+	);
+}
+
+/**
+ * Stores one finding. The unique key (job, check, point, payload) makes a
+ * repeated insert a no-op instead of an error, so a rescan of the same plan
+ * cannot duplicate a hit.
+ * @param {import("better-sqlite3").Database} db
+ * @param {ScanFindingInput} finding
+ * @returns {number} the new row id, or 0 when it was already there
+ */
+export function addScanFinding(db, finding) {
+	const info = db
+		.prepare(
+			`INSERT OR IGNORE INTO scan_finding (
+				 job_id, ts_ms, check_id, severity, title, point, payload,
+				 flow_id, evidence
+			 ) VALUES (
+				 @jobId, @tsMs, @checkId, @severity, @title, @point, @payload,
+				 @flowId, @evidence
+			 )`,
+		)
+		.run({
+			jobId: finding.jobId,
+			tsMs: finding.tsMs ?? Date.now(),
+			checkId: finding.checkId,
+			severity: finding.severity,
+			title: finding.title,
+			point: finding.point,
+			payload: finding.payload,
+			flowId: finding.flowId ?? null,
+			evidence: finding.evidence ?? "",
+		});
+	return info.changes === 0 ? 0 : Number(info.lastInsertRowid);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} jobId
+ * @param {{ limit?: number, offset?: number, severity?: string }} [opts]
+ * @returns {ScanFindingRow[]}
+ */
+export function listScanFindings(db, jobId, opts = {}) {
+	const severity =
+		opts.severity === undefined ? "" : "AND severity = @severity";
+	return /** @type {ScanFindingRow[]} */ (
+		db
+			.prepare(
+				`SELECT * FROM scan_finding WHERE job_id = @jobId ${severity}
+				 ORDER BY id LIMIT @limit OFFSET @offset`,
+			)
+			.all({
+				jobId,
+				severity: opts.severity ?? null,
+				limit: opts.limit ?? 500,
+				offset: opts.offset ?? 0,
+			})
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} jobId
+ * @param {{ severity?: string }} [opts] - filter, so a filtered list and its
+ *   total agree
+ * @returns {number}
+ */
+export function countScanFindings(db, jobId, opts = {}) {
+	const where = opts.severity === undefined ? "" : "AND severity = @severity";
+	const row = /** @type {{ n: number }} */ (
+		db
+			.prepare(
+				`SELECT COUNT(*) AS n FROM scan_finding WHERE job_id = @jobId ${where}`,
+			)
+			.get({ jobId, severity: opts.severity ?? null })
+	);
+	return row.n;
+}
+
+/**
+ * @typedef {Object} OastTokenRow
+ * @property {number} id
+ * @property {string} token
+ * @property {number} ts_ms
+ * @property {string} note
+ * @property {number | null} flow_id
+ * @property {string} label
+ */
+
+/**
+ * @typedef {Object} OastInteractionRow
+ * @property {number} id
+ * @property {number | null} token_id
+ * @property {string} token
+ * @property {number} ts_ms
+ * @property {string} remote_addr
+ * @property {string} method
+ * @property {string} path
+ * @property {string} host_header
+ * @property {string} headers
+ * @property {Buffer | null} body
+ * @property {number} body_len
+ * @property {0 | 1} truncated
+ */
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ token: string, note?: string, flowId?: number | null, label?: string, tsMs?: number }} input
+ * @returns {number} the new token id
+ */
+export function createOastToken(db, input) {
+	const info = db
+		.prepare(
+			`INSERT INTO oast_token (token, ts_ms, note, flow_id, label)
+			 VALUES (@token, @tsMs, @note, @flowId, @label)`,
+		)
+		.run({
+			token: input.token,
+			tsMs: input.tsMs ?? Date.now(),
+			note: input.note ?? "",
+			flowId: input.flowId ?? null,
+			label: input.label ?? "",
+		});
+	return Number(info.lastInsertRowid);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {string} token
+ * @returns {OastTokenRow | undefined}
+ */
+export function getOastTokenByValue(db, token) {
+	return /** @type {OastTokenRow | undefined} */ (
+		db.prepare("SELECT * FROM oast_token WHERE token = ?").get(token)
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ limit?: number, offset?: number }} [opts]
+ * @returns {OastTokenRow[]}
+ */
+export function listOastTokens(db, opts = {}) {
+	return /** @type {OastTokenRow[]} */ (
+		db
+			.prepare(
+				"SELECT * FROM oast_token ORDER BY id DESC LIMIT @limit OFFSET @offset",
+			)
+			.all({ limit: opts.limit ?? 100, offset: opts.offset ?? 0 })
+	);
+}
+
+/**
+ * Records one callback. The row is written even when the token is unknown —
+ * an unexplained callback is still evidence.
+ * @param {import("better-sqlite3").Database} db
+ * @param {object} interaction
+ * @param {string} interaction.token
+ * @param {number | null} [interaction.tokenId]
+ * @param {string} [interaction.remoteAddr]
+ * @param {string} [interaction.method]
+ * @param {string} [interaction.path]
+ * @param {string} [interaction.hostHeader]
+ * @param {unknown[]} [interaction.headers]
+ * @param {Buffer | null} [interaction.body]
+ * @param {number} [interaction.bodyLen]
+ * @param {boolean} [interaction.truncated]
+ * @param {number} [interaction.tsMs]
+ * @returns {number} the new interaction id
+ */
+export function addOastInteraction(db, interaction) {
+	const info = db
+		.prepare(
+			`INSERT INTO oast_interaction (
+				 token_id, token, ts_ms, remote_addr, method, path, host_header,
+				 headers, body, body_len, truncated
+			 ) VALUES (
+				 @tokenId, @token, @tsMs, @remoteAddr, @method, @path, @hostHeader,
+				 @headers, @body, @bodyLen, @truncated
+			 )`,
+		)
+		.run({
+			tokenId: interaction.tokenId ?? null,
+			token: interaction.token,
+			tsMs: interaction.tsMs ?? Date.now(),
+			remoteAddr: interaction.remoteAddr ?? "",
+			method: interaction.method ?? "",
+			path: interaction.path ?? "",
+			hostHeader: interaction.hostHeader ?? "",
+			headers: JSON.stringify(interaction.headers ?? []),
+			body: interaction.body ?? null,
+			bodyLen: interaction.bodyLen ?? interaction.body?.length ?? 0,
+			truncated: interaction.truncated === true ? 1 : 0,
+		});
+	return Number(info.lastInsertRowid);
+}
+
+/**
+ * Callbacks, newest first; filtered by token when asked.
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ tokenId?: number, token?: string, limit?: number, offset?: number }} [opts]
+ * @returns {OastInteractionRow[]}
+ */
+export function listOastInteractions(db, opts = {}) {
+	/** @type {string[]} */
+	const where = [];
+	if (opts.tokenId !== undefined) where.push("token_id = @tokenId");
+	if (opts.token !== undefined) where.push("token = @token");
+	const clause = where.length === 0 ? "" : `WHERE ${where.join(" AND ")}`;
+	return /** @type {OastInteractionRow[]} */ (
+		db
+			.prepare(
+				`SELECT * FROM oast_interaction ${clause}
+				 ORDER BY id DESC LIMIT @limit OFFSET @offset`,
+			)
+			.all({
+				tokenId: opts.tokenId ?? null,
+				token: opts.token ?? null,
+				limit: opts.limit ?? 100,
+				offset: opts.offset ?? 0,
+			})
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @returns {number} rows removed
+ */
+export function clearOastInteractions(db) {
+	return db.prepare("DELETE FROM oast_interaction").run().changes;
+}
+
+/**
+ * @typedef {Object} DomSinkRow
+ * @property {number} id
+ * @property {number} ts_ms
+ * @property {string} sink
+ * @property {string} target
+ * @property {string} page_url
+ * @property {string} frame_url
+ * @property {string} value
+ * @property {number} value_len
+ * @property {0 | 1} truncated
+ * @property {number | null} flow_id
+ */
+
+/**
+ * @typedef {Object} DomSinkInput
+ * @property {string} sink
+ * @property {string} [target]
+ * @property {string} [pageUrl]
+ * @property {string} [frameUrl]
+ * @property {string} [value]
+ * @property {number} [valueLen]
+ * @property {boolean} [truncated]
+ * @property {number | null} [flowId]
+ * @property {number} [tsMs]
+ */
+
+/**
+ * Records one DOM sink hit. The values come from a page, so the caller caps
+ * what it stores; the true length travels next to it either way.
+ * @param {import("better-sqlite3").Database} db
+ * @param {DomSinkInput} event
+ * @returns {number} the new row id
+ */
+export function addDomSinkEvent(db, event) {
+	const info = db
+		.prepare(
+			`INSERT INTO dom_sink_event (
+				 ts_ms, sink, target, page_url, frame_url, value, value_len,
+				 truncated, flow_id
+			 ) VALUES (
+				 @tsMs, @sink, @target, @pageUrl, @frameUrl, @value, @valueLen,
+				 @truncated, @flowId
+			 )`,
+		)
+		.run({
+			tsMs: event.tsMs ?? Date.now(),
+			sink: event.sink,
+			target: event.target ?? "",
+			pageUrl: event.pageUrl ?? "",
+			frameUrl: event.frameUrl ?? "",
+			value: event.value ?? "",
+			valueLen: event.valueLen ?? event.value?.length ?? 0,
+			truncated: event.truncated === true ? 1 : 0,
+			flowId: event.flowId ?? null,
+		});
+	return Number(info.lastInsertRowid);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ limit?: number, offset?: number, flowId?: number }} [opts]
+ * @returns {DomSinkRow[]}
+ */
+export function listDomSinkEvents(db, opts = {}) {
+	const where = opts.flowId === undefined ? "" : "WHERE flow_id = @flowId";
+	return /** @type {DomSinkRow[]} */ (
+		db
+			.prepare(
+				`SELECT * FROM dom_sink_event ${where}
+				 ORDER BY id DESC LIMIT @limit OFFSET @offset`,
+			)
+			.all({
+				flowId: opts.flowId ?? null,
+				limit: opts.limit ?? 100,
+				offset: opts.offset ?? 0,
+			})
+	);
+}
+
+/**
+ * The newest flow the proxy recorded for a URL — what "send this page to
+ * Repeater" needs, because the page itself has no idea which flow it is.
+ * An exact target match wins; a path match (any query string) is the fallback.
+ * @param {import("better-sqlite3").Database} db
+ * @param {string} url
+ * @returns {FlowRow | undefined}
+ */
+export function findFlowForUrl(db, url) {
+	/** @type {URL} */
+	let parsed;
+	try {
+		parsed = new URL(url);
+	} catch {
+		return undefined;
+	}
+	const scheme = parsed.protocol === "https:" ? "https" : "http";
+	const port = Number(
+		parsed.port === "" ? (scheme === "https" ? 443 : 80) : parsed.port,
+	);
+	const target = `${parsed.pathname}${parsed.search}`;
+	const exact = /** @type {FlowRow | undefined} */ (
+		db
+			.prepare(
+				`SELECT * FROM flow
+				 WHERE scheme = @scheme AND host = @host COLLATE NOCASE
+				   AND port = @port AND target = @target
+				 ORDER BY id DESC LIMIT 1`,
+			)
+			.get({ scheme, host: parsed.hostname, port, target })
+	);
+	if (exact !== undefined) return exact;
+	return /** @type {FlowRow | undefined} */ (
+		db
+			.prepare(
+				`SELECT * FROM flow
+				 WHERE scheme = @scheme AND host = @host COLLATE NOCASE
+				   AND port = @port AND (target = @path OR target LIKE @pathPrefix)
+				 ORDER BY id DESC LIMIT 1`,
+			)
+			.get({
+				scheme,
+				host: parsed.hostname,
+				port,
+				path: parsed.pathname,
+				pathPrefix: `${parsed.pathname}?%`,
+			})
 	);
 }

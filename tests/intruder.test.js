@@ -256,6 +256,40 @@ describe("intruder request planning (M9)", () => {
 		expect(planned[1]?.values).toEqual(["admin", "p2"]);
 		expect(planned[2]?.values).toEqual(["admin", "p3"]);
 	});
+
+	it("cluster bomb fires every combination with the last position fastest", () => {
+		const planned = planRequests(
+			"clusterbomb",
+			[
+				["u1", "u2", "u3"],
+				["p1", "p2"],
+			],
+			2,
+		);
+		expect(planned).toHaveLength(6);
+		expect(planned.map((p) => p.values)).toEqual([
+			["u1", "p1"],
+			["u1", "p2"],
+			["u2", "p1"],
+			["u2", "p2"],
+			["u3", "p1"],
+			["u3", "p2"],
+		]);
+		expect(planned[0]?.label).toBe("u1 | p1");
+		// every request touches all positions, like pitchfork's multi-set case
+		expect(planned.every((p) => p.position === -1)).toBe(true);
+	});
+
+	it("cluster bomb keeps a position without a set at its literal text", () => {
+		const planned = planRequests("clusterbomb", [["a", "b"]], 2);
+		expect(planned).toHaveLength(2);
+		expect(planned[0]?.values).toEqual(["a", undefined]);
+		expect(planned[1]?.values).toEqual(["b", undefined]);
+	});
+
+	it("cluster bomb fires nothing when a position's set is empty", () => {
+		expect(planRequests("clusterbomb", [["a"], []], 2)).toEqual([]);
+	});
 });
 
 describe("intruder manager (M9)", () => {
@@ -297,6 +331,69 @@ describe("intruder manager (M9)", () => {
 		const flows = listFlows(db, { source: "intruder" });
 		expect(flows.length).toBe(3); // baseline + 2 payloads
 		expect(flows.every((f) => f.state === "complete")).toBe(true);
+	});
+
+	it("runs a cluster bomb over two positions and records every combination", async () => {
+		/** @type {string[]} */
+		const seen = [];
+		const port = await origin((s, res) => {
+			seen.push(s);
+			res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		const manager = new IntruderManager({ db, payloadDir: tmpdir() });
+
+		const body = "user=§u1§&pass=§p1§";
+		const raw = Buffer.from(
+			`POST /login HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: ${Buffer.byteLength(body, "latin1")}\r\n\r\n${body}`,
+			"latin1",
+		);
+		const jobId = manager.start({
+			raw,
+			mode: "clusterbomb",
+			payload_sets: [
+				{ type: "manual", values: ["u1", "u2"] },
+				{ type: "manual", values: ["p1", "p2", "p3"] },
+			],
+		});
+		await manager.wait(jobId);
+
+		const job = manager.getJob(jobId);
+		expect(job?.state).toBe("done");
+		expect(job?.mode).toBe("clusterbomb");
+		expect(job?.total).toBe(6);
+		expect(job?.completed).toBe(6);
+
+		const results = manager.listResults(jobId);
+		expect(results.map((r) => r.payload)).toEqual([
+			"u1 | p1",
+			"u1 | p2",
+			"u1 | p3",
+			"u2 | p1",
+			"u2 | p2",
+			"u2 | p3",
+		]);
+		// the combinations really reached the origin, last position fastest
+		expect(seen.some((s) => s.includes("user=u1&pass=p1"))).toBe(true);
+		expect(seen.some((s) => s.includes("user=u2&pass=p3"))).toBe(true);
+		const combos = seen
+			.map((s) =>
+				s
+					.match(/user=(u\d)&pass=(p\d)/)
+					?.slice(1)
+					.join("|"),
+			)
+			.filter((c) => c !== undefined);
+		expect(combos).toEqual([
+			"u1|p1", // baseline (literal text)
+			"u1|p1",
+			"u1|p2",
+			"u1|p3",
+			"u2|p1",
+			"u2|p2",
+			"u2|p3",
+		]);
 	});
 
 	it("marks a match when the grep pattern hits", async () => {

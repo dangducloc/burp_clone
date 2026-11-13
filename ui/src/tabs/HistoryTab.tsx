@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ExportDialog, ExportMenu } from "../components/ExportMenu";
 import { HtmlFrame } from "../components/HtmlView";
 import { HttpView } from "../components/HttpView";
+import { WsMessages } from "../components/WsMessages";
 import { api } from "../lib/api";
 import { hostInScope, useScopeRules } from "../lib/hooks";
 import { b64ToText, pretty } from "../lib/text";
@@ -33,20 +34,25 @@ export function HistoryTab({
 	run,
 	filters,
 	flowEvent,
+	wsEvent,
 	sendToRepeater,
 	addToComparer,
 	sendToChat,
+	sendToScanner,
 }: {
 	run: (p: Promise<unknown>) => void;
 	filters: HistoryFilters;
 	flowEvent: { seq: number; kind?: string; id?: number };
+	wsEvent: { seq: number; flowId: number };
 	sendToRepeater: (flow: FlowDetail) => void;
 	addToComparer: (flowId: number) => void;
 	sendToChat: (flowId: number) => void;
+	sendToScanner: (flowId: number) => void;
 }) {
 	const [flows, setFlows] = useState<FlowRow[]>([]);
 	const [total, setTotal] = useState(0);
 	const [selected, setSelected] = useState<FlowDetail | null>(null);
+	const [wsCount, setWsCount] = useState(0);
 	const [view, setView] = useState<"pretty" | "raw" | "render">("pretty");
 	const [renderMeta, setRenderMeta] = useState<{
 		renderable: boolean;
@@ -80,8 +86,9 @@ export function HistoryTab({
 	}, [filters]);
 
 	const openFlow = useCallback(async (id: number) => {
-		const { flow } = await api.getFlow(id);
+		const { flow, ws_count } = await api.getFlow(id);
 		setSelected(flow);
+		setWsCount(ws_count ?? 0);
 		// a new flow starts in the text view — render is opt-in per flow
 		setView("pretty");
 		// M7 correlation: the browser event (tab + initiator + confidence)
@@ -379,6 +386,13 @@ export function HistoryTab({
 									>
 										+ Chat
 									</button>
+									<button
+										type="button"
+										onClick={() => sendToScanner(selected.id)}
+										title="plan an active scan of this request's parameters"
+									>
+										+ Scan
+									</button>
 									<ExportMenu
 										flowId={selected.id}
 										run={run}
@@ -469,6 +483,12 @@ export function HistoryTab({
 										/>
 									</pre>
 								)}
+								{/* the frames of an upgraded socket (backlog: WS history) */}
+								<WsMessages
+									flowId={selected.id}
+									count={wsCount}
+									liveSeq={wsEvent.flowId === selected.id ? wsEvent.seq : 0}
+								/>
 							</div>
 						</div>
 					</>

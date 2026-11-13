@@ -11,11 +11,13 @@ export type TabName =
 	| "intercept"
 	| "repeater"
 	| "intruder"
+	| "scanner"
 	| "decoder"
 	| "browser"
 	| "macros"
 	| "sitemap"
 	| "comparer"
+	| "oast"
 	| "chat";
 
 const TABS: readonly TabName[] = [
@@ -25,11 +27,13 @@ const TABS: readonly TabName[] = [
 	"intercept",
 	"repeater",
 	"intruder",
+	"scanner",
 	"decoder",
 	"browser",
 	"macros",
 	"sitemap",
 	"comparer",
+	"oast",
 	"chat",
 ];
 

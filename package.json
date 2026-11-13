@@ -16,6 +16,7 @@
 		"format": "biome format --write .",
 		"typecheck": "tsc --noEmit",
 		"fuzz": "jazzer tests/fuzz/http-parser.fuzz.js tests/fuzz/corpus --sync -- -max_total_time=60",
+		"package": "node scripts/package.mjs",
 		"bc": "node engine/bin/bc.js"
 	},
 	"devDependencies": {

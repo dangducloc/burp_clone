@@ -4,9 +4,9 @@
 
 Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reached.
 
-## Status (2026-11-09)
+## Status (2026-11-12)
 
-Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09) — the AI phase (M8 → M11, Gate C) has started. ADR-7 is the only ADR still unwritten; it lands at M11.
+Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last one, written at M11.
 
 ## Planned ADR index
 
@@ -20,7 +20,7 @@ Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-
 | ADR-6 | Stock Chromium + flags + CDP (no fork, no system CA) | Done at M3, formalized at Gate B — [adr-006](./adr-006-stock-chromium-flags-cdp.md) |
 | **Gate A** | Trustworthy proxy (byte-exact + TLS) | **PASS 2026-10-21** — [gate-a-record](./gate-a-record.md) |
 | **Gate B** | Clone usable end-to-end without AI | **PASS 2026-10-25** — [gate-b-record](./gate-b-record.md) |
-| ADR-7 | Guardrails live in the engine, not in prompts | Pending — M11 (Gate C) |
+| ADR-7 | Guardrails live in the engine, not in prompts | Done at M11 (Gate C) — [adr-007](./adr-007-engine-side-guardrails.md) |
 | ADR-8 | JS + JSDoc for engine, TypeScript for UI only | Done at M0 — [adr-008](./adr-008-js-jsdoc-engine-ts-ui.md) |
 | ADR-9 | Two-tier scope (manual forwarded + flagged; tool/agent hard-blocked) | Done at M5 — [adr-009](./adr-009-two-tier-scope.md) |
 | ADR-10 | Raw CDP client instead of Playwright `connectOverCDP()` | Done at M7 (spike replaced by direct decision) — [adr-010](./adr-010-raw-cdp.md) |
@@ -28,14 +28,20 @@ Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-
 | ADR-12 | Dual goal: learning wins over product on conflict | Done (formalized at Gate B) — [adr-012](./adr-012-dual-goal-learning-first.md) |
 | ADR-13 | Intruder job/result persistence + worker pool over the shared sender | Done at M9 — [adr-013](./adr-013-intruder-job-persistence-and-pool.md) |
 | ADR-S1 | S1 spike outcome (go/no-go on the chatbot) | Done — [adr-s1](./adr-s1-chatbot-go-no-go.md) |
+| ADR-15 | Packaging: portable bundle instead of single-binary SEA | Done at the backlog item — [adr-015](./adr-015-portable-bundle-not-sea.md) |
+| ADR-16 | Active scanner: evidence-based checks + plan confirmation + budget | Done at the backlog item — [adr-016](./adr-016-active-scanner-evidence-and-confirmation.md) |
+| ADR-17 | OAST: an HTTP listener with tokens (no domain, no DNS) | Done at the backlog item — [adr-017](./adr-017-oast-listener.md) |
+| ADR-18 | Browser bridge: an unpacked MV3 extension the launcher injects | Done at the backlog item — [adr-018](./adr-018-browser-bridge-extension.md) |
+| ADR-19 | HTTP/2 through the MITM (stage 1): Node's stack, reconstructed flows | Done at the backlog item — [adr-019](./adr-019-http2-through-the-mitm.md) — **revises ADR-5** |
 
-Only ADR-7 (M11) remains.
+All planned ADRs are written (ADR-1 → ADR-19 + ADR-S1). ADR-15 to ADR-19 come
+from the post-MVP backlog rather than from the roadmap.
 
-## ADRs still to be written for upcoming milestones
+## Milestone ADR dispositions
 
-These are not decided yet, so no file exists — the row is here to make the gap explicit rather than to imply a decision:
+Nothing is pending. For reference, two milestones shipped without a dedicated ADR:
 
-| Milestone | Likely ADR | Status |
+| Milestone | ADR | Disposition |
 | --- | --- | --- |
-| M10 Macros/Sitemap/Comparer | Macro storage + token-extraction model | Shipped in M10 (no separate ADR needed — the model followed the plan) |
-| M12 MCP/hooks/export | MCP transport + hook execution model → ADR-14 (`adr-014-mcp-observe-only-hooks.md`) | ✅ written |
+| M10 Macros/Sitemap/Comparer | Macro storage + token-extraction model | Shipped in M10 with no separate ADR — the model followed the plan |
+| M12 MCP/hooks/export | MCP transport + hook execution model | → ADR-14 (`adr-014-mcp-observe-only-hooks.md`) ✅ written |

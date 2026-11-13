@@ -93,6 +93,27 @@ describe("buildLaunchFlags", () => {
 		expect(flags.slice(-2)).toEqual(["--headless=new", "--dump-dom"]);
 	});
 
+	it("loads only the bridge extension when one is given", () => {
+		const base = {
+			profileDir: "C:\\tmp\\prof",
+			proxyHost: "127.0.0.1",
+			proxyPort: 8080,
+			spkiPin: "AbCd+/=",
+		};
+		expect(
+			buildLaunchFlags(base).some((f) => f.startsWith("--load-extension")),
+		).toBe(false);
+		const flags = buildLaunchFlags({
+			...base,
+			extensionDir: "E:\\repo\\browser-extension",
+		});
+		expect(flags).toContain("--load-extension=E:\\repo\\browser-extension");
+		// and nothing else may load: a stray extension would ride along otherwise
+		expect(flags).toContain(
+			"--disable-extensions-except=E:\\repo\\browser-extension",
+		);
+	});
+
 	it("adds the DevTools port only when asked (M7 CDP is opt-in)", () => {
 		const base = {
 			profileDir: "p",

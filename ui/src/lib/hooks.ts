@@ -87,6 +87,15 @@ export function useLiveEvents(handlers: {
 	onFlow: (kind?: string, id?: number) => void;
 	onIntercept: () => void;
 	onIntruder: () => void;
+	/** A WebSocket message was recorded on this flow (backlog: WS history). */
+	onWsMessage: (flowId: number) => void;
+	/** The active scanner reported progress or a finished scan (backlog). */
+	onScanner: () => void;
+	/** An out-of-band callback landed on the OAST listener (backlog). */
+	onOast: () => void;
+	/** The browser extension reported sinks or asked for a page in Repeater
+	 * (backlog: MV3 bridge). `kind` is "dom_sinks" or "send_to_repeater". */
+	onBrowser: (kind?: string, flowId?: number) => void;
 }): boolean {
 	const [live, setLive] = useState(false);
 	const h = useRef(handlers);
@@ -110,10 +119,19 @@ export function useLiveEvents(handlers: {
 					type: string;
 					kind?: string;
 					id?: number;
+					flow_id?: number;
 				};
 				if (msg.type === "flow") h.current.onFlow(msg.kind, msg.id);
 				if (msg.type === "intercept") h.current.onIntercept();
 				if (msg.type === "intruder") h.current.onIntruder();
+				if (msg.type === "ws_message" && msg.flow_id !== undefined) {
+					h.current.onWsMessage(msg.flow_id);
+				}
+				if (msg.type === "scanner") h.current.onScanner();
+				if (msg.type === "oast") h.current.onOast();
+				if (msg.type === "browser") {
+					h.current.onBrowser(msg.kind, msg.flow_id);
+				}
 			};
 		};
 		connect();

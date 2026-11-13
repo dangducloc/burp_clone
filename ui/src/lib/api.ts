@@ -8,6 +8,7 @@ import type {
 	ChatStreamEvent,
 	CompareResult,
 	DecodeResult,
+	DomSinkEvent,
 	FlowDetail,
 	FlowRow,
 	InterceptItem,
@@ -20,9 +21,16 @@ import type {
 	MacroResolveResult,
 	MacroRunResult,
 	MrrRule,
+	OastInteraction,
+	OastPayload,
 	RepeaterSendResult,
+	ScanFinding,
+	ScanJob,
+	ScanPlan,
+	ScanSeverity,
 	ScopeRule,
 	Sitemap,
+	WsMessage,
 } from "./types";
 
 export type PayloadSource =
@@ -97,7 +105,64 @@ export const api = {
 		get<{ flows: FlowRow[]; total: number }>(
 			`/v1/flows?${new URLSearchParams(params)}`,
 		),
-	getFlow: (id: number) => get<{ flow: FlowDetail }>(`/v1/flows/${id}`),
+	getFlow: (id: number) =>
+		get<{ flow: FlowDetail; ws_count: number }>(`/v1/flows/${id}`),
+	/** The WebSocket messages of an upgraded flow (empty for other flows). */
+	flowWs: (id: number) =>
+		get<{ messages: WsMessage[]; total: number }>(`/v1/flows/${id}/ws`),
+	/**
+	 * The active scanner (backlog). `planScan` sends nothing: it returns what
+	 * would run and the hash the user confirms, which `startScan` echoes back
+	 * (the engine refuses a start whose plan no longer hashes to it).
+	 */
+	scannerPlan: (body: {
+		flow_id: number;
+		checks?: string[];
+		points?: string[];
+	}) => send<{ plan: ScanPlan }>("POST", "/v1/scanner/plan", body),
+	startScan: (body: {
+		flow_id: number;
+		checks?: string[];
+		points?: string[];
+		max_requests?: number;
+		confirm_hash: string;
+		config?: {
+			concurrency?: number;
+			delay_ms?: number;
+			rate_per_sec?: number;
+			timeout_ms?: number;
+		};
+	}) => send<{ scan: ScanJob | null }>("POST", "/v1/scanner/scans", body),
+	listScans: () => get<{ scans: ScanJob[] }>("/v1/scanner/scans"),
+	scanFindings: (id: number, severity?: ScanSeverity) =>
+		get<{ findings: ScanFinding[]; total: number }>(
+			`/v1/scanner/scans/${id}/findings${severity === undefined ? "" : `?severity=${severity}`}`,
+		),
+	cancelScan: (id: number) =>
+		send<{ scan: ScanJob | null }>("POST", `/v1/scanner/scans/${id}/cancel`),
+	/** DOM sinks reported by the browser extension (backlog: MV3 bridge). */
+	domSinks: (params: { limit?: number; flow_id?: number }) =>
+		get<{ events: DomSinkEvent[] }>(
+			`/v1/browser/dom-sinks?${new URLSearchParams(
+				Object.fromEntries(
+					Object.entries(params).map(([k, v]) => [k, String(v)]),
+				),
+			)}`,
+		),
+	/** OAST (backlog): payload URLs to plant, and the callbacks they bring. */
+	oastPayloads: () =>
+		get<{ payloads: OastPayload[]; base_url: string }>("/v1/oast/payloads"),
+	createOastPayload: (body: {
+		note?: string;
+		label?: string;
+		flow_id?: number;
+	}) => send<{ payload: OastPayload }>("POST", "/v1/oast/payloads", body),
+	oastInteractions: (token?: string) =>
+		get<{ interactions: OastInteraction[]; total: number }>(
+			`/v1/oast/interactions${token === undefined ? "" : `?token=${encodeURIComponent(token)}`}`,
+		),
+	clearOastInteractions: () =>
+		send<{ cleared: number }>("DELETE", "/v1/oast/interactions"),
 	getBody: async (id: number, side: "req" | "res"): Promise<string | null> => {
 		const res = await fetch(`/v1/flows/${id}/body?side=${side}`);
 		return res.ok ? res.text() : null;

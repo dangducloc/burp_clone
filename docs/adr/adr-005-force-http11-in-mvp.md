@@ -1,7 +1,15 @@
 # ADR-5: Force HTTP/1.1 in the MVP
 
-- Status: Accepted — recorded at M2 completion (Gate A)
+- Status: **Revised by [ADR-19](./adr-019-http2-through-the-mitm.md)** (2026-11-13)
 - Date: 2026-10-21
+
+> **Revision (ADR-19).** The ALPN pin was a scope decision for the MVP, with
+> "full HTTP/2 is post-MVP" written into the decision itself. That item is now
+> built: the client-facing TLS offers `h2, http/1.1`, h2 streams go through
+> `node:http2` on both sides (with in-place translation for h1.1-only origins),
+> and an h1.1 client keeps the byte-exact path exactly as described below. The
+> *reason* this was pinned — the hand-written parser cannot read h2 — still
+> holds; h2 simply is not read by that parser (ADR-19 §Context).
 
 ## Context
 

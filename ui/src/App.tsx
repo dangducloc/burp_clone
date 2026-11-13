@@ -13,8 +13,10 @@ import { HistoryTab } from "./tabs/HistoryTab";
 import { InterceptTab } from "./tabs/InterceptTab";
 import { IntruderTab } from "./tabs/IntruderTab";
 import { MacrosTab } from "./tabs/MacrosTab";
+import { OastTab } from "./tabs/OastTab";
 import { RepeaterTab } from "./tabs/RepeaterTab";
 import { RulesTab } from "./tabs/RulesTab";
+import { ScannerTab } from "./tabs/ScannerTab";
 import { ScopeTab } from "./tabs/ScopeTab";
 import { SitemapTab } from "./tabs/SitemapTab";
 
@@ -36,6 +38,7 @@ const NAV_GROUPS: {
 		items: [
 			["repeater", "Repeater", "repeater"],
 			["intruder", "Intruder", "intruder"],
+			["scanner", "Scanner", "gauge"],
 		],
 	},
 	{
@@ -46,6 +49,7 @@ const NAV_GROUPS: {
 			["macros", "Macros", "macros"],
 			["comparer", "Comparer", "comparer"],
 			["sitemap", "Sitemap", "sitemap"],
+			["oast", "OAST", "alert"],
 		],
 	},
 	{
@@ -66,11 +70,13 @@ const VIEW_TITLES: Record<TabName, string> = {
 	intercept: "Intercept",
 	repeater: "Repeater",
 	intruder: "Intruder",
+	scanner: "Scanner",
 	decoder: "Decoder",
 	rules: "Match & Replace",
 	macros: "Macros",
 	comparer: "Comparer",
 	sitemap: "Sitemap",
+	oast: "OAST",
 	browser: "Browser",
 	scope: "Scope",
 	chat: "Chat",
@@ -129,6 +135,20 @@ export function App() {
 		kind?: string;
 		id?: number;
 	}>({ seq: 0 });
+	// a WebSocket message landed on a flow: the History detail re-reads its
+	// frame list (the event itself carries no payload — see bus.js)
+	const [wsEvent, setWsEvent] = useState<{ seq: number; flowId: number }>({
+		seq: 0,
+		flowId: 0,
+	});
+	// the active scanner: which flow is staged for a scan (History's "+ Scan")
+	// and a counter the tab re-reads on while a scan runs
+	const [scannerTarget, setScannerTarget] = useState<number | null>(null);
+	const [scannerVersion, setScannerVersion] = useState(0);
+	// OAST: bumped when a callback lands, so the tab re-reads the lists
+	const [oastVersion, setOastVersion] = useState(0);
+	// the extension bridge: bumped when it reports DOM sinks
+	const [browserVersion, setBrowserVersion] = useState(0);
 
 	/** Runs an async UI action, surfacing failures instead of swallowing them. */
 	const run = useCallback(
@@ -157,6 +177,17 @@ export function App() {
 		onFlow: (kind, id) => setFlowEvent({ seq: Date.now(), kind, id }),
 		onIntercept: () => setInterceptVersion((v) => v + 1),
 		onIntruder: () => setIntruderVersion((v) => v + 1),
+		onWsMessage: (flowId) => setWsEvent({ seq: Date.now(), flowId }),
+		onScanner: () => setScannerVersion((v) => v + 1),
+		onOast: () => setOastVersion((v) => v + 1),
+		onBrowser: (kind, flowId) => {
+			// the extension asked for a page in Repeater: open it
+			if (kind === "send_to_repeater" && flowId !== undefined) {
+				sendFlowIdToRepeater(flowId);
+			} else {
+				setBrowserVersion((v) => v + 1);
+			}
+		},
 	});
 	const scopeRules = useScopeRules();
 	// narrow windows start with the drawer closed so the content gets the
@@ -261,6 +292,16 @@ export function App() {
 		(flowId: number) => {
 			setChatPin({ flowId, seq: Date.now() });
 			setTab("chat");
+		},
+		[setTab],
+	);
+
+	/** History -> Scanner: stages the flow for a scan and jumps to the tab.
+	 * The scan itself still needs an explicit plan preview and confirmation. */
+	const sendToScanner = useCallback(
+		(flowId: number) => {
+			setScannerTarget(flowId);
+			setTab("scanner");
 		},
 		[setTab],
 	);
@@ -463,9 +504,11 @@ export function App() {
 							run={run}
 							filters={filters}
 							flowEvent={flowEvent}
+							wsEvent={wsEvent}
 							sendToRepeater={sendToRepeater}
 							addToComparer={addToComparer}
 							sendToChat={sendToChat}
+							sendToScanner={sendToScanner}
 						/>
 					) : tab === "scope" ? (
 						<ScopeTab
@@ -478,12 +521,18 @@ export function App() {
 						<RulesTab run={run} />
 					) : tab === "repeater" ? (
 						<RepeaterTab importPayload={repeaterImport} run={run} />
+					) : tab === "scanner" ? (
+						<ScannerTab
+							run={run}
+							flowId={scannerTarget}
+							version={scannerVersion}
+						/>
 					) : tab === "intruder" ? (
 						<IntruderTab version={intruderVersion} run={run} />
 					) : tab === "decoder" ? (
 						<DecoderTab run={run} />
 					) : tab === "browser" ? (
-						<BrowserTab run={run} />
+						<BrowserTab run={run} version={browserVersion} />
 					) : tab === "macros" ? (
 						<MacrosTab run={run} />
 					) : tab === "sitemap" ? (
@@ -493,6 +542,8 @@ export function App() {
 							addToComparer={addToComparer}
 							version={flowEvent.seq}
 						/>
+					) : tab === "oast" ? (
+						<OastTab run={run} version={oastVersion} />
 					) : tab === "comparer" ? (
 						<ComparerTab run={run} importPick={comparerImport} />
 					) : tab === "chat" ? (

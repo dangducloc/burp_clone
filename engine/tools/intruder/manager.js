@@ -50,7 +50,7 @@ import { parseTemplate, renderTemplate } from "./template.js";
 /**
  * @typedef {Object} IntruderJobSpec
  * @property {Buffer} raw - template bytes (with § markers)
- * @property {"sniper" | "pitchfork"} mode
+ * @property {"sniper" | "pitchfork" | "clusterbomb"} mode
  * @property {import("./payloads.js").PayloadSource[]} payload_sets
  * @property {import("./payloads.js").Processors} [processors]
  * @property {IntruderConfig} [config]
@@ -92,7 +92,14 @@ export class IntruderError extends Error {
  * sets are zipped — the longest set decides the request count and shorter
  * sets are cycled (like Burp), so one username with a password list still
  * tries every password.
- * @param {"sniper" | "pitchfork"} mode
+ *
+ * Cluster bomb: set *i* feeds position *i* and every combination is fired —
+ * the product of the set sizes, like Burp (a 3x4 pair of sets plans 12
+ * requests). The last position cycles fastest, so the request order reads
+ * like an odometer. A position with no set of its own keeps its literal
+ * text, and a position whose set is empty fires nothing (a set with no
+ * payloads cannot be tried).
+ * @param {"sniper" | "pitchfork" | "clusterbomb"} mode
  * @param {string[][]} sets - expanded payload sets
  * @param {number} positions - number of template positions
  * @returns {PlannedRequest[]}
@@ -117,6 +124,59 @@ export function planRequests(mode, sets, positions) {
 					label: payload,
 				});
 			}
+		}
+		return planned;
+	}
+	if (mode === "clusterbomb") {
+		// one set per position: the ones that have a set participate in the
+		// odometer, the rest keep their literal text
+		/** @type {Array<{ position: number, set: string[] }>} */
+		const covered = [];
+		for (let p = 0; p < positions; p++) {
+			const set = sets[p];
+			if (set === undefined) continue;
+			if (set.length === 0) return planned; // an empty set fires nothing
+			covered.push({ position: p, set });
+		}
+		if (covered.length === 0) return planned;
+		/** @type {Map<number, number>} */
+		const counters = new Map(covered.map((c) => [c.position, 0]));
+		for (;;) {
+			/** @type {Array<string | undefined>} */
+			const values = [];
+			/** @type {string[]} */
+			const labels = [];
+			for (let p = 0; p < positions; p++) {
+				const set = sets[p];
+				if (set === undefined) {
+					values.push(undefined);
+					continue;
+				}
+				const value = set[counters.get(p) ?? 0] ?? "";
+				values.push(value);
+				labels.push(value);
+			}
+			planned.push({
+				seq: planned.length,
+				position: -1,
+				values,
+				label: labels.join(" | "),
+			});
+			// odometer: the last covered position cycles fastest
+			let carry = true;
+			for (let k = covered.length - 1; k >= 0 && carry; k--) {
+				const c = /** @type {{ position: number, set: string[] }} */ (
+					covered[k]
+				);
+				const next = (counters.get(c.position) ?? 0) + 1;
+				if (next < c.set.length) {
+					counters.set(c.position, next);
+					carry = false;
+				} else {
+					counters.set(c.position, 0);
+				}
+			}
+			if (carry) break;
 		}
 		return planned;
 	}

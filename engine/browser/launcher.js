@@ -65,6 +65,10 @@ export function pickFreePort(host = "127.0.0.1") {
  * @property {string} spkiPin
  * @property {number} [debugPort] - DevTools port for the M7 CDP session
  * @property {string} [url] - page to open on startup
+ * @property {string} [extensionDir] - unpacked extension to load (the
+ *   burpclone bridge: DOM sink reporting + send-to-Repeater). Only that
+ *   directory is allowed, so a stray extension in the profile cannot ride
+ *   along.
  * @property {string[]} [extraArgs]
  */
 
@@ -83,6 +87,12 @@ export function buildLaunchFlags(opts) {
 		`--ignore-certificate-errors-spki-list=${opts.spkiPin}`,
 		...(opts.debugPort !== undefined
 			? [`--remote-debugging-port=${opts.debugPort}`]
+			: []),
+		...(opts.extensionDir !== undefined
+			? [
+					`--load-extension=${opts.extensionDir}`,
+					`--disable-extensions-except=${opts.extensionDir}`,
+				]
 			: []),
 		"--disable-quic",
 		"--no-first-run",
@@ -148,6 +158,7 @@ export async function ensureChromeExecutable(opts) {
  * @property {number} [debugPort] - DevTools port; omit to run without CDP
  * @property {string} [profileDir] - a fresh temp profile per run by default
  * @property {string} [url] - page to open on startup
+ * @property {string} [extensionDir] - unpacked extension to load
  * @property {boolean} [headless]
  * @property {string[]} [extraArgs]
  */
@@ -179,6 +190,7 @@ export function launchBrowser(opts) {
 		spkiPin: opts.spkiPin,
 		debugPort: opts.debugPort,
 		url: opts.url,
+		extensionDir: opts.extensionDir,
 		extraArgs: [
 			...(opts.headless ? ["--headless=new"] : []),
 			...(opts.extraArgs ?? []),

@@ -1,19 +1,42 @@
-// S1 data collection: sends a scripted crawl through the S1 proxy
-// (127.0.0.1:8088) so every request lands in data/s1.sqlite as a flow.
-// Uses absolute-form request targets (plain HTTP proxying), no deps.
-// Run: node collect.mjs   (from this directory, engine on :8088)
+// M8 eval fixture crawl — plain-HTTP pass of Juice Shop + DVWA.
+//
+// The M8 eval set (agent/evals/questions.js) was written against a specific
+// crawl: Juice Shop on :3000 and DVWA on :4280, every request recorded as a
+// flow. This script reproduces that crawl through the engine's proxy so the
+// fixture DB can be rebuilt from scratch if it is ever lost.
+//
+//   # terminal 1 — engine with a DB/blobs pair for the fixture
+//   node engine/bin/bc.js serve --proxy-port 8088 --db data/s1-crawl/s1.sqlite
+//   # terminal 2 — labs up (pnpm lab:up), then:
+//   node docs/demos/m8-eval-collect.mjs
+//   node docs/demos/m8-eval-collect-testfire.mjs
+//
+// Then point the eval at it (the default already is):
+//   node docs/demos/m8-chat-eval.mjs --db data/s1-crawl/s1.sqlite
+//
+// Ported from the S1 spike's collect.mjs when the spike was deleted; the only
+// change is that the proxy port and output path are flags instead of constants.
+// Uses absolute-form request targets (plain HTTP proxying), no dependencies.
 
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { dirname, resolve } from "node:path";
 
-const PROXY_PORT = 8088;
-const UA = "burpclone-s1/0.1";
+/** @param {string} name @returns {string | undefined} */
+function flagValue(name) {
+	const i = process.argv.indexOf(name);
+	return i === -1 ? undefined : process.argv[i + 1];
+}
+
+const PROXY_PORT = Number(flagValue("--proxy-port") ?? 8088);
+const OUT = resolve(flagValue("--out") ?? "data/s1-crawl/collect-log.json");
+const UA = "burpclone-eval-crawl/0.1";
 const transcript = [];
 
 /** @param {string} url absolute target URL */
 function throughProxy(url, opts = {}) {
 	const target = new URL(url);
-	return new Promise((resolve, reject) => {
+	return new Promise((resolve_, reject) => {
 		const headers = {
 			host: target.host,
 			"user-agent": UA,
@@ -45,7 +68,7 @@ function throughProxy(url, opts = {}) {
 				if (size <= 8 * 1024 * 1024) chunks.push(c);
 			});
 			res.on("end", () => {
-				resolve({
+				resolve_({
 					status: res.statusCode,
 					headers: res.headers,
 					setCookies: res.headers["set-cookie"] ?? [],
@@ -206,10 +229,6 @@ await step(
 await step("dvwa-fi-include", `${DVWA}/vulnerabilities/fi/?page=include.php`);
 await step("dvwa-instructions", `${DVWA}/instructions.php`);
 
-writeFileSync(
-	new URL("./data/collect-log.json", import.meta.url),
-	JSON.stringify(transcript, null, "\t"),
-);
-console.log(
-	`\n${transcript.length} requests recorded -> data/collect-log.json`,
-);
+mkdirSync(dirname(OUT), { recursive: true });
+writeFileSync(OUT, JSON.stringify(transcript, null, "\t"));
+console.log(`\n${transcript.length} requests recorded -> ${OUT}`);

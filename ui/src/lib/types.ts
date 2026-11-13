@@ -30,6 +30,126 @@ export interface FlowDetail extends FlowRow {
 	res_head_b64: string | null;
 }
 
+/** A DOM sink hit reported by the browser extension (backlog: MV3 bridge). */
+export interface DomSinkEvent {
+	id: number;
+	ts_ms: number;
+	sink: string;
+	target: string;
+	page_url: string;
+	frame_url: string;
+	value: string;
+	value_len: number;
+	truncated: boolean;
+	flow_id: number | null;
+}
+
+/** A generated OAST payload URL (backlog: out-of-band interactions). */
+export interface OastPayload {
+	id: number;
+	token: string;
+	url: string;
+	note: string;
+	label: string;
+	flow_id: number | null;
+	ts_ms: number;
+}
+
+/** One callback that landed on the OAST listener. */
+export interface OastInteraction {
+	id: number;
+	token: string;
+	token_id: number | null;
+	known: boolean;
+	ts_ms: number;
+	remote_addr: string;
+	method: string;
+	path: string;
+	host_header: string;
+	headers: { name: string; value: string }[];
+	body_b64: string;
+	body_text: string | null;
+	body_len: number;
+	truncated: boolean;
+}
+
+/** One insertion point of a scan plan (backlog: active scanner). */
+export interface ScanPoint {
+	id: string;
+	location: "query" | "body" | "json" | "header";
+	name: string;
+	original: string;
+}
+
+export interface ScanPlan {
+	total: number;
+	baseline: number;
+	hash: string;
+	checks: string[];
+	target: {
+		scheme: "http" | "https";
+		host: string;
+		port: number;
+		method: string;
+		target: string;
+	};
+	points: ScanPoint[];
+	step_count: number;
+	steps: { seq: number; point_id: string; check_id: string; payload: string }[];
+}
+
+export type ScanSeverity = "low" | "medium" | "high";
+
+export interface ScanJob {
+	id: number;
+	ts_ms: number;
+	state: "running" | "done" | "cancelled" | "error";
+	flow_id: number | null;
+	scheme: string;
+	host: string;
+	port: number;
+	method: string;
+	target: string;
+	plan_hash: string;
+	checks: string[];
+	points: ScanPoint[];
+	config: Record<string, unknown>;
+	total: number;
+	completed: number;
+	finding_count: number;
+	baseline_status: number | null;
+	baseline_len: number | null;
+	error: string | null;
+}
+
+export interface ScanFinding {
+	id: number;
+	job_id: number;
+	ts_ms: number;
+	check_id: string;
+	severity: ScanSeverity;
+	title: string;
+	point: string;
+	payload: string;
+	flow_id: number | null;
+	evidence: string;
+}
+
+/** One WebSocket message of an upgraded flow (backlog: WS history). */
+export interface WsMessage {
+	id: number;
+	direction: "client_to_server" | "server_to_client";
+	opcode: number;
+	opcode_name: string;
+	size: number;
+	/** Why the stored payload is not exactly the wire bytes (truncated, ...). */
+	note: string | null;
+	ts_ms: number;
+	payload_b64: string;
+	/** Convenience view; null for binary frames or invalid UTF-8. */
+	text: string | null;
+}
+
 export interface BrowserTab {
 	targetId: string;
 	url: string;
@@ -95,7 +215,7 @@ export interface DecodeResult {
 	json: unknown;
 }
 
-export type IntruderMode = "sniper" | "pitchfork";
+export type IntruderMode = "sniper" | "pitchfork" | "clusterbomb";
 
 export type IntruderJobState =
 	| "running"

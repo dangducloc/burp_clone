@@ -83,3 +83,29 @@ body-only grep cannot tell the two apart.
 - The pool is deliberately small and boring: no dependency, no queue
   library, no async iterator trickery — a fixed set of workers pulling from a
   shared index, a pause gate, and a token-bucket rate limiter.
+
+## Postscript (2026-11-12): Cluster Bomb
+
+The `mode` vocabulary was known to be provisional ("vocabularies that will
+grow ... are validated in zod at the API boundary, because changing a CHECK
+means rebuilding the table", 004's header). Adding **Cluster Bomb** to the
+backlog paid that debt: one payload set per position, every combination fired,
+the last position cycling fastest. The plan was the easy part
+(`planRequests` gained a branch); the schema was not.
+
+Migration 010 rebuilds `intruder_job` to widen the CHECK. SQLite's documented
+recipe toggles `PRAGMA foreign_keys` around a table rebuild, but that pragma is
+a no-op inside a transaction and `applyMigrations` wraps every migration in
+one — so 010 orders its statements to stay safe with foreign keys ON: copy the
+jobs into a new table, stash the results in an unconstrained staging table
+(`DROP TABLE` runs an implicit DELETE that would fire `intruder_result`'s
+`ON DELETE CASCADE`), drop the old child before the old parent, rename the new
+job table into place, recreate the result table against the final name, and
+move the stashed rows back. `tests/store.test.js` seeds a real pre-010 database
+(replaying migrations 001–009 into a temp directory), runs 010 on it, and
+asserts the rows survive, the wider CHECK accepts `clusterbomb`, and the
+rebuilt foreign key still cascades.
+
+Lesson for the next vocabulary change: prefer a lookup table or a plain
+vocabulary column over a CHECK on values that the backlog is expected to
+extend.

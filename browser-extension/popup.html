@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>burpclone bridge</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				font: 13px/1.45 system-ui, sans-serif;
+			}
+			body {
+				width: 280px;
+				margin: 0;
+				padding: 10px 12px;
+			}
+			.row {
+				display: flex;
+				justify-content: space-between;
+				gap: 8px;
+				margin-bottom: 6px;
+			}
+			.muted {
+				opacity: 0.7;
+			}
+			.dot {
+				width: 8px;
+				height: 8px;
+				border-radius: 50%;
+				display: inline-block;
+				background: #c0392b;
+			}
+			.dot.up {
+				background: #2ecc71;
+			}
+			button {
+				width: 100%;
+				padding: 6px;
+				margin-top: 4px;
+				cursor: pointer;
+			}
+			#message {
+				min-height: 18px;
+				margin-top: 6px;
+			}
+			button.link {
+				width: auto;
+				padding: 0;
+				margin-top: 6px;
+				border: none;
+				background: none;
+				color: inherit;
+				text-decoration: underline;
+				font-size: 12px;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="row">
+			<span><span id="dot" class="dot"></span> engine</span>
+			<span id="url" class="muted"></span>
+		</div>
+		<div class="row">
+			<span class="muted">DOM sinks reported</span>
+			<span id="sinks">0</span>
+		</div>
+		<div class="row">
+			<span class="muted">queued (engine down)</span>
+			<span id="queued">0</span>
+		</div>
+		<button id="send" type="button">Send this page to Repeater</button>
+		<div id="message" class="muted"></div>
+		<button id="options" type="button" class="link">engine URL…</button>
+		<script src="popup.js" type="module"></script>
+	</body>
+</html>

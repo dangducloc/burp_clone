@@ -1,8 +1,8 @@
 // System prompt for the read-only chatbot (M8).
 //
-// Ported from the S1 spike (spikes/s1_chatbot_har/agent.mjs) — that wording
-// is what the eval baseline measured, so it changes only with a re-run of
-// the eval set.
+// Ported from the S1 spike (spikes/s1_chatbot_har/agent.mjs, deleted
+// 2026-11-12) — that wording is what the eval baseline measured, so it changes
+// only with a re-run of the eval set.
 
 /**
  * @param {{ tools?: { name: string, description: string }[] }} [opts]

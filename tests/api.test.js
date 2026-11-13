@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createApiApp } from "../engine/api/rest.js";
 import { parseResponse } from "../engine/http/parser.js";
 import { importHar } from "../engine/import/har.js";
-import { openDb } from "../engine/store/repo.js";
+import { addWsMessage, openDb } from "../engine/store/repo.js";
 
 const FIXTURE = readFileSync(
 	join(import.meta.dirname, "har", "juice-shop-sample.har"),
@@ -41,6 +41,62 @@ describe("REST /v1/flows", () => {
 		expect(first.req_head).toBeUndefined();
 		expect(first.res_body).toBeUndefined();
 		expect(first).toHaveProperty("req_body_len");
+	});
+
+	it("returns the WebSocket messages of an upgraded flow", async () => {
+		const { a, db } = app();
+		seedFlows(db);
+		const flowId = /** @type {number} */ (
+			/** @type {{ id: number }} */ (
+				db.prepare("SELECT id FROM flow ORDER BY id LIMIT 1").get()
+			).id
+		);
+		addWsMessage(db, {
+			flowId,
+			direction: "client_to_server",
+			opcode: 1,
+			payload: Buffer.from("hello", "utf8"),
+			size: 5,
+		});
+		addWsMessage(db, {
+			flowId,
+			direction: "server_to_client",
+			opcode: 2,
+			payload: Buffer.from([0xff, 0xfe]),
+			size: 2,
+			note: "truncated at 1 bytes",
+		});
+
+		const detail = (
+			await a.inject({ method: "GET", url: `/v1/flows/${flowId}` })
+		).json();
+		expect(detail.ws_count).toBe(2);
+
+		const res = await a.inject({
+			method: "GET",
+			url: `/v1/flows/${flowId}/ws`,
+		});
+		expect(res.statusCode).toBe(200);
+		const body = res.json();
+		expect(body.total).toBe(2);
+		expect(body.messages[0]).toMatchObject({
+			direction: "client_to_server",
+			opcode_name: "text",
+			size: 5,
+			text: "hello",
+			note: null,
+		});
+		// a binary frame keeps its bytes and never gets a text view
+		expect(body.messages[1]).toMatchObject({
+			opcode_name: "binary",
+			text: null,
+			note: "truncated at 1 bytes",
+		});
+		expect(
+			Buffer.from(body.messages[1].payload_b64, "base64").equals(
+				Buffer.from([0xff, 0xfe]),
+			),
+		).toBe(true);
 	});
 
 	it("filters by source, host and in_scope", async () => {

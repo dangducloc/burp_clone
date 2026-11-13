@@ -1,6 +1,7 @@
-﻿import { mkdtempSync, rmSync } from "node:fs";
+﻿import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { BatchWriter } from "../engine/store/batch_writer.js";
 import {
@@ -12,15 +13,19 @@ import {
 import {
 	addAuditEntry,
 	addConnEvent,
+	addIntruderResult,
 	addScopeRule,
 	applyMigrations,
 	createFlow,
+	createIntruderJob,
 	deleteFlows,
 	finishFlow,
 	getFlow,
 	getFlowBody,
+	getIntruderJob,
 	listAuditEntries,
 	listFlows,
+	listIntruderResults,
 	listScopeRules,
 	openDb,
 	recordFlowText,
@@ -49,7 +54,10 @@ function flowInput() {
 const tempDirs = [];
 
 afterEach(() => {
-	for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+	// maxRetries: Windows can hold a just-closed SQLite file for a moment
+	for (const d of tempDirs) {
+		rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+	}
 	tempDirs.length = 0;
 });
 
@@ -92,6 +100,83 @@ describe("migrations", () => {
 		// conflicting tables: user_version reset to 0
 		db.pragma("user_version = 0");
 		expect(() => applyMigrations(db)).toThrow();
+	});
+
+	it("010 widens the intruder mode to clusterbomb without losing rows", () => {
+		// 010 rebuilds intruder_job to change its CHECK constraint, which is
+		// the riskiest kind of migration. Replay 001-009 into a temp dir so a
+		// real pre-010 database can be built and seeded, then let the shipped
+		// 010 run on it.
+		const dir = mkdtempSync(join(tmpdir(), "bc-mig-"));
+		tempDirs.push(dir);
+		const src = fileURLToPath(
+			new URL("../engine/store/migrations/", import.meta.url),
+		);
+		for (const file of readdirSync(src)) {
+			if (Number(file.slice(0, 3)) <= 9) {
+				copyFileSync(join(src, file), join(dir, file));
+			}
+		}
+		const dbPath = join(dir, "v9.sqlite");
+		/** @param {import("better-sqlite3").Database} db @param {"pitchfork" | "clusterbomb"} mode */
+		const seedJob = (db, mode) =>
+			createIntruderJob(db, {
+				state: "done",
+				mode,
+				scheme: "http",
+				host: "127.0.0.1",
+				port: 8080,
+				method: "POST",
+				target: "/login",
+				templateB64: Buffer.from(
+					"POST /login HTTP/1.1\r\nHost: h\r\n\r\n",
+					"latin1",
+				).toString("base64"),
+				positions: 2,
+				payloadCount: 2,
+				config: {},
+				processors: {},
+				payloads: [],
+				total: 2,
+			});
+
+		// connections are closed in `finally`: Windows keeps a handle on the
+		// file, and a failed assertion must not leak it into the temp cleanup
+		const before = openDb(dbPath, dir);
+		/** @type {number} */
+		let jobId;
+		try {
+			expect(before.pragma("user_version", { simple: true })).toBe(9);
+			jobId = seedJob(before, "pitchfork");
+			addIntruderResult(before, {
+				jobId,
+				seq: 0,
+				position: 0,
+				payload: "admin",
+				resLen: 12,
+			});
+		} finally {
+			before.close();
+		}
+
+		// the real migrations directory applies 010 (and everything after it)
+		const after = openDb(dbPath);
+		try {
+			const version = after.pragma("user_version", { simple: true });
+			expect(typeof version === "number" && version >= 10).toBe(true);
+			expect(getIntruderJob(after, jobId)?.mode).toBe("pitchfork");
+			expect(listIntruderResults(after, jobId).map((r) => r.payload)).toEqual([
+				"admin",
+			]);
+			// the widened CHECK accepts the new attack type
+			const clusterId = seedJob(after, "clusterbomb");
+			expect(clusterId).toBeGreaterThan(jobId);
+			// the rebuilt foreign key still cascades
+			after.prepare("DELETE FROM intruder_job WHERE id = ?").run(jobId);
+			expect(listIntruderResults(after, jobId)).toEqual([]);
+		} finally {
+			after.close();
+		}
 	});
 });
 
