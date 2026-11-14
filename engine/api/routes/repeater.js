@@ -1,0 +1,103 @@
+// Engine API routes: repeater. Split out of rest.js so no file crosses the
+// 400-line rule. Registered by createApiApp with the shared deps object.
+import {
+	InvalidRequestError,
+	OutOfScopeError,
+	sendRaw,
+} from "../../pipeline/sender.js";
+import { transform } from "../../tools/decoder.js";
+import { DECODE_INPUT, REPEATER_SEND } from "../rest_schemas.js";
+import { sendFailure } from "../rest_serialize.js";
+
+/**
+ * @param {import("fastify").FastifyInstance} app
+ * @param {import("./index.js").RouteDeps} deps
+ */
+export function registerRepeaterRoutes(app, deps) {
+	const { opts, hooks, macros } = deps;
+
+	app.post("/v1/repeater/send", async (request, reply) => {
+		const parsed = REPEATER_SEND.safeParse(request.body);
+		if (!parsed.success) {
+			return reply
+				.code(400)
+				.send({ error: "invalid-request", message: parsed.error.message });
+		}
+		const raw = Buffer.from(parsed.data.raw_b64, "base64");
+		/** @type {Buffer} */
+		let sendBytes = raw;
+		const macroIds = parsed.data.macro_ids ?? [];
+		if (macroIds.length > 0) {
+			try {
+				const resolved = await macros.resolve({ raw, macroIds });
+				if (resolved.missing.length > 0) {
+					return reply
+						.code(422)
+						.send({ error: "missing-tokens", missing: resolved.missing });
+				}
+				sendBytes = resolved.raw;
+			} catch (err) {
+				return sendFailure(reply, err);
+			}
+		}
+		try {
+			const result = await sendRaw({
+				db: opts.db,
+				blobStore: opts.blobStore,
+				raw: sendBytes,
+				source: "repeater",
+				followRedirects: parsed.data.follow_redirects,
+				scheme: parsed.data.scheme,
+				port: parsed.data.port,
+				hooks,
+			});
+			return {
+				flow_id: result.flowId,
+				status: result.status,
+				res_b64: result.resRaw.toString("base64"),
+				hops: result.hops,
+			};
+		} catch (err) {
+			if (err instanceof OutOfScopeError) {
+				return reply.code(403).send({
+					error: "out-of-scope",
+					host: err.target.host,
+					port: err.target.port,
+					path: err.target.path,
+				});
+			}
+			if (err instanceof InvalidRequestError) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: err.message });
+			}
+			return reply.code(502).send({
+				error: "send-failed",
+				message: err instanceof Error ? err.message : String(err),
+			});
+		}
+	});
+
+	app.post("/v1/decode", async (request, reply) => {
+		const parsed = DECODE_INPUT.safeParse(request.body);
+		if (!parsed.success) {
+			return reply
+				.code(400)
+				.send({ error: "invalid-request", message: parsed.error.message });
+		}
+		const input = Buffer.from(parsed.data.input_b64, "base64");
+		try {
+			const { output, json } = transform(
+				parsed.data.op,
+				parsed.data.direction,
+				input,
+			);
+			return { output_b64: output.toString("base64"), json };
+		} catch (err) {
+			return reply.code(422).send({
+				error: "decode-failed",
+				message: err instanceof Error ? err.message : String(err),
+			});
+		}
+	});
+}
