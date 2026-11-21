@@ -240,9 +240,15 @@ export function ChatTab({ run, pinFlow }: Props) {
 		run((async () => setModels((await api.listChatModels(kind)).models))());
 	};
 
-	// commit: engine rebuilds the provider for (modelKind, model)
+	// commit: engine rebuilds the provider for (modelKind, model). The PUT
+	// replies { provider: ChatProviderInfo } — unwrap it, or the pickers'
+	// `configured === true` check reads undefined and hides them (found by
+	// the 2026-11-21 Playwright pass: pickers vanished on every model switch).
 	const changeModel = (model: string) => {
-		run((async () => setProvider(await api.setChatModel(model, modelKind)))());
+		run(
+			(async () =>
+				setProvider((await api.setChatModel(model, modelKind)).provider))(),
+		);
 	};
 
 	// Re-fetch the provider descriptor — the engine may have restarted (or
