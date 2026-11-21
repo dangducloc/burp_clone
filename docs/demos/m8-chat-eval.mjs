@@ -7,8 +7,6 @@
 //   node docs/demos/m8-chat-eval.mjs                 # nim, original 15, thr 90%
 //   node docs/demos/m8-chat-eval.mjs --set full      # all 50
 //   node docs/demos/m8-chat-eval.mjs --provider local --model qwen3:8b
-//   node docs/demos/m8-chat-eval.mjs --provider cloudflare           # gpt-oss-120b
-//   node docs/demos/m8-chat-eval.mjs --provider cloudflare --model @cf/openai/gpt-oss-20b
 //   node docs/demos/m8-chat-eval.mjs --db data/proxy.sqlite --threshold 70
 //
 // The default DB is the S1 crawl the question set was written against
@@ -63,15 +61,10 @@ if (!existsSync(dbPath)) {
 if (flagValue("--provider") === "local") {
 	process.env.BC_LLM_PROVIDER = "local";
 }
-if (flagValue("--provider") === "cloudflare") {
-	process.env.BC_LLM_PROVIDER = "cloudflare";
-}
 const modelFlag = flagValue("--model");
 if (modelFlag !== undefined) {
 	if (process.env.BC_LLM_PROVIDER === "local") {
 		process.env.BC_LOCAL_MODEL = modelFlag;
-	} else if (process.env.BC_LLM_PROVIDER === "cloudflare") {
-		process.env.BC_CF_MODEL = modelFlag;
 	} else {
 		process.env.BC_NIM_MODEL = modelFlag;
 	}
@@ -80,7 +73,7 @@ if (modelFlag !== undefined) {
 const provider = makeProviderFromEnv();
 if (provider === null) {
 	console.error(
-		"no LLM provider configured — set NVIDIA_API_KEY (nim, default), or BC_LLM_PROVIDER=local + BC_LOCAL_MODEL, or BC_LLM_PROVIDER=cloudflare + CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_API_TOKEN",
+		"no LLM provider configured — set NVIDIA_API_KEY (nim, default), or BC_LLM_PROVIDER=local + BC_LOCAL_MODEL",
 	);
 	process.exit(2);
 }
@@ -100,15 +93,12 @@ console.log(
  * A failure that says nothing about answer quality: the provider was
  * unreachable, hung or dropped the stream. NIM does this (ADR-S1: "usable but
  * flaky"), and counting it as a wrong answer turns a network blip into a gate
- * failure — so it is retried once and reported separately. "empty final
- * answer" is the cloudflare provider giving up after two consecutive 200s
- * with an empty gpt-oss final channel (2026-11-21) — equally silent about
- * answer quality.
+ * failure — so it is retried once and reported separately.
  * @param {unknown} err
  * @returns {boolean}
  */
 function isProviderError(err) {
-	return /TimeoutError|AI_APICallError|AI_RetryError|ECONNRESET|ENOTFOUND|ETIMEDOUT|ECONNREFUSED|fetch failed|aborted due to timeout|empty final answer/i.test(
+	return /TimeoutError|AI_APICallError|AI_RetryError|ECONNRESET|ENOTFOUND|ETIMEDOUT|ECONNREFUSED|fetch failed|aborted due to timeout/i.test(
 		String(err),
 	);
 }

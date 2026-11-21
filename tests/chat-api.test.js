@@ -263,7 +263,6 @@ describe("chat provider + model selection", () => {
 			providerAvailability: () => ({
 				nim: true,
 				local: true,
-				cloudflare: false,
 			}),
 		});
 		return { a: createApiApp({ db, chat }), db };
@@ -278,7 +277,6 @@ describe("chat provider + model selection", () => {
 		expect(res.json().available).toEqual({
 			nim: true,
 			local: true,
-			cloudflare: false,
 		});
 	});
 

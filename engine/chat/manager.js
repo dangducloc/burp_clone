@@ -173,8 +173,6 @@ export class ChatManager {
 		return {
 			nim: buildProviderConfig("nim", undefined, process.env) !== null,
 			local: buildProviderConfig("local", undefined, process.env) !== null,
-			cloudflare:
-				buildProviderConfig("cloudflare", undefined, process.env) !== null,
 		};
 	}
 

@@ -32,7 +32,7 @@ export function registerChatRoutes(app, deps) {
 			.min(1)
 			.max(200)
 			.regex(/^[A-Za-z0-9._@:/-]+$/),
-		provider: z.enum(["nim", "local", "cloudflare"]).optional(),
+		provider: z.enum(["nim", "local"]).optional(),
 	});
 	/** REST is snake_case, the manager is camelCase — one explicit mapping. */
 	const toSendMessage = (
@@ -71,7 +71,7 @@ export function registerChatRoutes(app, deps) {
 		const requested = /** @type {any} */ (q?.provider);
 		const current = chat.getProvider()?.id;
 		const kind =
-			requested === "nim" || requested === "local" || requested === "cloudflare"
+			requested === "nim" || requested === "local"
 				? requested
 				: (current ?? "nim");
 		try {

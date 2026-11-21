@@ -1,24 +1,23 @@
 // LLM providers for the chatbot (M8) — the only place the Vercel AI SDK is
 // imported, so SDK API drift stays contained here.
 //
-// Three provider kinds; two ride @ai-sdk/openai-compatible (the plan's
-// "one cloud + one local" requirement), the third is a plain fetch client:
+// Two provider kinds, both riding @ai-sdk/openai-compatible (the plan's
+// "one cloud + one local" requirement):
 //   - "nim":        NVIDIA NIM (build.nvidia.com) — S1's best model was
 //                   z-ai/glm-5.3-flash here
 //   - "local":      any OpenAI-compatible local server (Ollama, LM Studio, …)
-//   - "cloudflare": Workers AI's /ai/v1 endpoint — REJECTS the AI SDK's
-//                   array-part message contents (400 "'array' not in
-//                   'string'", found by the M8 eval), so it gets a fetch
-//                   client that converts to plain-string messages itself,
-//                   like the S1 spike did (spikes/s1_chatbot_har/provider.mjs,
-//                   deleted 2026-11-12)
+//
+// A third kind, "cloudflare" (Workers AI), lived here from 2026-11-11 to
+// 2026-11-21 and was removed (ADR-21): the free-tier quota made it a poor
+// daily driver and the gpt-oss harmony channel kept needing endpoint-specific
+// salvage patches. Its eval history survives in PLAN.md.
 //
 // Configuration comes from the environment: .env is loaded by `bc` itself
 // (engine/bin/bc.js calls process.loadEnvFile), spike scripts may still use
 // node --env-file. Provider requests carry a hard timeout (S1 lesson: NIM
 // models hung past 120 s that day).
 //
-//   BC_LLM_PROVIDER      "nim" (default) | "local" | "cloudflare"
+//   BC_LLM_PROVIDER      "nim" (default) | "local"
 //   NVIDIA_API_KEY       NIM key (the misspelled NVDIA_NIM_API_KEY in .env
 //                        is tolerated as a fallback, same as the spike)
 //   BC_NIM_BASE_URL      default https://integrate.api.nvidia.com/v1
@@ -26,28 +25,15 @@
 //   BC_LOCAL_BASE_URL    default http://127.0.0.1:11434/v1 (Ollama)
 //   BC_LOCAL_API_KEY     optional (most local servers want none)
 //   BC_LOCAL_MODEL       required for "local" — e.g. qwen3:8b
-//   CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN   required for "cloudflare"
-//   BC_CF_BASE_URL       default .../accounts/<id>/ai/v1 (derived from the id)
-//   BC_CF_MODEL          default @cf/openai/gpt-oss-120b
 //   BC_LLM_TIMEOUT_MS    default 120000
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 // ai v7 renamed v5's stepCountIs → isStepCount (verified against the
 // installed ai@7.0.166 d.ts)
 import { isStepCount, streamText, tool } from "ai";
-import {
-	enrichProviderError,
-	makeCloudflareProvider,
-	salvageHarmony,
-} from "./cloudflare.js";
-
-// the Cloudflare provider and its two shape fixes live in ./cloudflare.js;
-// re-exported so `agent/providers/index.js` stays the single import surface
-export { enrichProviderError, makeCloudflareProvider, salvageHarmony };
 
 const NIM_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const NIM_DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 const LOCAL_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
-const CF_DEFAULT_MODEL = "@cf/openai/gpt-oss-120b";
 // 120 s (the S1 anti-hang bound) is too tight for reasoning models —
 // deepseek-v4.1-flash legitimately ran past it mid-chat with a 15.7 KB
 // tool result in context (Playwright retest 2026-11-11). 5 min still
@@ -58,8 +44,7 @@ const DEFAULT_TIMEOUT_MS = 300000;
  * Provider kinds the chat can run on, all OpenAI-compatible:
  *   - "nim":        NVIDIA NIM (build.nvidia.com)
  *   - "local":      any OpenAI-compatible local server (Ollama, LM Studio, …)
- *   - "cloudflare": Workers AI's /ai/v1 endpoint
- * @typedef {"nim" | "local" | "cloudflare"} ProviderKind
+ * @typedef {"nim" | "local"} ProviderKind
  */
 
 /**
@@ -83,24 +68,6 @@ export function buildProviderConfig(kind, model, env = process.env) {
 			model: m,
 			baseURL: env.BC_LOCAL_BASE_URL ?? LOCAL_DEFAULT_BASE_URL,
 			apiKey: env.BC_LOCAL_API_KEY ?? "",
-			timeoutMs,
-		};
-	}
-	if (kind === "cloudflare") {
-		// Workers AI's OpenAI-compatible endpoint; same shape as the S1
-		// spike's cloudflare provider (spikes/s1_chatbot_har/provider.mjs,
-		// deleted 2026-11-12)
-		const account = env.CLOUDFLARE_ACCOUNT_ID;
-		const apiKey = env.CLOUDFLARE_API_TOKEN;
-		if (!account || !apiKey) return null;
-		return {
-			kind,
-			id: "cloudflare",
-			model: model ?? env.BC_CF_MODEL ?? CF_DEFAULT_MODEL,
-			baseURL:
-				env.BC_CF_BASE_URL ??
-				`https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1`,
-			apiKey,
 			timeoutMs,
 		};
 	}
@@ -141,11 +108,30 @@ export function providerEndpoint(kind, env = process.env) {
  *   null when the selected provider is not usable (missing key / model)
  */
 export function providerConfigFromEnv(env = process.env) {
-	const kind =
-		env.BC_LLM_PROVIDER === "local" || env.BC_LLM_PROVIDER === "cloudflare"
-			? env.BC_LLM_PROVIDER
-			: "nim";
+	const kind = env.BC_LLM_PROVIDER === "local" ? "local" : "nim";
 	return buildProviderConfig(kind, undefined, env);
+}
+
+/**
+ * Makes provider HTTP failures actionable in the chat banner: a 404 from a
+ * model-invocation endpoint almost always means the ACCOUNT cannot use that
+ * model (NIM lists catalog entries the account has not enabled — the M8
+ * retest hit this with kimi-k2.6), which otherwise surfaces as a bare
+ * "Not Found" and reads like a broken route. Lived in the removed cloudflare
+ * provider until ADR-21; the SDK providers use it too.
+ * @param {unknown} err
+ * @param {{ id: string, model: string }} config
+ * @returns {Error}
+ */
+export function enrichProviderError(err, config) {
+	const e = /** @type {any} */ (err);
+	const status = e?.statusCode ?? e?.status;
+	if (status === 404) {
+		return new Error(
+			`model "${config.model}" is not available on ${config.id} (404) — enable it for this account or pick another model`,
+		);
+	}
+	return err instanceof Error ? err : new Error(String(err));
 }
 
 /**
@@ -158,9 +144,6 @@ export function providerConfigFromEnv(env = process.env) {
  * @returns {import("../loop.js").LLMProvider}
  */
 export function makeProvider(config) {
-	if (config.kind === "cloudflare") {
-		return makeCloudflareProvider(config);
-	}
 	const openai = createOpenAICompatible({
 		name: config.id,
 		baseURL: config.baseURL,
