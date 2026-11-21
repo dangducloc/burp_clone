@@ -1,5 +1,6 @@
-// Cloudflare Workers AI provider + its two shape fixes (extracted from
-// providers/index.js so the barrel stays under the 400-line rule).
+// Cloudflare Workers AI provider + its endpoint fixes (extracted from
+// providers/index.js so the barrel stays under the 400-line rule): the
+// wire-message converter, harmony salvage, and the empty-final retry below.
 //
 // Workers AI's /ai/v1 endpoint REJECTS the AI SDK's array-part message
 // contents (400 "'array' not in 'string'", found by the M8 eval), so it gets a
@@ -61,8 +62,10 @@ function toWireMessages(m) {
  * into content wrapped in channel markers ("<|channel|>analysis…",
  * "<|start|>assistant…<|message|>…") and intended tool calls leak as raw
  * text ("to=functions NAME{…}<|call|>"). Conservative: content without
- * harmony markers is returned untouched, and leaked tool calls are only
- * salvaged when the endpoint surfaced none (avoids double execution).
+ * harmony markers is returned untouched unless it IS the leak (a bare
+ * "to=functions NAME" line with no arguments at all — 2026-11-21 retest),
+ * and leaked tool calls are only salvaged when the endpoint surfaced none
+ * (avoids double execution).
  * @param {string} content
  * @param {boolean} hasToolCalls
  * @returns {{ text: string, toolCalls: Array<{ id: string, name: string, input: any }> }}
@@ -106,6 +109,26 @@ export function salvageHarmony(content, hasToolCalls) {
 		text = text.slice(endIdx + "<|end|>".length);
 	}
 	text = text.replaceAll(/<\|[^|]*\|>/g, "").trim();
+	// Bare leaked call with no arguments and no call marker (2026-11-21
+	// retest: "commentary to=functions.search_history json" as the WHOLE
+	// content): `{}` is the faithful reading — no arguments were emitted. If
+	// the tool requires them, the loop surfaces a tool error and the model
+	// retries properly; ending the run with this text as the "answer" would
+	// be guaranteed wrong.
+	if (salvaged.length === 0 && !hasToolCalls) {
+		const bare =
+			/^(?:assistant|commentary)?\s*to=functions[.\s]+([A-Za-z0-9_]+)(?:\s+json)?\s*$/.exec(
+				text,
+			);
+		if (bare) {
+			salvaged.push({
+				id: `salvaged-${salvaged.length + 1}`,
+				name: bare[1],
+				input: {},
+			});
+			text = "";
+		}
+	}
 	return { text, toolCalls: salvaged };
 }
 
@@ -169,60 +192,85 @@ export function makeCloudflareProvider(config) {
 				}));
 				body.tool_choice = "auto";
 			}
-			const timeout = AbortSignal.timeout(config.timeoutMs);
-			const res = await fetch(`${config.baseURL}/chat/completions`, {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					authorization: `Bearer ${config.apiKey}`,
-				},
-				body: JSON.stringify(body),
-				signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-			});
-			const text = await res.text();
-			if (!res.ok) {
-				throw enrichProviderError(
-					Object.assign(
-						new Error(`cloudflare ${res.status}: ${text.slice(0, 400)}`),
-						{
-							status: res.status,
-						},
-					),
-					config,
+			/** One HTTP round: call the endpoint, parse, salvage, classify. */
+			const attempt = async () => {
+				const timeout = AbortSignal.timeout(config.timeoutMs);
+				const res = await fetch(`${config.baseURL}/chat/completions`, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						authorization: `Bearer ${config.apiKey}`,
+					},
+					body: JSON.stringify(body),
+					signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+				});
+				const text = await res.text();
+				if (!res.ok) {
+					throw enrichProviderError(
+						Object.assign(
+							new Error(`cloudflare ${res.status}: ${text.slice(0, 400)}`),
+							{
+								status: res.status,
+							},
+						),
+						config,
+					);
+				}
+				const json = /** @type {any} */ (JSON.parse(text));
+				const choice = json.choices?.[0]?.message ?? {};
+				const toolCalls = (choice.tool_calls ?? []).map(
+					(/** @type {any} */ c) => {
+						let input = {};
+						try {
+							input = JSON.parse(c.function?.arguments ?? "{}");
+						} catch {
+							// malformed arguments JSON — the loop reports it as a tool error
+							input = {};
+						}
+						return {
+							id: String(c.id),
+							name: String(c.function?.name),
+							input,
+						};
+					},
 				);
-			}
-			const json = /** @type {any} */ (JSON.parse(text));
-			const choice = json.choices?.[0]?.message ?? {};
-			const toolCalls = (choice.tool_calls ?? []).map(
-				(/** @type {any} */ c) => {
-					let input = {};
-					try {
-						input = JSON.parse(c.function?.arguments ?? "{}");
-					} catch {
-						// malformed arguments JSON — the loop reports it as a tool error
-						input = {};
-					}
-					return {
-						id: String(c.id),
-						name: String(c.function?.name),
-						input,
-					};
-				},
-			);
-			const answer = typeof choice.content === "string" ? choice.content : "";
-			const salvaged = salvageHarmony(answer, toolCalls.length > 0);
-			const finalCalls =
-				salvaged.toolCalls.length > 0 ? salvaged.toolCalls : toolCalls;
-			const finalText = salvaged.toolCalls.length > 0 ? "" : salvaged.text;
-			if (finalText !== "") onDelta?.(finalText);
-			return {
-				text: finalText,
-				toolCalls: finalCalls,
-				usage: {
-					promptTokens: Number(json.usage?.prompt_tokens ?? 0),
-					completionTokens: Number(json.usage?.completion_tokens ?? 0),
-				},
+				const answer = typeof choice.content === "string" ? choice.content : "";
+				const salvaged = salvageHarmony(answer, toolCalls.length > 0);
+				const finalCalls =
+					salvaged.toolCalls.length > 0 ? salvaged.toolCalls : toolCalls;
+				const finalText = salvaged.toolCalls.length > 0 ? "" : salvaged.text;
+				return {
+					text: finalText,
+					toolCalls: finalCalls,
+					usage: {
+						promptTokens: Number(json.usage?.prompt_tokens ?? 0),
+						completionTokens: Number(json.usage?.completion_tokens ?? 0),
+					},
+				};
 			};
+			let step = await attempt();
+			if (step.toolCalls.length === 0 && step.text === "") {
+				// M8 eval retest (2026-11-21): the endpoint sometimes answers 200
+				// with an EMPTY final channel — no content and no harmony markers,
+				// so salvageHarmony has nothing to recover. One clean retry; if it
+				// is still empty, fail loudly instead of handing the loop a
+				// meaningless terminal step. A pure tool-call round with empty
+				// text is normal and never retried.
+				const first = step;
+				step = await attempt();
+				step.usage = {
+					promptTokens: first.usage.promptTokens + step.usage.promptTokens,
+					completionTokens:
+						first.usage.completionTokens + step.usage.completionTokens,
+				};
+				if (step.toolCalls.length === 0 && step.text === "") {
+					throw new Error(
+						`cloudflare empty final answer from ${config.model} on two consecutive attempts`,
+					);
+				}
+			}
+			if (step.text !== "") onDelta?.(step.text);
+			return step;
 		},
 	};
 }

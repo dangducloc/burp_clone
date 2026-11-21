@@ -100,12 +100,15 @@ console.log(
  * A failure that says nothing about answer quality: the provider was
  * unreachable, hung or dropped the stream. NIM does this (ADR-S1: "usable but
  * flaky"), and counting it as a wrong answer turns a network blip into a gate
- * failure — so it is retried once and reported separately.
+ * failure — so it is retried once and reported separately. "empty final
+ * answer" is the cloudflare provider giving up after two consecutive 200s
+ * with an empty gpt-oss final channel (2026-11-21) — equally silent about
+ * answer quality.
  * @param {unknown} err
  * @returns {boolean}
  */
 function isProviderError(err) {
-	return /TimeoutError|AI_APICallError|AI_RetryError|ECONNRESET|ENOTFOUND|ETIMEDOUT|ECONNREFUSED|fetch failed|aborted due to timeout/i.test(
+	return /TimeoutError|AI_APICallError|AI_RetryError|ECONNRESET|ENOTFOUND|ETIMEDOUT|ECONNREFUSED|fetch failed|aborted due to timeout|empty final answer/i.test(
 		String(err),
 	);
 }

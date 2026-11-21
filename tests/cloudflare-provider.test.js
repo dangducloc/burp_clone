@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	enrichProviderError,
+	makeCloudflareProvider,
 	salvageHarmony,
 } from "../agent/providers/index.js";
 
@@ -87,5 +88,115 @@ describe("salvageHarmony (cloudflare gpt-oss)", () => {
 		const out = salvageHarmony(leaked, false);
 		expect(out.toolCalls).toEqual([]);
 		expect(out.text).toContain("diff_responses");
+	});
+
+	it("recovers a bare leaked call with no arguments and no call marker", () => {
+		// real sample from the 2026-11-21 retest run — the whole content is
+		// the leak: no JSON body, no <|call|> marker
+		const leaked = "commentary to=functions.search_history json";
+		const out = salvageHarmony(leaked, false);
+		expect(out.toolCalls).toEqual([
+			{ id: "salvaged-1", name: "search_history", input: {} },
+		]);
+		expect(out.text).toBe("");
+	});
+});
+
+// The endpoint sometimes answers 200 with an EMPTY final channel (M8 eval
+// retest, 2026-11-21): no content, no harmony markers — nothing to salvage.
+// The provider retries the round once and only fails after a second empty
+// final; a pure tool-call round with empty text is normal and never retried.
+describe("empty final answer retry (cloudflare gpt-oss)", () => {
+	const config = {
+		id: "cloudflare",
+		model: "@cf/openai/gpt-oss-120b",
+		baseURL: "https://example.test/ai/v1",
+		apiKey: "k",
+		timeoutMs: 1_000,
+	};
+
+	/** @param {any[]} payloads 200 JSON bodies, one per HTTP call */
+	function fakeEndpoint(payloads) {
+		const calls = vi.fn();
+		let n = 0;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(() => {
+				calls();
+				const payload = payloads[Math.min(n++, payloads.length - 1)];
+				return Promise.resolve(new Response(JSON.stringify(payload)));
+			}),
+		);
+		return calls;
+	}
+
+	const respond = () =>
+		makeCloudflareProvider(config).respond({
+			messages: [{ role: "user", content: "q" }],
+			tools: [],
+		});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("retries once when the final answer comes back empty, then succeeds", async () => {
+		const calls = fakeEndpoint([
+			{ choices: [{ message: { content: "", role: "assistant" } }] },
+			{ choices: [{ message: { content: "The balance is 0." } }] },
+		]);
+		const out = await respond();
+		expect(calls).toHaveBeenCalledTimes(2);
+		expect(out.text).toBe("The balance is 0.");
+		expect(out.toolCalls).toEqual([]);
+	});
+
+	it("throws after two consecutive empty finals instead of ending the loop silently", async () => {
+		const calls = fakeEndpoint([
+			{ choices: [{ message: { content: "" } }] },
+			{ choices: [{ message: { content: "" } }] },
+		]);
+		await expect(respond()).rejects.toThrow(/empty final answer/);
+		expect(calls).toHaveBeenCalledTimes(2);
+	});
+
+	it("sums usage across both attempts", async () => {
+		fakeEndpoint([
+			{
+				choices: [{ message: { content: "" } }],
+				usage: { prompt_tokens: 10, completion_tokens: 5 },
+			},
+			{
+				choices: [{ message: { content: "ok" } }],
+				usage: { prompt_tokens: 10, completion_tokens: 7 },
+			},
+		]);
+		const out = await respond();
+		expect(out.usage).toEqual({ promptTokens: 20, completionTokens: 12 });
+	});
+
+	it("never retries a normal tool-call round with empty text", async () => {
+		const calls = fakeEndpoint([
+			{
+				choices: [
+					{
+						message: {
+							content: "",
+							tool_calls: [
+								{
+									id: "call-1",
+									function: { name: "search_history", arguments: '{"q":"x"}' },
+								},
+							],
+						},
+					},
+				],
+			},
+		]);
+		const out = await respond();
+		expect(calls).toHaveBeenCalledTimes(1);
+		expect(out.toolCalls).toEqual([
+			{ id: "call-1", name: "search_history", input: { q: "x" } },
+		]);
 	});
 });

@@ -42,7 +42,7 @@ import {
 
 // the Cloudflare provider and its two shape fixes live in ./cloudflare.js;
 // re-exported so `agent/providers/index.js` stays the single import surface
-export { enrichProviderError, salvageHarmony };
+export { enrichProviderError, makeCloudflareProvider, salvageHarmony };
 
 const NIM_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const NIM_DEFAULT_MODEL = "z-ai/glm-5.3-flash";
