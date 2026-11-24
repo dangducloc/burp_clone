@@ -56,6 +56,7 @@ The UI opens with `bc serve` running; the **Open Browser** button then launches 
 | Export | `POST /v1/export` with `{ flow_id, format: "curl" \| "python" }` — byte-exact: base64 body, duplicate headers kept, chunked bodies de-framed |
 | Hooks (observe-only, ADR-14) | `GET/POST /v1/hooks`, `PATCH/DELETE /v1/hooks/:id` — webhooks get a JSON snapshot, credential headers are redacted by default; the config survives a restart |
 | MCP server | `pnpm bc mcp` — stdio server with the same tools as the REST API; out-of-scope sends are refused by the engine and audited |
+| Agent definitions | `GET/POST /v1/agents`, `GET/PUT/DELETE /v1/agents/:id`; Chat sessions select one via `PUT /v1/chat/sessions/:id/agent` |
 
 ## Post-MVP backlog
 
