@@ -5,12 +5,14 @@
 // mode: the model names a recorded flow and a mutation, and the engine turns
 // that into the exact bytes that will be confirmed, hashed, approved and sent.
 
-import { findHeadEnd, parseRequest } from "../http/parser.js";
+import { parseRequest } from "../http/parser.js";
 import { serialize, syncContentLength } from "../http/serializer.js";
 import { decodeText } from "../store/blobs.js";
-import { getFlow, getFlowBody } from "../store/repo.js";
+import { getFlowBody } from "../store/repo.js";
 import { extractInsertionPoints, renderProbe } from "../tools/scanner/plan.js";
+import { baselineRequest } from "./baseline.js";
 import { documentBaseUrl, extractForms, selectForm } from "./context.js";
+import { resolvePlanStep } from "./scan.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
 /** @typedef {{ db: Database, blobStore: import("../store/blobs.js").BlobStore | null }} ToolCtx */
@@ -38,7 +40,7 @@ const CREDENTIAL_HEADERS = new Set([
 
 /**
  * Final bytes before timeout/source metadata are attached.
- * @typedef {{ raw: Buffer, scheme: "http" | "https", port?: number }} MaterializedWrite
+ * @typedef {{ raw: Buffer, scheme: "http" | "https", port?: number, sourceFlowId?: number }} MaterializedWrite
  */
 
 /**
@@ -54,55 +56,6 @@ const CREDENTIAL_HEADERS = new Set([
  */
 function refusal(code, message) {
 	return { code, message };
-}
-
-/**
- * Reconstructs one complete stored request. A missing head terminator is
- * repaired only for the replay copy; the stored flow stays immutable.
- * @param {ToolCtx} ctx
- * @param {number} flowId
- * @returns {{ flow: import("../store/repo.js").FlowRow, raw: Buffer } | WriteRefusal}
- */
-function baselineRequest(ctx, flowId) {
-	const flow = getFlow(ctx.db, flowId);
-	if (flow === undefined)
-		return refusal("baseline-not-found", `no flow ${flowId}`);
-	if (flow.state !== "complete") {
-		return refusal(
-			"baseline-not-replayable",
-			`flow ${flowId} is ${flow.state}`,
-		);
-	}
-	if (flow.req_body_truncated === 1) {
-		return refusal("baseline-truncated", `flow ${flowId} truncated body`);
-	}
-	const body = getFlowBody(ctx.db, ctx.blobStore, flowId, "req");
-	if (body === null && flow.req_body_ref !== null) {
-		return refusal(
-			"baseline-body-unavailable",
-			`flow ${flowId} body unavailable`,
-		);
-	}
-	if (body !== null && body.length !== flow.req_body_len) {
-		return refusal(
-			"baseline-body-mismatch",
-			`flow ${flowId} body length mismatch`,
-		);
-	}
-	let head = flow.req_head;
-	if (findHeadEnd(head) === -1) {
-		const eol = head.includes("\r\n") ? "\r\n\r\n" : "\n\n";
-		head = Buffer.concat([head, Buffer.from(eol, "latin1")]);
-	}
-	const raw = Buffer.concat([head, body ?? Buffer.alloc(0)]);
-	if (raw.length > MAX_RAW_BYTES) {
-		return refusal("baseline-too-large", "baseline exceeds 4 MiB");
-	}
-	const parsed = parseRequest(raw, { defaultBody: "until-close" });
-	if (parsed.warnings.includes("malformed-request-line")) {
-		return refusal("baseline-invalid", `flow ${flowId} malformed request line`);
-	}
-	return { flow, raw };
 }
 
 /**
@@ -329,7 +282,13 @@ export function resolveSendRequest(ctx, args) {
 		if ("code" in baseline) return baseline;
 		/** @type {MaterializedWrite | WriteRefusal} */
 		let materialized;
-		if (input.mutation?.op === "set_form") {
+		if (input.mutation?.op === "set_plan_step") {
+			materialized = resolvePlanStep(ctx, {
+				flow_id: input.flow_id,
+				plan_hash: input.mutation.plan_hash,
+				seq: input.mutation.seq,
+			});
+		} else if (input.mutation?.op === "set_form") {
 			materialized = applyFormMutation(
 				ctx,
 				baseline.flow,
@@ -353,7 +312,7 @@ export function resolveSendRequest(ctx, args) {
 			scheme: materialized.scheme,
 			port: materialized.port,
 			timeoutMs: input.timeout_ms ?? 10000,
-			sourceFlowId: baseline.flow.id,
+			sourceFlowId: materialized.sourceFlowId ?? baseline.flow.id,
 			mutation: input.mutation,
 		};
 	}

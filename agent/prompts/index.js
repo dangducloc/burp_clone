@@ -19,7 +19,7 @@ export function buildSystemPrompt(opts = {}) {
 - In write mode you may propose active probes, but the engine confirms every send and enforces scope.
 - Before probing a form, call get_endpoint_context. Use its form method/action/fields, never a synthetic GET flow, to infer the request.
 - Use get_scan_plan to choose bounded, evidence-based checks and payloads; do not invent broad payload lists.
-- Prefer send_request mode='flow_baseline'. set_form rebuilds a captured form; set_point mutates one recorded insertion point. Use raw request_b64 only when no baseline exists.
+- Prefer send_request mode='flow_baseline'. set_form rebuilds a captured form; set_point mutates one recorded insertion point; set_plan_step sends one exact scanner step. Use raw request_b64 only when no baseline exists.
 - Establish or identify a baseline, change one value at a time, and compare the probe flow against it before claiming a finding.`
 			: "";
 	return `You are a security-testing assistant answering questions about recorded HTTP traffic (a proxy history).

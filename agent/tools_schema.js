@@ -219,6 +219,16 @@ export const REQUEST_MUTATION_INPUT = z.discriminatedUnion("op", [
 			.optional()
 			.describe("overrides for named form fields; other defaults are kept"),
 	}),
+	z.object({
+		op: z.literal("set_plan_step"),
+		plan_hash: z.string().length(64).describe("hash returned by get_scan_plan"),
+		seq: z
+			.number()
+			.int()
+			.min(0)
+			.max(10000)
+			.describe("step sequence from get_scan_plan"),
+	}),
 ]);
 
 export const FLOW_BASELINE_INPUT = z.object({
@@ -245,8 +255,8 @@ export const WRITE_TOOLS = [
 			"Send one HTTP request. Write tool: requires write mode and user approval of " +
 			"the exact materialized bytes via a confirmation card — the turn pauses until " +
 			"they decide. Out-of-scope targets are refused by the engine. " +
-			"Prefer mode='flow_baseline': set_point replaces one insertion point from a recorded " +
-			"request, while set_form rebuilds a captured HTML form with its real method/action/fields. " +
+			"Prefer mode='flow_baseline': set_form rebuilds a captured HTML form, set_point replaces " +
+			"one recorded insertion point, and set_plan_step sends one exact evidence-based scanner step. " +
 			"Use mode='raw' only when no recorded baseline exists.",
 		parameters: SEND_REQUEST_INPUT,
 	},

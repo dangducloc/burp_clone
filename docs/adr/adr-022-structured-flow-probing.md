@@ -76,8 +76,9 @@ mutated request.
   bodies, chunked-body rebuilding, multiple simultaneous mutations and live
   discovery remain future work.
 - `get_scan_plan` exposes the Scanner's evidence-based plan as a read-only
-  context tool. It plans checks and payloads, but never starts a scan or sends
-  the baseline; Agent tasks remain read-only by construction.
+  context tool. `send_request` can then materialize one exact step with
+  `set_plan_step`; the engine rebuilds and hash-verifies the plan, and the user
+  confirms each wire request. It still never starts an unattended scan.
 - Agent tasks remain read-only by construction; this ADR does not grant them a
   write tool.
 
