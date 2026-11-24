@@ -10,6 +10,7 @@ export interface ChatSession {
 	write_used: number;
 	/** Max approved sends per session (engine-enforced budget). */
 	write_limit: number;
+	agent_id: number | null;
 }
 
 /** What a confirmation card shows: the exact bytes about to be sent. */

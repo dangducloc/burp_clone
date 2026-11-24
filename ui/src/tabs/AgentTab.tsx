@@ -1,274 +1,262 @@
 import { useCallback, useEffect, useState } from "react";
-import { Markdown } from "../components/Markdown";
 import { api } from "../lib/api";
-import { Icon } from "../lib/icons";
-import type { AgentStep, AgentTask } from "../lib/types";
+import type { AgentDef, AgentDefInput } from "../lib/types";
+
+const emptyForm: AgentDefInput = {
+	name: "",
+	description: "",
+	system_prompt:
+		"You are a security-testing assistant. Answer from recorded HTTP traffic, cite flow ids, and require evidence before claiming a finding.",
+	write_enabled: false,
+	max_rounds: 12,
+	output_budget_bytes: 16384,
+};
 
 /**
- * The multi-step agent (post-MVP backlog, ADR-20).
- *
- * A task is one goal the agent works on its own: it chains the read tools
- * across rounds and lands a structured report. The tab shows the journal as
- * it fills — the run streams step events, the list re-reads on every bump.
- * Tasks are read-only by construction: the model never sees a send tool,
- * so nothing here can touch a target (writes stay in Chat, behind the
- * confirmation card).
+ * Agent definitions are reusable Chat personas. The tab manages them; a Chat
+ * session selects one and the engine applies its prompt/tool policy.
  */
-
-const STATUS_CLASS: Record<AgentTask["status"], string> = {
-	pending: "agent-st-pending",
-	running: "agent-st-running",
-	done: "agent-st-done",
-	error: "agent-st-error",
-	cancelled: "agent-st-cancelled",
-};
-
-const STEP_CLASS: Record<AgentStep["kind"], string> = {
-	"tool-call": "agent-step-call",
-	"tool-result": "agent-step-result",
-	report: "agent-step-report",
-};
-
-export function AgentTab({
-	run,
-	version,
-}: {
-	run: (p: Promise<unknown>) => void;
-	/** Bumped when the engine reports task progress. */
-	version: number;
-}) {
-	const [goal, setGoal] = useState("");
-	const [stepLimit, setStepLimit] = useState("25");
-	const [tasks, setTasks] = useState<AgentTask[]>([]);
-	const [activeId, setActiveId] = useState<number | null>(null);
-	const [detail, setDetail] = useState<{
-		task: AgentTask;
-		steps: AgentStep[];
-	} | null>(null);
+export function AgentTab({ run }: { run: (p: Promise<unknown>) => void }) {
+	const [agents, setAgents] = useState<AgentDef[]>([]);
+	const [selectedId, setSelectedId] = useState<number | null>(null);
+	const [form, setForm] = useState<AgentDefInput>(emptyForm);
+	const [editing, setEditing] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
-	const refreshTasks = useCallback(async () => {
-		const data = await api.listAgentTasks();
-		setTasks(data.tasks);
-		setActiveId((current) => current ?? data.tasks[0]?.id ?? null);
+	const refresh = useCallback(async () => {
+		const data = await api.listAgents();
+		setAgents(data.agents);
+		setSelectedId((current) => current ?? data.agents[0]?.id ?? null);
 	}, []);
 
-	// every agent event bumps `version`: the list and the open journal follow
-	// the run without polling
 	useEffect(() => {
-		void version;
-		run(refreshTasks());
-	}, [refreshTasks, run, version]);
+		run(refresh());
+	}, [refresh, run]);
 
 	useEffect(() => {
-		// `version` is the re-read trigger when the engine reports progress
-		void version;
-		if (activeId === null) {
-			setDetail(null);
+		if (selectedId === null) {
+			setForm(emptyForm);
+			setEditing(false);
 			return;
 		}
 		run(
 			api
-				.getAgentTask(activeId)
-				.then((data) => setDetail(data))
-				.catch(() => setDetail(null)),
+				.getAgent(selectedId)
+				.then(({ agent }) =>
+					setForm({
+						name: agent.name,
+						description: agent.description,
+						system_prompt: agent.system_prompt,
+						write_enabled: agent.write_enabled,
+						max_rounds: agent.max_rounds,
+						output_budget_bytes: agent.output_budget_bytes,
+					}),
+				)
+				.catch(() => setSelectedId(null)),
 		);
-	}, [activeId, version, run]);
+	}, [selectedId, run]);
 
-	const launch = useCallback(() => {
-		if (goal.trim() === "") return;
+	const save = () => {
+		if (form.name.trim() === "" || form.system_prompt.trim() === "") return;
+		const body: AgentDefInput = {
+			...form,
+			name: form.name.trim(),
+			description: form.description.trim(),
+			system_prompt: form.system_prompt.trim(),
+		};
 		setError(null);
-		const parsedLimit = Number(stepLimit);
 		run(
-			api
-				.createAgentTask({
-					goal: goal.trim(),
-					...(Number.isInteger(parsedLimit) && parsedLimit > 0
-						? { step_limit: parsedLimit }
-						: {}),
-				})
-				.then((data) => {
-					setGoal("");
-					setActiveId(data.task.id);
-					return refreshTasks();
+			(editing && selectedId !== null
+				? api.updateAgent(selectedId, body)
+				: api.createAgent(body)
+			)
+				.then(({ agent }) => {
+					setSelectedId(agent.id);
+					return refresh();
 				})
 				.catch((err: unknown) =>
 					setError(err instanceof Error ? err.message : String(err)),
 				),
 		);
-	}, [goal, stepLimit, refreshTasks, run]);
+	};
 
-	const cancel = useCallback(
-		(id: number) => {
-			run(
-				api
-					.cancelAgentTask(id)
-					.then(() => refreshTasks())
-					.catch(() => undefined),
-			);
-		},
-		[refreshTasks, run],
-	);
+	const remove = (id: number) => {
+		run(
+			api
+				.deleteAgent(id)
+				.then(() => {
+					setSelectedId(null);
+					return refresh();
+				})
+				.catch((err: unknown) =>
+					setError(err instanceof Error ? err.message : String(err)),
+				),
+		);
+	};
 
-	const remove = useCallback(
-		(id: number) => {
-			run(
-				api
-					.deleteAgentTask(id)
-					.then(() => {
-						setActiveId((current) => (current === id ? null : current));
-						return refreshTasks();
-					})
-					.catch(() => undefined),
-			);
-		},
-		[refreshTasks, run],
-	);
+	const startNew = () => {
+		setSelectedId(null);
+		setForm(emptyForm);
+		setEditing(false);
+	};
 
 	return (
 		<div className="agent-root">
 			<div className="agent-col">
 				<div className="agent-composer">
 					<div className="agent-head">
-						New task
+						Agent definitions
 						<span className="muted">
-							read-only — the agent never sends requests
+							selected by Chat · writes still need the session lock
 						</span>
 					</div>
-					<textarea
-						className="agent-goal"
-						placeholder="e.g. Map every authentication endpoint in the recorded traffic and summarise how sessions are issued"
-						value={goal}
-						rows={3}
-						onChange={(e) => setGoal(e.target.value)}
-					/>
-					<div className="agent-row">
-						<label className="agent-field" htmlFor="agent-steps">
-							step budget
-							<input
-								id="agent-steps"
-								type="number"
-								min={1}
-								max={100}
-								value={stepLimit}
-								onChange={(e) => setStepLimit(e.target.value)}
-							/>
-						</label>
-						<button
-							type="button"
-							onClick={launch}
-							disabled={goal.trim() === ""}
-						>
-							Launch task
-						</button>
-					</div>
-					{error !== null && <div className="agent-error">{error}</div>}
-				</div>
-
-				<div className="agent-list">
-					{tasks.map((task) => {
-						const busy = task.status === "running" || task.status === "pending";
-						return (
+					<div className="agent-list">
+						{agents.map((agent) => (
 							<div
-								key={task.id}
-								className={`agent-task ${task.id === activeId ? "sel" : ""}`}
+								key={agent.id}
+								className={`agent-task ${agent.id === selectedId ? "sel" : ""}`}
 							>
 								<button
 									type="button"
 									className="agent-task-main"
-									aria-current={task.id === activeId ? "true" : undefined}
-									onClick={() => setActiveId(task.id)}
+									aria-current={agent.id === selectedId ? "true" : undefined}
+									onClick={() => setSelectedId(agent.id)}
 								>
-									<span className={`agent-status ${STATUS_CLASS[task.status]}`}>
-										{task.status}
+									<span
+										className={`agent-status ${
+											agent.write_enabled ? "agent-st-running" : "agent-st-done"
+										}`}
+									>
+										{agent.write_enabled ? "write" : "read"}
 									</span>
-									<span className="agent-goal-text">{task.goal}</span>
+									<span className="agent-goal-text">{agent.name}</span>
 									<span className="muted">
-										{task.steps_used}/{task.step_limit} steps
+										{agent.max_rounds} rounds ·{" "}
+										{Math.round(agent.output_budget_bytes / 1024)} KB
 									</span>
 								</button>
-								{busy ? (
-									<button
-										type="button"
-										className="icon-btn agent-act-btn"
-										aria-label="Cancel task"
-										title="Cancel task"
-										onClick={() => cancel(task.id)}
-									>
-										<Icon name="x" size={10} />
-									</button>
-								) : (
-									<button
-										type="button"
-										className="icon-btn agent-act-btn"
-										aria-label="Delete task"
-										title="Delete task"
-										onClick={() => remove(task.id)}
-									>
-										<Icon name="x" size={10} />
-									</button>
-								)}
+								<button
+									type="button"
+									className="icon-btn agent-act-btn"
+									aria-label={`Delete ${agent.name}`}
+									title="Delete agent definition"
+									onClick={() => remove(agent.id)}
+								>
+									×
+								</button>
 							</div>
-						);
-					})}
-					{tasks.length === 0 && (
-						<div className="agent-empty muted">
-							No tasks yet — describe a goal above.
-						</div>
-					)}
+						))}
+						{agents.length === 0 && (
+							<div className="agent-empty muted">No agent definitions yet.</div>
+						)}
+					</div>
+					<button type="button" onClick={startNew}>
+						New definition
+					</button>
 				</div>
 			</div>
 
 			<div className="agent-detail">
-				{detail === null ? (
-					<div className="agent-empty muted">Select a task.</div>
-				) : (
-					<>
-						<div className="agent-detail-head">
-							<span
-								className={`agent-status ${STATUS_CLASS[detail.task.status]}`}
-							>
-								{detail.task.status}
-							</span>
-							<span className="agent-goal-text">{detail.task.goal}</span>
-							{detail.task.usage !== null && (
-								<span className="muted">
-									{detail.task.usage.rounds} rounds ·{" "}
-									{detail.task.usage.promptTokens +
-										detail.task.usage.completionTokens}{" "}
-									tokens
-								</span>
-							)}
-						</div>
-						{detail.task.error !== null && (
-							<div className="agent-error">{detail.task.error}</div>
-						)}
-						<div className="agent-journal">
-							{detail.steps.map((step) =>
-								step.kind === "report" ? (
-									<div key={step.id} className="agent-report">
-										<div className="agent-report-label">report</div>
-										<Markdown text={step.content} />
-									</div>
-								) : (
-									<div
-										key={step.id}
-										className={`agent-step ${STEP_CLASS[step.kind]}`}
-									>
-										<span className="agent-step-name">
-											{step.kind === "tool-call" ? "→" : "←"} {step.name ?? ""}
-										</span>
-										<span className="agent-step-content">{step.content}</span>
-									</div>
-								),
-							)}
-							{detail.steps.length === 0 &&
-								detail.task.status === "running" && (
-									<div className="agent-empty muted">Working…</div>
-								)}
-						</div>
-					</>
-				)}
+				<div className="agent-detail-head">
+					<span>{editing ? "Edit definition" : "New definition"}</span>
+					{selectedId !== null && (
+						<button type="button" onClick={startNew}>
+							clear
+						</button>
+					)}
+				</div>
+				<div className="agent-composer">
+					<label className="agent-field" htmlFor="agent-name">
+						name
+						<input
+							id="agent-name"
+							value={form.name}
+							onChange={(e) =>
+								setForm((prev) => ({ ...prev, name: e.target.value }))
+							}
+						/>
+					</label>
+					<label className="agent-field" htmlFor="agent-description">
+						description
+						<input
+							id="agent-description"
+							value={form.description}
+							onChange={(e) =>
+								setForm((prev) => ({ ...prev, description: e.target.value }))
+							}
+						/>
+					</label>
+					<label className="agent-field" htmlFor="agent-prompt">
+						system prompt
+						<textarea
+							id="agent-prompt"
+							className="agent-goal"
+							rows={7}
+							value={form.system_prompt}
+							onChange={(e) =>
+								setForm((prev) => ({ ...prev, system_prompt: e.target.value }))
+							}
+						/>
+					</label>
+					<div className="agent-row">
+						<label className="agent-field" htmlFor="agent-rounds">
+							max rounds
+							<input
+								id="agent-rounds"
+								type="number"
+								min={1}
+								max={50}
+								value={form.max_rounds}
+								onChange={(e) =>
+									setForm((prev) => ({
+										...prev,
+										max_rounds: Number(e.target.value),
+									}))
+								}
+							/>
+						</label>
+						<label className="agent-field" htmlFor="agent-budget">
+							output budget (bytes)
+							<input
+								id="agent-budget"
+								type="number"
+								min={1024}
+								max={131072}
+								step={1024}
+								value={form.output_budget_bytes}
+								onChange={(e) =>
+									setForm((prev) => ({
+										...prev,
+										output_budget_bytes: Number(e.target.value),
+									}))
+								}
+							/>
+						</label>
+						<label className="agent-field agent-checkbox">
+							<input
+								type="checkbox"
+								checked={form.write_enabled === true}
+								onChange={(e) =>
+									setForm((prev) => ({
+										...prev,
+										write_enabled: e.target.checked,
+									}))
+								}
+							/>
+							allow write tools
+						</label>
+					</div>
+					{error !== null && <div className="agent-error">{error}</div>}
+					<button
+						type="button"
+						onClick={save}
+						disabled={
+							form.name.trim() === "" || form.system_prompt.trim() === ""
+						}
+					>
+						{editing ? "Save definition" : "Create definition"}
+					</button>
+				</div>
 			</div>
 		</div>
 	);

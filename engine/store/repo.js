@@ -185,6 +185,7 @@ function latestMigrationVersion(dir = MIGRATIONS_DIR) {
 	return Number(files.sort().at(-1)?.slice(0, 3) ?? 0);
 }
 
+export * from "./repo_agents.js";
 export * from "./repo_chat.js";
 export * from "./repo_events.js";
 export * from "./repo_flows.js";
@@ -193,4 +194,3 @@ export * from "./repo_macro.js";
 export * from "./repo_oast.js";
 export * from "./repo_passive.js";
 export * from "./repo_rules.js";
-export * from "./repo_scanner.js";

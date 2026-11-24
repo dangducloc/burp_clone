@@ -3,6 +3,7 @@ import { Markdown } from "../components/Markdown";
 import { api } from "../lib/api";
 import { Icon } from "../lib/icons";
 import type {
+	AgentDef,
 	ChatConfirmation,
 	ChatMessage,
 	ChatProviderInfo,
@@ -70,6 +71,8 @@ export function ChatTab({ run, pinFlow }: Props) {
 	const [modelKind, setModelKind] = useState<string>("nim");
 	const [availability, setAvailability] = useState<Record<string, boolean>>({});
 	const [sessions, setSessions] = useState<ChatSession[]>([]);
+	const [agents, setAgents] = useState<AgentDef[]>([]);
+	const [agentId, setAgentId] = useState<number | null>(null);
 	const [sessionId, setSessionId] = useState<number | null>(null);
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
 	const [pins, setPins] = useState<number[]>([]);
@@ -105,7 +108,13 @@ export function ChatTab({ run, pinFlow }: Props) {
 		run(
 			(async () => {
 				setProvider(await api.chatProvider());
-				setSessions((await api.listChatSessions()).sessions);
+				const [sessionData, agentData] = await Promise.all([
+					api.listChatSessions(),
+					api.listAgents(),
+				]);
+				setSessions(sessionData.sessions);
+				setAgents(agentData.agents);
+				setAgentId((current) => current ?? agentData.agents[0]?.id ?? null);
 				try {
 					const prov = await api.chatProviders();
 					setAvailability(prov.available);
@@ -244,6 +253,7 @@ export function ChatTab({ run, pinFlow }: Props) {
 			(async () => {
 				const s = await api.getChatSession(id);
 				setSessionId(id);
+				setAgentId(s.session.agent_id);
 				setMessages(s.messages);
 				setStreamError(null);
 				setFailedTurn(null);
@@ -265,6 +275,7 @@ export function ChatTab({ run, pinFlow }: Props) {
 
 	const newSession = () => {
 		setSessionId(null);
+		setAgentId(null);
 		setMessages([]);
 		setPins([]);
 		setStreamError(null);
@@ -283,6 +294,29 @@ export function ChatTab({ run, pinFlow }: Props) {
 		);
 	};
 
+	/** Persists the agent definition; a new session is created if needed. */
+	const selectAgent = (nextId: number | null) => {
+		if (streaming) return;
+		run(
+			(async () => {
+				let sid = sessionId;
+				if (sid === null) {
+					const created = await api.createChatSession(undefined, nextId);
+					sid = created.session.id;
+					setSessionId(sid);
+					setSessions((prev) => [created.session, ...prev]);
+					setAgentId(created.session.agent_id);
+					return;
+				}
+				const updated = await api.setChatSessionAgent(sid, nextId);
+				setAgentId(updated.session.agent_id);
+				setSessions((prev) =>
+					prev.map((s) => (s.id === sid ? updated.session : s)),
+				);
+			})(),
+		);
+	};
+
 	const stop = () => abortRef.current?.abort();
 
 	// M11: flip write mode. With no session yet one is created eagerly — the
@@ -293,9 +327,11 @@ export function ChatTab({ run, pinFlow }: Props) {
 			(async () => {
 				let sid = sessionId;
 				if (sid === null) {
-					const created = await api.createChatSession();
+					const created = await api.createChatSession(undefined, agentId);
 					sid = created.session.id;
 					setSessionId(sid);
+					setAgentId(created.session.agent_id);
+					setSessions((prev) => [created.session, ...prev]);
 				}
 				const next =
 					sessions.find((s) => s.id === sid)?.mode === "write"
@@ -345,9 +381,10 @@ export function ChatTab({ run, pinFlow }: Props) {
 				try {
 					let sid = sessionId;
 					if (sid === null) {
-						const created = await api.createChatSession();
+						const created = await api.createChatSession(undefined, agentId);
 						sid = created.session.id;
 						setSessionId(sid);
+						setAgentId(created.session.agent_id);
 					}
 					const target = sid;
 					await api.sendChatMessage(
@@ -450,6 +487,9 @@ export function ChatTab({ run, pinFlow }: Props) {
 		input.trim() === "" || (provider !== null && !provider.configured);
 
 	const writeMode = selectedSession?.mode === "write";
+	const selectedAgent = agents.find((a) => a.id === agentId) ?? null;
+	const agentAllowsWrite = selectedAgent ? selectedAgent.write_enabled : false;
+	const effectiveWrite = writeMode && agentAllowsWrite;
 	const confirmTarget = pendingConfirm?.preview
 		? `${pendingConfirm.preview.scheme}://${
 				pendingConfirm.preview.port !== undefined &&
@@ -638,25 +678,48 @@ export function ChatTab({ run, pinFlow }: Props) {
 							</select>
 						</>
 					)}
+					<select
+						className="chat-model-select"
+						aria-label="Chat agent"
+						title="Agent definition for this chat"
+						value={agentId ?? ""}
+						disabled={streaming}
+						onChange={(e) =>
+							selectAgent(e.target.value === "" ? null : Number(e.target.value))
+						}
+					>
+						<option value="">default prompt</option>
+						{agents.map((agent) => (
+							<option key={agent.id} value={agent.id}>
+								{agent.name}
+								{agent.write_enabled ? " (write)" : " (read)"}
+							</option>
+						))}
+					</select>
 					{/* M11: write mode — the lock that turns the assistant from
 					    reader into sender; every send still needs approval */}
 					<span className="chat-mode">
 						<button
 							type="button"
-							className={`icon-btn chat-mode-btn${writeMode ? " is-write" : ""}`}
-							aria-pressed={writeMode}
-							aria-label={writeMode ? "Write mode on" : "Read-only mode"}
+							className={`icon-btn chat-mode-btn${effectiveWrite ? " is-write" : ""}`}
+							aria-pressed={effectiveWrite}
+							aria-label={effectiveWrite ? "Write mode on" : "Read-only mode"}
 							title={
-								writeMode
-									? "Write mode — send_request available; every send needs your approval"
-									: "Read-only — enable write mode to let the assistant send requests"
+								selectedAgent && !selectedAgent.write_enabled
+									? "The selected agent definition is read-only"
+									: effectiveWrite
+										? "Write mode — send_request available; every send needs your approval"
+										: "Read-only — enable write mode to let the assistant send requests"
 							}
-							disabled={streaming}
+							disabled={
+								streaming ||
+								(selectedAgent !== null && !selectedAgent.write_enabled)
+							}
 							onClick={toggleWriteMode}
 						>
-							<Icon name={writeMode ? "unlock" : "lock"} size={14} />
+							<Icon name={effectiveWrite ? "unlock" : "lock"} size={14} />
 						</button>
-						{writeMode && selectedSession !== null && (
+						{effectiveWrite && selectedSession !== null && (
 							<span
 								className="chat-write-budget"
 								title="Approved sends / engine-enforced write budget"

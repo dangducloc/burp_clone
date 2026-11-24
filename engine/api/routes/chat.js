@@ -1,25 +1,21 @@
 // Engine API routes: chat. Split out of rest.js so no file crosses the
 // 400-line rule. Registered by createApiApp with the shared deps object.
 import { z } from "zod";
-import { AgentTaskError } from "../../agent/index.js";
 import { ChatError } from "../../chat/index.js";
-import {
-	addAuditEntry,
-	listAgentSteps,
-	setChatSessionMode,
-} from "../../store/repo.js";
+import { addAuditEntry, setChatSessionMode } from "../../store/repo.js";
 
 /**
  * @param {import("fastify").FastifyInstance} app
  * @param {import("./index.js").RouteDeps} deps
  */
 export function registerChatRoutes(app, deps) {
-	const { opts, chat, agentTasks } = deps;
+	const { opts, chat } = deps;
 
 	// ---- chat (M8, read-only) ------------------------------------------
 
 	const CHAT_SESSION_INPUT = z.object({
 		title: z.string().max(200).optional(),
+		agent_id: z.number().int().positive().nullable().optional(),
 	});
 	const CHAT_MESSAGE_INPUT = z.object({
 		content: z.string().min(1).max(16384),
@@ -38,26 +34,6 @@ export function registerChatRoutes(app, deps) {
 	const toSendMessage = (
 		/** @type {{ content: string, pinned_flow_ids?: number[] }} */ data,
 	) => ({ content: data.content, pinnedFlowIds: data.pinned_flow_ids });
-
-	/**
-	 * One agent task for JSON. Usage stays a parsed object when present.
-	 * @param {import("../../store/repo.js").AgentTaskRow} task
-	 * @returns {Record<string, unknown>}
-	 */
-	function serializeAgentTask(task) {
-		return {
-			id: task.id,
-			goal: task.goal,
-			status: task.status,
-			steps_used: task.steps_used,
-			step_limit: task.step_limit,
-			result: task.result,
-			error: task.error,
-			usage: task.usage === null ? null : JSON.parse(task.usage),
-			created_ms: task.created_ms,
-			finished_ms: task.finished_ms,
-		};
-	}
 
 	app.get("/v1/chat/provider", async () => chat.describeProvider());
 
@@ -172,8 +148,18 @@ export function registerChatRoutes(app, deps) {
 				.code(400)
 				.send({ error: "invalid-request", message: parsed.error.message });
 		}
-		const session = chat.createSession({ title: parsed.data.title });
-		return reply.code(201).send({ session });
+		try {
+			const session = chat.createSession({
+				title: parsed.data.title,
+				agentId: parsed.data.agent_id,
+			});
+			return reply.code(201).send({ session });
+		} catch (err) {
+			if (err instanceof ChatError && err.code === "agent-not-found") {
+				return reply.code(404).send({ error: err.code });
+			}
+			throw err;
+		}
 	});
 
 	app.get("/v1/chat/sessions", async () => ({
@@ -205,75 +191,34 @@ export function registerChatRoutes(app, deps) {
 			: reply.code(404).send({ error: "not-found" });
 	});
 
-	// --- Multi-step agent tasks (post-MVP backlog, ADR-20) ---
-	const AGENT_TASK_INPUT = z.object({
-		goal: z.string().min(1).max(4096),
-		step_limit: z.number().int().min(1).max(100).optional(),
-	});
-
-	app.post("/v1/agent/tasks", async (request, reply) => {
-		const parsed = AGENT_TASK_INPUT.safeParse(request.body);
+	app.put("/v1/chat/sessions/:id/agent", async (request, reply) => {
+		const id = Number(/** @type {any} */ (request.params).id);
+		if (!Number.isInteger(id) || id <= 0) {
+			return reply.code(400).send({ error: "invalid-id" });
+		}
+		const parsed = z
+			.object({ agent_id: z.number().int().positive().nullable() })
+			.safeParse(request.body ?? {});
 		if (!parsed.success) {
 			return reply
 				.code(400)
 				.send({ error: "invalid-request", message: parsed.error.message });
 		}
 		try {
-			const task = agentTasks.createTask(
-				parsed.data.goal,
-				parsed.data.step_limit,
-			);
-			return reply.code(201).send({ task: serializeAgentTask(task) });
+			const session = chat.setSessionAgent(id, parsed.data.agent_id);
+			return { session };
 		} catch (err) {
-			if (err instanceof AgentTaskError && err.code === "llm-not-configured") {
-				return reply.code(503).send({ error: "llm-not-configured" });
+			if (err instanceof ChatError) {
+				const status =
+					err.code === "session-not-found" || err.code === "agent-not-found"
+						? 404
+						: 400;
+				return reply
+					.code(status)
+					.send({ error: err.code, message: err.message });
 			}
 			throw err;
 		}
-	});
-
-	app.get("/v1/agent/tasks", async () => ({
-		tasks: agentTasks.listTasks().map(serializeAgentTask),
-	}));
-
-	app.get("/v1/agent/tasks/:id", async (request, reply) => {
-		const id = Number(/** @type {any} */ (request.params).id);
-		if (!Number.isInteger(id) || id <= 0) {
-			return reply.code(400).send({ error: "invalid-id" });
-		}
-		const task = agentTasks.getTask(id);
-		if (task === undefined) {
-			return reply.code(404).send({ error: "not-found" });
-		}
-		return {
-			task: serializeAgentTask(task),
-			steps: listAgentSteps(opts.db, id),
-		};
-	});
-
-	app.post("/v1/agent/tasks/:id/cancel", async (request, reply) => {
-		const id = Number(/** @type {any} */ (request.params).id);
-		if (!Number.isInteger(id) || id <= 0) {
-			return reply.code(400).send({ error: "invalid-id" });
-		}
-		const ok = agentTasks.cancelTask(id);
-		if (!ok) {
-			return reply.code(404).send({ error: "not-found" });
-		}
-		const task = agentTasks.getTask(id);
-		return {
-			task: task === undefined ? undefined : serializeAgentTask(task),
-		};
-	});
-
-	app.delete("/v1/agent/tasks/:id", async (request, reply) => {
-		const id = Number(/** @type {any} */ (request.params).id);
-		if (!Number.isInteger(id) || id <= 0) {
-			return reply.code(400).send({ error: "invalid-id" });
-		}
-		return agentTasks.deleteTask(id)
-			? { ok: true }
-			: reply.code(404).send({ error: "not-found" });
 	});
 
 	// Send a message and stream the agent run as Server-Sent Events.

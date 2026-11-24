@@ -38,9 +38,11 @@ import {
 	bumpChatSessionWriteUsed,
 	createChatSession,
 	deleteChatSession,
+	getAgentDef,
 	getChatMessages,
 	getChatSession,
 	listChatSessions,
+	setChatSessionAgent,
 } from "../store/repo.js";
 import { Confirmations } from "./confirmations.js";
 import { buildHistory, serializeMessage } from "./messages.js";
@@ -271,8 +273,38 @@ export class ChatManager {
 	 * @param {{ title?: string }} [opts]
 	 * @returns {import("../store/repo.js").ChatSessionRow}
 	 */
+	/**
+	 * @param {{ title?: string, agentId?: number | null }} [opts]
+	 * @returns {import("../store/repo.js").ChatSessionRow}
+	 */
 	createSession(opts = {}) {
-		return createChatSession(this.db, { title: opts.title ?? "" });
+		return createChatSession(this.db, {
+			title: opts.title ?? "",
+			...(opts.agentId !== undefined ? { agentId: opts.agentId } : {}),
+		});
+	}
+
+	/**
+	 * Selects the agent definition used by this chat session.
+	 * @param {number} sessionId
+	 * @param {number | null} agentId
+	 * @returns {import("../store/repo.js").ChatSessionRow}
+	 */
+	setSessionAgent(sessionId, agentId) {
+		if (agentId !== null && getAgentDef(this.db, agentId) === undefined) {
+			throw new ChatError("agent-not-found", `no agent definition ${agentId}`);
+		}
+		const updated = setChatSessionAgent(this.db, sessionId, agentId);
+		if (updated === undefined) {
+			throw new ChatError("session-not-found", `no chat session ${sessionId}`);
+		}
+		addAuditEntry(this.db, {
+			actor: "user",
+			action: "chat-agent-set",
+			params: JSON.stringify({ session_id: sessionId, agent_id: agentId }),
+			resultSummary: agentId === null ? "default" : String(agentId),
+		});
+		return updated;
 	}
 
 	/** @returns {import("../store/repo.js").ChatSessionRow[]} */
@@ -321,10 +353,15 @@ export class ChatManager {
 		if (session === undefined) {
 			throw new ChatError("session-not-found", `no chat session ${sessionId}`);
 		}
-		// M11: write mode unlocks the send_request tool for this session.
-		// Enforcement re-reads the row at execution time — a mode flip
-		// mid-turn takes effect on the next tool call.
-		const writeMode = session.mode === "write";
+		// M11 + agent definitions: write mode unlocks send_request only when
+		// the selected agent also allows writes. A read-only agent narrows the
+		// tool set even if the session lock is on.
+		const agent =
+			session.agent_id === null
+				? null
+				: (getAgentDef(this.db, session.agent_id) ?? null);
+		const writeMode =
+			session.mode === "write" && (agent === null || agent.write_enabled === 1);
 
 		// history first — the new user message is appended after the pins
 		const history = buildHistory(getChatMessages(this.db, sessionId));
@@ -370,6 +407,8 @@ export class ChatManager {
 			system: buildSystemPrompt({
 				tools: writeMode ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS,
 				writeMode,
+				personaName: agent?.name,
+				personaPrompt: agent?.system_prompt,
 			}),
 			messages,
 			tools: writeMode ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS,
@@ -380,15 +419,6 @@ export class ChatManager {
 					this.runAuditedTool("get_response", args, { sessionId, toolLog }),
 				get_endpoint_context: (args) =>
 					this.runAuditedTool("get_endpoint_context", args, {
-						sessionId,
-						toolLog,
-					}),
-				get_scan_plan: (args) =>
-					this.runAuditedTool("get_scan_plan", args, { sessionId, toolLog }),
-				list_scan_jobs: (args) =>
-					this.runAuditedTool("list_scan_jobs", args, { sessionId, toolLog }),
-				get_scan_findings: (args) =>
-					this.runAuditedTool("get_scan_findings", args, {
 						sessionId,
 						toolLog,
 					}),
@@ -407,8 +437,8 @@ export class ChatManager {
 						}
 					: {}),
 			},
-			maxRounds: this.maxRounds,
-			outputBudgetBytes: this.outputBudgetBytes,
+			maxRounds: agent?.max_rounds ?? this.maxRounds,
+			outputBudgetBytes: agent?.output_budget_bytes ?? this.outputBudgetBytes,
 			onEvent: (event) => {
 				if (event.type === "tool-call") {
 					toolLog.push({

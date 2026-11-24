@@ -1,30 +1,22 @@
-// Multi-step agent task types (post-MVP backlog, ADR-20).
+// Reusable agent definitions selected by Chat sessions.
 
-/** One multi-step agent task (post-MVP backlog, ADR-20). */
-export interface AgentTask {
+export interface AgentDef {
 	id: number;
-	goal: string;
-	status: "pending" | "running" | "done" | "error" | "cancelled";
-	steps_used: number;
-	step_limit: number;
-	result: string | null;
-	error: string | null;
-	usage: {
-		promptTokens: number;
-		completionTokens: number;
-		rounds: number;
-	} | null;
+	name: string;
+	description: string;
+	system_prompt: string;
+	write_enabled: boolean;
+	max_rounds: number;
+	output_budget_bytes: number;
 	created_ms: number;
-	finished_ms: number | null;
+	updated_ms: number;
 }
 
-/** One journal entry of an agent task run. */
-export interface AgentStep {
-	id: number;
-	task_id: number;
-	idx: number;
-	kind: "tool-call" | "tool-result" | "report";
-	name: string | null;
-	content: string;
-	ts_ms: number;
+export interface AgentDefInput {
+	name: string;
+	description?: string;
+	system_prompt: string;
+	write_enabled?: boolean;
+	max_rounds?: number;
+	output_budget_bytes?: number;
 }

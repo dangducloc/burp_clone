@@ -66,7 +66,7 @@ Work after the roadmap, in the order the backlog is being taken (PLAN §11):
 | **Cluster Bomb** | done (2026-11-12) | Intruder attack type #3 — one payload set per position, every combination fired, last position fastest. UI: Intruder tab → Cluster bomb; API: `POST /v1/intruder/jobs` with `mode: "clusterbomb"` (migration 010 widens the stored vocabulary) |
 | **WebSocket history** | done (2026-11-12) | An upgraded flow's frames are read in the passthrough tunnel and listed in the History detail (`GET /v1/flows/:id/ws`); live frames arrive over the `ws_message` event |
 | **Packaging** | done (2026-11-12) | `pnpm package` → self-contained bundle + zip (own Node runtime, built UI served by the engine, production deps). Delivered as a portable bundle instead of a single-binary SEA — [ADR-15](./docs/adr/adr-015-portable-bundle-not-sea.md) |
-| **Active scanner** | done (2026-11-12) | Four evidence-based checks over a captured request's parameters, behind an explicit plan confirmation and a request budget — [ADR-16](./docs/adr/adr-016-active-scanner-evidence-and-confirmation.md) |
+| **Agent definitions** | done (2026-11-25) | Named agent personas persisted in SQLite and selected per Chat session; read-only definitions narrow the tool set even when the session lock is on |
 | **OAST** | done (2026-11-12) | An out-of-band listener with unique payload tokens; every callback is recorded, the reply is inert — [ADR-17](./docs/adr/adr-017-oast-listener.md) |
 | **Browser bridge (MV3)** | done (2026-11-12) | DOM XSS sink reporting + "send this page to Repeater", injected into the managed browser by the launcher — [ADR-18](./docs/adr/adr-018-browser-bridge-extension.md) |
 | **HTTP/2 (stage 1)** | done (2026-11-13) | h2 on both sides of the MITM through `node:http2`, one flow per stream (`fidelity = reconstructed`), h1.1 origins translated, h1.1 clients unchanged — [ADR-19](./docs/adr/adr-019-http2-through-the-mitm.md), which revises [ADR-5](./docs/adr/adr-005-force-http11-in-mvp.md) |
@@ -104,43 +104,16 @@ knowing: the bundle is platform-specific by construction, `re2` is the
 locally compiled build patched in, and Chrome for Testing is not bundled (the
 launcher downloads the pinned build on first use).
 
-## Active scanner
+## Agent definitions
 
-History → select a flow → **+ Scan**. The tab previews a plan — the insertion
-points it found (query, form/JSON body values, `Referer`), the checks, and the
-exact request count — and only then offers **Start scan (N requests,
-confirmed)**. The button carries the plan's hash, which is what the engine
-checks: a plan that changed between preview and start is refused, and the hash
-lands in `audit_log.confirmed_hash` (the M11 pattern, ADR-7).
+The Agent tab manages reusable definitions. Each definition has a name,
+description, system prompt, read/write policy, round budget and output budget.
+Chat sessions select one in the header; the engine persists that selection.
 
-Four checks, all evidence-based and read-only — no payload writes or modifies
-anything, and none of them tries to defeat a filter:
-
-| Check | Sends | Calls it a finding when |
-| --- | --- | --- |
-| `xss-reflect` | a token with `"'>` | it comes back unescaped (`low` when escaped) |
-| `sqli-error` | `'` and `'"` | a database error appears that the baseline did not have |
-| `open-redirect` | `https://bcmarker.invalid/bc` | a 3xx `Location` (or `Refresh`) points at the marker host |
-| `path-traversal` | dot-dot paths | a known file's content comes back (`root:x:0:0`, `[fonts]`) |
-
-Every probe is an ordinary flow (`source = scanner`), so scope enforcement,
-byte-exact storage and search work on scanner traffic with no special cases —
-including the hard block: a scan of an out-of-scope target is refused by the
-sender even after the user approved the plan. Findings carry the payload, the
-point, a short evidence excerpt (never a body dump) and the flow to open.
-
-```
-POST /v1/scanner/plan                    # nothing is sent; returns the plan + hash
-POST /v1/scanner/scans                   # needs confirm_hash; 409 without it
-GET  /v1/scanner/scans[/:id]             # state, progress, finding_count
-GET  /v1/scanner/scans/:id/findings      # severity filter, paginated
-POST /v1/scanner/scans/:id/cancel
-```
-
-Verify it end to end: `node docs/demos/scanner-verify.mjs` (a deliberately
-vulnerable local origin, every check class found). The demo can also point at
-a lab (`node docs/demos/scanner-verify.mjs http://localhost:3000`) and reports
-what it found without asserting.
+Safety remains engine-side: even a write-enabled definition only makes
+`send_request` available when the Chat session is also unlocked, and every send
+still passes the write budget, exact-byte confirmation, hash check and scope
+gate. Read-only definitions remove the write tool from the model entirely.
 
 ## HTTP/2
 
