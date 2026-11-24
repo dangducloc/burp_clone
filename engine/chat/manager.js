@@ -584,7 +584,7 @@ export class ChatManager {
 			id: confirmationId,
 			toolCallId,
 			hash,
-			preview: previewOf(raw, args),
+			preview: previewOf(raw, resolved),
 		});
 		const decisionResult = await decision;
 		if (!decisionResult.approved) {
@@ -644,7 +644,7 @@ export class ChatManager {
 				session_id: sessionId,
 				confirmation_id: confirmationId,
 			}),
-			resultSummary: previewOf(raw, args).requestLine,
+			resultSummary: previewOf(raw, resolved).requestLine,
 			confirmedHash: hash,
 		});
 		// the sender still owns the last word — an approved request can still

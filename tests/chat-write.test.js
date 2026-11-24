@@ -621,6 +621,8 @@ describe("M11 write flow (send_request via the chat)", () => {
 		const pending = await waitForConfirmation(chat, sessionId);
 		expect(pending).toHaveLength(1);
 		expect(pending[0].preview.requestLine).toBe("POST /doLogin HTTP/1.1");
+		expect(pending[0].preview.scheme).toBe("http");
+		expect(pending[0].preview.port).toBe(port);
 		await app.inject({
 			method: "POST",
 			url: `/v1/chat/confirmations/${pending[0].id}/decision`,
@@ -681,6 +683,8 @@ describe("M11 write flow (send_request via the chat)", () => {
 		const pending = await waitForConfirmation(chat, sessionId);
 		expect(pending).toHaveLength(1);
 		expect(pending[0].preview.requestLine).toBe("POST /doLogin HTTP/1.1");
+		expect(pending[0].preview.scheme).toBe("http");
+		expect(pending[0].preview.port).toBe(port);
 		await app.inject({
 			method: "POST",
 			url: `/v1/chat/confirmations/${pending[0].id}/decision`,

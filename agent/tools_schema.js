@@ -261,7 +261,7 @@ export const REQUEST_MUTATION_INPUT = z.discriminatedUnion("op", [
 	z.object({
 		op: z.literal("set_plan_step"),
 		plan_hash: z.string().length(64).describe("hash returned by get_scan_plan"),
-		seq: z
+		seq: z.coerce
 			.number()
 			.int()
 			.min(0)
@@ -272,7 +272,7 @@ export const REQUEST_MUTATION_INPUT = z.discriminatedUnion("op", [
 
 export const FLOW_BASELINE_INPUT = z.object({
 	mode: z.literal("flow_baseline"),
-	flow_id: z
+	flow_id: z.coerce
 		.number()
 		.int()
 		.positive()
