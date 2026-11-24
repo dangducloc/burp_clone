@@ -75,8 +75,11 @@ mutated request.
 - Phase 1 supports urlencoded forms and scanner insertion points only. Multipart
   bodies, chunked-body rebuilding, multiple simultaneous mutations and live
   discovery remain future work.
+- `get_scan_plan` exposes the Scanner's evidence-based plan as a read-only
+  context tool. It plans checks and payloads, but never starts a scan or sends
+  the baseline; Agent tasks remain read-only by construction.
 - Agent tasks remain read-only by construction; this ADR does not grant them a
   write tool.
 
-Verified by `tests/chat-endpoint-context.test.js` and the new flow-baseline
-cases in `tests/chat-write.test.js`.
+Verified by `tests/chat-endpoint-context.test.js`, the new flow-baseline cases
+in `tests/chat-write.test.js`, and `tests/chat-scan-plan.test.js`.

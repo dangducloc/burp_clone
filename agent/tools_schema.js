@@ -95,6 +95,26 @@ export const GET_ENDPOINT_CONTEXT_INPUT = z.object({
 		.describe("Flow id from search_history results."),
 });
 
+export const GET_SCAN_PLAN_INPUT = z.object({
+	flow_id: z
+		.number()
+		.int()
+		.positive()
+		.describe("Flow id whose request should be planned."),
+	checks: z
+		.array(
+			z.enum(["xss-reflect", "sqli-error", "open-redirect", "path-traversal"]),
+		)
+		.max(4)
+		.optional()
+		.describe("Evidence-based checks to include; omit for all four."),
+	points: z
+		.array(z.string().min(1).max(128))
+		.max(10)
+		.optional()
+		.describe("Insertion-point ids from get_endpoint_context; omit for all."),
+});
+
 /** @type {ToolDef[]} */
 export const READ_TOOLS = [
 	{
@@ -121,6 +141,14 @@ export const READ_TOOLS = [
 			"and forms parsed from its HTML response (method, action, field names/types). " +
 			"Prefer this over get_response when choosing what to mutate; it omits captured values.",
 		parameters: GET_ENDPOINT_CONTEXT_INPUT,
+	},
+	{
+		name: "get_scan_plan",
+		description:
+			"Plan evidence-based scanner probes for one recorded request without sending: " +
+			"returns target, selected points, checks, payloads, request count and plan hash. " +
+			"Use it to choose bounded probes instead of inventing payloads.",
+		parameters: GET_SCAN_PLAN_INPUT,
 	},
 	{
 		name: "get_sitemap",

@@ -200,6 +200,8 @@ export class AgentTaskManager {
 						this.runReadTool(taskId, "get_response", args),
 					get_endpoint_context: (args) =>
 						this.runReadTool(taskId, "get_endpoint_context", args),
+					get_scan_plan: (args) =>
+						this.runReadTool(taskId, "get_scan_plan", args),
 					get_sitemap: (args) => this.runReadTool(taskId, "get_sitemap", args),
 					diff_responses: (args) =>
 						this.runReadTool(taskId, "diff_responses", args),

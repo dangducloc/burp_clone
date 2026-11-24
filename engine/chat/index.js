@@ -6,6 +6,7 @@ export {
 } from "./context.js";
 export { ChatError, ChatManager } from "./manager.js";
 export { buildHistory, serializeMessage } from "./messages.js";
+export { runGetScanPlan } from "./scan.js";
 export {
 	EXECUTORS,
 	runDiffResponses,
