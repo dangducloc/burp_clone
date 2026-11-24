@@ -115,6 +115,31 @@ export const GET_SCAN_PLAN_INPUT = z.object({
 		.describe("Insertion-point ids from get_endpoint_context; omit for all."),
 });
 
+export const LIST_SCAN_JOBS_INPUT = z.object({
+	host: z.string().min(1).max(253).optional().describe("Exact host filter."),
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(20)
+		.optional()
+		.describe("Max scan jobs to return (default 10)."),
+	offset: z.number().int().min(0).optional().describe("Pagination offset."),
+});
+
+export const GET_SCAN_FINDINGS_INPUT = z.object({
+	scan_id: z.number().int().positive().describe("Scan job id."),
+	severity: z.enum(["low", "medium", "high"]).optional(),
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(50)
+		.optional()
+		.describe("Max findings to return (default 20)."),
+	offset: z.number().int().min(0).optional().describe("Pagination offset."),
+});
+
 /** @type {ToolDef[]} */
 export const READ_TOOLS = [
 	{
@@ -149,6 +174,20 @@ export const READ_TOOLS = [
 			"returns target, selected points, checks, payloads, request count and plan hash. " +
 			"Use it to choose bounded probes instead of inventing payloads.",
 		parameters: GET_SCAN_PLAN_INPUT,
+	},
+	{
+		name: "list_scan_jobs",
+		description:
+			"List scanner jobs and their progress/finding counts. Use after a scan runs " +
+			"to locate a scan_id; summaries never include raw request bytes.",
+		parameters: LIST_SCAN_JOBS_INPUT,
+	},
+	{
+		name: "get_scan_findings",
+		description:
+			"Read evidence-backed findings for one scanner job. Findings include the exact " +
+			"point, payload and bounded evidence; do not infer beyond what they show.",
+		parameters: GET_SCAN_FINDINGS_INPUT,
 	},
 	{
 		name: "get_sitemap",

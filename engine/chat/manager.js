@@ -385,6 +385,13 @@ export class ChatManager {
 					}),
 				get_scan_plan: (args) =>
 					this.runAuditedTool("get_scan_plan", args, { sessionId, toolLog }),
+				list_scan_jobs: (args) =>
+					this.runAuditedTool("list_scan_jobs", args, { sessionId, toolLog }),
+				get_scan_findings: (args) =>
+					this.runAuditedTool("get_scan_findings", args, {
+						sessionId,
+						toolLog,
+					}),
 				get_sitemap: (args) =>
 					this.runAuditedTool("get_sitemap", args, { sessionId, toolLog }),
 				diff_responses: (args) =>

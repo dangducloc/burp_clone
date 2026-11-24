@@ -79,8 +79,12 @@ mutated request.
   context tool. `send_request` can then materialize one exact step with
   `set_plan_step`; the engine rebuilds and hash-verifies the plan, and the user
   confirms each wire request. It still never starts an unattended scan.
+- `list_scan_jobs` and `get_scan_findings` close the loop: the model can read
+  scanner progress and evidence-backed findings, but raw request bytes stay out
+  of model context.
 - Agent tasks remain read-only by construction; this ADR does not grant them a
   write tool.
 
 Verified by `tests/chat-endpoint-context.test.js`, the new flow-baseline cases
-in `tests/chat-write.test.js`, and `tests/chat-scan-plan.test.js`.
+in `tests/chat-write.test.js`, `tests/chat-scan-plan.test.js`, and
+`tests/chat-scan-results.test.js`.
