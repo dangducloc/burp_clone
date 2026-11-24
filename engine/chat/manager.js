@@ -43,7 +43,9 @@ import {
 	listChatSessions,
 } from "../store/repo.js";
 import { Confirmations } from "./confirmations.js";
+import { buildHistory, serializeMessage } from "./messages.js";
 import { EXECUTORS } from "./tools.js";
+import { previewOf, resolveSendRequest } from "./write.js";
 
 /** @typedef {import("../../agent/loop.js").LLMProvider} LLMProvider */
 /** @typedef {import("../../agent/providers/index.js").ProviderKind} ProviderKind */
@@ -367,6 +369,7 @@ export class ChatManager {
 			// sessions never see it — enforcement lives here, not in prompts
 			system: buildSystemPrompt({
 				tools: writeMode ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS,
+				writeMode,
 			}),
 			messages,
 			tools: writeMode ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS,
@@ -375,6 +378,11 @@ export class ChatManager {
 					this.runAuditedTool("search_history", args, { sessionId, toolLog }),
 				get_response: (args) =>
 					this.runAuditedTool("get_response", args, { sessionId, toolLog }),
+				get_endpoint_context: (args) =>
+					this.runAuditedTool("get_endpoint_context", args, {
+						sessionId,
+						toolLog,
+					}),
 				get_sitemap: (args) =>
 					this.runAuditedTool("get_sitemap", args, { sessionId, toolLog }),
 				diff_responses: (args) =>
@@ -506,7 +514,14 @@ export class ChatManager {
 			});
 		}
 		const args = parsed.data;
-		const raw = Buffer.from(args.request_b64, "base64");
+		const resolved = resolveSendRequest(this.ctx, args);
+		if ("code" in resolved) {
+			return JSON.stringify({
+				error: resolved.code,
+				message: resolved.message,
+			});
+		}
+		const raw = resolved.raw;
 		const hash = hashConfirmedRequest(raw);
 
 		// gate 1: mode + budget, read fresh — a mode flip mid-turn applies
@@ -528,6 +543,9 @@ export class ChatManager {
 				params: JSON.stringify({
 					session_id: sessionId,
 					reason: guardErr.code ?? "write-refused",
+					...(resolved.sourceFlowId !== undefined
+						? { source_flow_id: resolved.sourceFlowId }
+						: {}),
 				}),
 				resultSummary: guardErr.message,
 				confirmedHash: hash,
@@ -545,8 +563,8 @@ export class ChatManager {
 			{
 				sessionId,
 				raw,
-				scheme: args.scheme,
-				port: args.port,
+				scheme: resolved.scheme,
+				port: resolved.port,
 				hash,
 			},
 			undefined,
@@ -577,24 +595,33 @@ export class ChatManager {
 			});
 		}
 
-		// gate 4: re-read the session row — a mode flip back to read-only
-		// while the card was up stands; approval does not resurrect write
+		// gate 4: re-read the session and verify the approved hash before any
+		// byte leaves — a mode flip or budget spend while the card was up stands
 		const fresh = getChatSession(this.db, sessionId);
-		if ((fresh?.mode ?? "readonly") !== "write") {
+		try {
+			assertWriteAllowed({
+				mode: fresh?.mode ?? "readonly",
+				writeUsed: fresh?.write_used ?? 0,
+				writeLimit: fresh?.write_limit ?? 0,
+				confirmedHash: decisionResult.hash ?? null,
+				presentedHash: hash,
+			});
+		} catch (err) {
+			const guardErr = /** @type {any} */ (err);
 			addAuditEntry(this.db, {
 				actor: "agent",
 				action: "chat-write-refused",
 				params: JSON.stringify({
 					session_id: sessionId,
 					confirmation_id: confirmationId,
-					reason: "read-only-at-decision",
+					reason: guardErr.code ?? "write-refused",
 				}),
-				resultSummary: "session left write mode while the confirmation was up",
+				resultSummary: guardErr.message,
 				confirmedHash: hash,
 			});
 			return JSON.stringify({
-				error: "read-only-session",
-				message: "the session left write mode before the approval landed",
+				error: guardErr.code ?? "write-refused",
+				message: guardErr.message,
 			});
 		}
 
@@ -617,9 +644,9 @@ export class ChatManager {
 		try {
 			sent = await this._sendRaw({
 				raw,
-				scheme: args.scheme,
-				port: args.port,
-				timeoutMs: args.timeout_ms,
+				scheme: resolved.scheme,
+				port: resolved.port,
+				timeoutMs: resolved.timeoutMs,
 			});
 		} catch (err) {
 			addAuditEntry(this.db, {
@@ -657,6 +684,8 @@ export class ChatManager {
 			flow_id: flowId,
 			status: status ?? null,
 			confirmed_hash: hash,
+			source_flow_id: resolved.sourceFlowId ?? null,
+			mutation: resolved.mutation ?? null,
 		});
 	}
 
@@ -703,78 +732,9 @@ export class ChatManager {
  * @returns {number | null}
  */
 function flowRefOf(name, args) {
-	if (name === "get_response") return Number(args?.flow_id) || null;
+	if (name === "get_response" || name === "get_endpoint_context") {
+		return Number(args?.flow_id) || null;
+	}
 	if (name === "diff_responses") return Number(args?.flow_id_a) || null;
 	return null;
-}
-
-/**
- * Human-facing summary of the exact bytes a confirmation covers: request
- * line + Host, with the full head available for the confirmation card.
- * Lenient by design — the agent may write malformed requests and the card
- * must still render what will fly.
- * @param {Buffer} raw
- * @param {{ scheme: "http" | "https", port?: number }} args
- * @returns {{ requestLine: string, host: string, scheme: string, port: number | undefined, head: string }}
- */
-function previewOf(raw, args) {
-	const text = raw.toString("latin1");
-	const head = text.split("\r\n\r\n")[0] ?? "";
-	const lines = head.split("\r\n");
-	const requestLine = lines[0] ?? "";
-	const hostLine = lines.find((x) => /^host:/i.test(x));
-	return {
-		requestLine,
-		host: hostLine?.slice(5).trim() ?? "",
-		scheme: args.scheme,
-		port: args.port,
-		head: head.slice(0, 4096),
-	};
-}
-
-/**
- * Rebuilds provider messages from persisted rows. Past assistant tool
- * rounds collapse to a short note — tool outputs are not persisted, and a
- * tool-call message without its tool-result breaks provider pairing.
- * @param {import("../store/repo.js").ChatMessageRow[]} rows
- * @returns {object[]}
- */
-function buildHistory(rows) {
-	/** @type {object[]} */
-	const messages = [];
-	for (const row of rows) {
-		if (row.role === "user") {
-			messages.push({ role: "user", content: row.content });
-		} else {
-			const calls =
-				row.tool_calls === null
-					? []
-					: /** @type {{ name: string }[]} */ (JSON.parse(row.tool_calls));
-			messages.push({
-				role: "assistant",
-				content:
-					row.content !== ""
-						? row.content
-						: `(previous turn used ${calls.length} tool call(s))`,
-			});
-		}
-	}
-	return messages;
-}
-
-/**
- * REST-facing message shape: JSON columns parsed, ids/numbers as-is.
- * @param {import("../store/repo.js").ChatMessageRow} row
- */
-function serializeMessage(row) {
-	return {
-		id: row.id,
-		ts_ms: row.ts_ms,
-		role: row.role,
-		content: row.content,
-		tool_calls: row.tool_calls === null ? [] : JSON.parse(row.tool_calls),
-		usage: row.usage === null ? null : JSON.parse(row.usage),
-		pinned_flow_ids:
-			row.pinned_flow_ids === null ? [] : JSON.parse(row.pinned_flow_ids),
-	};
 }

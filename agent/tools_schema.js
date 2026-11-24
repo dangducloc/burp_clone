@@ -87,6 +87,14 @@ export const DIFF_RESPONSES_INPUT = z.object({
 		.describe("Body bytes returned per side (default 4096, hard cap 8192)."),
 });
 
+export const GET_ENDPOINT_CONTEXT_INPUT = z.object({
+	flow_id: z
+		.number()
+		.int()
+		.positive()
+		.describe("Flow id from search_history results."),
+});
+
 /** @type {ToolDef[]} */
 export const READ_TOOLS = [
 	{
@@ -105,6 +113,14 @@ export const READ_TOOLS = [
 			"request body, and the response body — each side truncated to max_bytes. " +
 			"Use after search_history to inspect a specific flow id.",
 		parameters: GET_RESPONSE_INPUT,
+	},
+	{
+		name: "get_endpoint_context",
+		description:
+			"Read compact probe context for one flow: the request's stable insertion-point ids " +
+			"and forms parsed from its HTML response (method, action, field names/types). " +
+			"Prefer this over get_response when choosing what to mutate; it omits captured values.",
+		parameters: GET_ENDPOINT_CONTEXT_INPUT,
 	},
 	{
 		name: "get_sitemap",
@@ -138,7 +154,8 @@ export function findToolDef(name) {
 // guard gate + a user confirmation (engine/chat/confirmations.js) —
 // the schema describes WHAT can be sent, the engine decides WHETHER.
 
-export const SEND_REQUEST_INPUT = z.object({
+export const RAW_REQUEST_INPUT = z.object({
+	mode: z.literal("raw").optional(),
 	request_b64: z
 		.string()
 		.max(4 * 1024 * 1024)
@@ -148,15 +165,61 @@ export const SEND_REQUEST_INPUT = z.object({
 	timeout_ms: z.number().int().min(100).max(120000).default(10000),
 });
 
+export const REQUEST_MUTATION_INPUT = z.discriminatedUnion("op", [
+	z.object({
+		op: z.literal("set_point"),
+		point_id: z
+			.string()
+			.min(1)
+			.max(128)
+			.describe("insertion-point id from get_endpoint_context, e.g. body.uid"),
+		value: z
+			.string()
+			.max(65536)
+			.describe("replacement value; the engine applies location encoding"),
+	}),
+	z.object({
+		op: z.literal("set_form"),
+		action: z
+			.string()
+			.max(2048)
+			.optional()
+			.describe("form action from get_endpoint_context"),
+		form_index: z.number().int().min(0).max(9).optional(),
+		values: z
+			.record(z.string().min(1).max(128), z.string().max(65536))
+			.optional()
+			.describe("overrides for named form fields; other defaults are kept"),
+	}),
+]);
+
+export const FLOW_BASELINE_INPUT = z.object({
+	mode: z.literal("flow_baseline"),
+	flow_id: z
+		.number()
+		.int()
+		.positive()
+		.describe("recorded baseline flow; the engine keeps its method/context"),
+	mutation: REQUEST_MUTATION_INPUT,
+	timeout_ms: z.number().int().min(100).max(120000).default(10000),
+});
+
+export const SEND_REQUEST_INPUT = z.union([
+	RAW_REQUEST_INPUT,
+	FLOW_BASELINE_INPUT,
+]);
+
 /** @type {ToolDef[]} */
 export const WRITE_TOOLS = [
 	{
 		name: "send_request",
 		description:
-			"Send one raw HTTP request exactly as written. Write tool: requires " +
-			"the session to be in write mode and the user to approve the exact " +
-			"bytes via a confirmation card — the turn pauses until they decide. " +
-			"Out-of-scope targets are refused by the engine (scope rules).",
+			"Send one HTTP request. Write tool: requires write mode and user approval of " +
+			"the exact materialized bytes via a confirmation card — the turn pauses until " +
+			"they decide. Out-of-scope targets are refused by the engine. " +
+			"Prefer mode='flow_baseline': set_point replaces one insertion point from a recorded " +
+			"request, while set_form rebuilds a captured HTML form with its real method/action/fields. " +
+			"Use mode='raw' only when no recorded baseline exists.",
 		parameters: SEND_REQUEST_INPUT,
 	},
 ];

@@ -22,7 +22,7 @@ export class Confirmations {
 		 *   scheme: "http" | "https",
 		 *   port: number | undefined,
 		 *   hash: string,
-		 *   resolve: (d: { approved: boolean, reason?: string }) => void,
+		 *   resolve: (d: { approved: boolean, hash?: string, reason?: string }) => void,
 		 *   timer: NodeJS.Timeout,
 		 *   signal: AbortSignal | undefined,
 		 *   onAbort: (() => void) | undefined,
@@ -43,7 +43,7 @@ export class Confirmations {
 	 * @param {number} [timeoutMs]
 	 * @param {AbortSignal} [signal] - the agent turn's abort signal; when the
 	 *   turn dies the pending write auto-denies ("turn-cancelled")
-	 * @returns {{ id: string, decision: Promise<{ approved: boolean, reason?: string }> }}
+	 * @returns {{ id: string, decision: Promise<{ approved: boolean, hash?: string, reason?: string }> }}
 	 */
 	create(
 		{ sessionId, raw, scheme, port, hash },
@@ -51,7 +51,7 @@ export class Confirmations {
 		signal,
 	) {
 		const id = `c${this.nextId++}`;
-		/** @type {(d: { approved: boolean, reason?: string }) => void} */
+		/** @type {(d: { approved: boolean, hash?: string, reason?: string }) => void} */
 		let resolve = () => {};
 		const decision = new Promise((res) => {
 			resolve = res;
@@ -116,7 +116,7 @@ export class Confirmations {
 		clearTimeout(entry.timer);
 		this.#detach(id);
 		this.pending.delete(id);
-		entry.resolve({ approved });
+		entry.resolve({ approved, ...(approved ? { hash: entry.hash } : {}) });
 		return true;
 	}
 

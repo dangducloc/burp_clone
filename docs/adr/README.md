@@ -34,9 +34,11 @@ Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-
 | ADR-18 | Browser bridge: an unpacked MV3 extension the launcher injects | Done at the backlog item — [adr-018](./adr-018-browser-bridge-extension.md) |
 | ADR-19 | HTTP/2 through the MITM (stage 1): Node's stack, reconstructed flows | Done at the backlog item — [adr-019](./adr-019-http2-through-the-mitm.md) — **revises ADR-5** |
 | ADR-20 | Multi-step agent: read-only by construction, task as a first-class object | Done at the backlog item — [adr-020](./adr-020-multi-step-agent.md) |
+| ADR-21 | Remove the Cloudflare provider | Done 2026-11-21 — [adr-021](./adr-021-remove-cloudflare-provider.md) |
+| ADR-22 | Structured flow probing keeps one chat write tool | Done 2026-11-24 — [adr-022](./adr-022-structured-flow-probing.md) |
 
-All planned ADRs are written (ADR-1 → ADR-20 + ADR-S1). ADR-15 to ADR-20 come
-from the post-MVP backlog rather than from the roadmap.
+All planned ADRs are written (ADR-1 → ADR-22 + ADR-S1). ADR-15 to ADR-22 come
+from post-MVP work rather than from the original roadmap.
 
 ## Milestone ADR dispositions
 

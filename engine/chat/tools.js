@@ -21,6 +21,7 @@ import {
 	listSitemapRows,
 	searchFlows,
 } from "../store/repo.js";
+import { runGetEndpointContext } from "./context.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
 /** @typedef {{ db: Database, blobStore: import("../store/blobs.js").BlobStore | null }} ToolCtx */
@@ -209,6 +210,7 @@ export function runDiffResponses(ctx, args) {
 export const EXECUTORS = {
 	search_history: runSearchHistory,
 	get_response: runGetResponse,
+	get_endpoint_context: runGetEndpointContext,
 	get_sitemap: runGetSitemap,
 	diff_responses: runDiffResponses,
 };

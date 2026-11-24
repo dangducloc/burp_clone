@@ -5,6 +5,8 @@ import { createApiApp } from "../engine/api/rest.js";
 import { ChatManager } from "../engine/chat/manager.js";
 import {
 	addScopeRule,
+	createFlow,
+	finishFlow,
 	listAuditEntries,
 	openDb,
 } from "../engine/store/repo.js";
@@ -44,6 +46,7 @@ function fakeProvider(steps) {
  * A local HTTP server that records each request's method, URL and headers.
  * @returns {{
  *   received: string[],
+ *   receivedBodies: string[],
  *   listen: () => Promise<number>,
  *   close: () => Promise<unknown>,
  * }}
@@ -51,22 +54,27 @@ function fakeProvider(steps) {
 function makeTargetServer() {
 	/** @type {string[]} */
 	const received = [];
+	/** @type {string[]} */
+	const receivedBodies = [];
 	const server = http.createServer((req, res) => {
-		// resume the request stream — without a data listener, 'end' never
-		// fires for bodiless requests and the engine's sender would wait
-		req.on("data", () => {});
+		// accumulate the body too — form probes must be asserted on the wire
+		/** @type {Buffer[]} */
+		const chunks = [];
+		req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
 		req.on("end", () => {
 			const headers = [];
 			for (let i = 0; i < req.rawHeaders.length; i += 2) {
 				headers.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
 			}
 			received.push(`${req.method} ${req.url}\r\n${headers.join("\r\n")}`);
+			receivedBodies.push(Buffer.concat(chunks).toString("latin1"));
 			res.writeHead(200, { "content-type": "text/plain" });
 			res.end("pong");
 		});
 	});
 	return {
 		received,
+		receivedBodies,
 		listen: () =>
 			new Promise((resolve) => {
 				server.listen(0, "127.0.0.1", () => {
@@ -83,6 +91,92 @@ function rawGet(port, path = "/ping") {
 		`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 		"latin1",
 	).toString("base64");
+}
+
+/**
+ * Seeds a POST baseline with two urlencoded body parameters.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} port
+ * @param {string} [body]
+ * @returns {number}
+ */
+function seedPostFlow(db, port, body = "uid=admin&passw=wrong") {
+	const id = createFlow(db, {
+		source: "proxy",
+		scheme: "http",
+		host: "127.0.0.1",
+		port,
+		method: "POST",
+		target: "/doLogin",
+		reqHead: Buffer.from(
+			`POST /doLogin HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n`,
+			"latin1",
+		),
+		reqBody: {
+			inline: Buffer.from(body, "latin1"),
+			ref: null,
+			len: Buffer.byteLength(body),
+			seen: null,
+			truncated: 0,
+		},
+		inScope: true,
+	});
+	finishFlow(db, id, {
+		status: 302,
+		resHead: Buffer.from(
+			"HTTP/1.1 302 Found\r\nLocation: /index.jsp\r\n\r\n",
+			"latin1",
+		),
+		resBody: { inline: null, ref: null, len: 0, seen: null, truncated: 0 },
+		resContentType: null,
+	});
+	return id;
+}
+
+/**
+ * Seeds a GET login page whose response declares the real POST form.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} port
+ * @returns {number}
+ */
+function seedLoginFormFlow(db, port) {
+	const html = Buffer.from(
+		`<html><form action="/doLogin" method="post">
+			<input name="uid" value=""><input type="password" name="passw">
+			<input type="submit" name="btnSubmit" value="Login">
+		</form></html>`,
+		"latin1",
+	);
+	const id = createFlow(db, {
+		source: "proxy",
+		scheme: "http",
+		host: "127.0.0.1",
+		port,
+		method: "GET",
+		target: "/login.jsp",
+		reqHead: Buffer.from(
+			`GET /login.jsp HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		),
+		reqBody: { inline: null, ref: null, len: 0, seen: null, truncated: 0 },
+		inScope: true,
+	});
+	finishFlow(db, id, {
+		status: 200,
+		resHead: Buffer.from(
+			"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+			"latin1",
+		),
+		resBody: {
+			inline: html,
+			ref: null,
+			len: html.length,
+			seen: null,
+			truncated: 0,
+		},
+		resContentType: "text/html",
+	});
+	return id;
 }
 
 /**
@@ -487,5 +581,120 @@ describe("M11 write flow (send_request via the chat)", () => {
 				.get(sessionId)
 		);
 		expect(session.write_used).toBe(0);
+	}, 15000);
+
+	it("flow_baseline set_form rebuilds the captured HTML form's POST request", async () => {
+		const db = openDb(":memory:");
+		addScopeRule(db, { kind: "include", hostRegex: ".*" });
+		const target = makeTargetServer();
+		const port = await target.listen();
+		const baselineId = seedLoginFormFlow(db, port);
+		const provider = fakeProvider([
+			{
+				toolCalls: [
+					{
+						id: "form1",
+						name: "send_request",
+						input: {
+							mode: "flow_baseline",
+							flow_id: baselineId,
+							mutation: {
+								op: "set_form",
+								action: "/doLogin",
+								values: { uid: "admin'" },
+							},
+						},
+					},
+				],
+			},
+			{ text: "sent the real form" },
+		]);
+		const chat = new ChatManager({ db, provider });
+		const app = makeApp(db, chat);
+		const sessionId = await setupSession(app);
+		await app.inject({
+			method: "PUT",
+			url: `/v1/chat/sessions/${sessionId}/mode`,
+			payload: { mode: "write" },
+		});
+		const turn = chat.sendMessage(sessionId, { content: "test login" });
+		const pending = await waitForConfirmation(chat, sessionId);
+		expect(pending).toHaveLength(1);
+		expect(pending[0].preview.requestLine).toBe("POST /doLogin HTTP/1.1");
+		await app.inject({
+			method: "POST",
+			url: `/v1/chat/confirmations/${pending[0].id}/decision`,
+			payload: { approved: true },
+		});
+		await turn;
+		expect(target.received).toHaveLength(1);
+		expect(target.received[0]).toContain("POST /doLogin");
+		expect(target.received[0]).toContain(
+			"Content-Type: application/x-www-form-urlencoded",
+		);
+		expect(target.receivedBodies[0]).toBe(
+			"uid=admin%27&passw=&btnSubmit=Login",
+		);
+		const session = /** @type {any} */ (
+			db
+				.prepare("SELECT write_used FROM chat_session WHERE id = ?")
+				.get(sessionId)
+		);
+		expect(session.write_used).toBe(1);
+	}, 15000);
+
+	it("flow_baseline set_point mutates one recorded body value in place", async () => {
+		const db = openDb(":memory:");
+		addScopeRule(db, { kind: "include", hostRegex: ".*" });
+		const target = makeTargetServer();
+		const port = await target.listen();
+		const baselineId = seedPostFlow(db, port);
+		const provider = fakeProvider([
+			{
+				toolCalls: [
+					{
+						id: "point1",
+						name: "send_request",
+						input: {
+							mode: "flow_baseline",
+							flow_id: baselineId,
+							mutation: {
+								op: "set_point",
+								point_id: "body.uid",
+								value: "admin'",
+							},
+						},
+					},
+				],
+			},
+			{ text: "sent one mutated point" },
+		]);
+		const chat = new ChatManager({ db, provider });
+		const app = makeApp(db, chat);
+		const sessionId = await setupSession(app);
+		await app.inject({
+			method: "PUT",
+			url: `/v1/chat/sessions/${sessionId}/mode`,
+			payload: { mode: "write" },
+		});
+		const turn = chat.sendMessage(sessionId, { content: "test the point" });
+		const pending = await waitForConfirmation(chat, sessionId);
+		expect(pending).toHaveLength(1);
+		expect(pending[0].preview.requestLine).toBe("POST /doLogin HTTP/1.1");
+		await app.inject({
+			method: "POST",
+			url: `/v1/chat/confirmations/${pending[0].id}/decision`,
+			payload: { approved: true },
+		});
+		await turn;
+		expect(target.received).toHaveLength(1);
+		expect(target.received[0]).toContain("POST /doLogin");
+		expect(target.receivedBodies[0]).toBe("uid=admin%27&passw=wrong");
+		const session = /** @type {any} */ (
+			db
+				.prepare("SELECT write_used FROM chat_session WHERE id = ?")
+				.get(sessionId)
+		);
+		expect(session.write_used).toBe(1);
 	}, 15000);
 });
