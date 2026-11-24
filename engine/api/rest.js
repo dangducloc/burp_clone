@@ -1,15 +1,14 @@
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
 import { makeProviderFromEnv } from "../../agent/providers/index.js";
-import { AgentTaskManager } from "../agent/index.js";
 import { ChatManager } from "../chat/index.js";
 import { HookRegistry } from "../pipeline/hooks.js";
 import { IntruderManager } from "../tools/intruder/manager.js";
 import { MacroManager } from "../tools/macro/manager.js";
 import { OastManager } from "../tools/oast/manager.js";
-import { ScannerManager } from "../tools/scanner/manager.js";
 import { DEFAULT_BODY_LIMIT } from "./rest_schemas.js";
 import {
+	registerAgentRoutes,
 	registerBrowserRoutes,
 	registerChatRoutes,
 	registerDataRoutes,
@@ -20,7 +19,6 @@ import {
 	registerOastRoutes,
 	registerRepeaterRoutes,
 	registerRulesRoutes,
-	registerScannerRoutes,
 	registerViewRoutes,
 } from "./routes/index.js";
 import { registerStaticUi } from "./static.js";
@@ -58,13 +56,6 @@ export function createApiApp(opts) {
 	const hooks = opts.hooks ?? new HookRegistry({ db: opts.db });
 	const oast =
 		opts.oast ?? new OastManager({ db: opts.db, port: opts.oastPort ?? 8085 });
-	const scanner =
-		opts.scanner ??
-		new ScannerManager({
-			db: opts.db,
-			blobStore: opts.blobStore ?? null,
-			...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
-		});
 	const intruder =
 		opts.intruder ??
 		new IntruderManager({
@@ -89,15 +80,6 @@ export function createApiApp(opts) {
 			blobStore: opts.blobStore ?? null,
 			makeProvider: () => makeProviderFromEnv(),
 		});
-	// the multi-step agent shares the chatbot's provider (and its hot-swap),
-	// but runs read-only goals of its own (post-MVP backlog, ADR-20)
-	const agentTasks =
-		opts.agentTasks ??
-		new AgentTaskManager({
-			db: opts.db,
-			blobStore: opts.blobStore ?? null,
-			getProvider: () => chat.getProvider(),
-		});
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
 	// plugin. Routes registered directly on `app` would silently miss the
@@ -108,11 +90,9 @@ export function createApiApp(opts) {
 		opts,
 		hooks,
 		oast,
-		scanner,
 		intruder,
 		macros,
 		chat,
-		agentTasks,
 	};
 	app.register(fastifyWebsocket, { options: { maxPayload: 1024 * 1024 } });
 	app.register(async function routes(_fastify) {
@@ -121,7 +101,7 @@ export function createApiApp(opts) {
 		registerRulesRoutes(app, deps);
 		registerRepeaterRoutes(app, deps);
 		registerIntruderRoutes(app, deps);
-		registerScannerRoutes(app, deps);
+		registerAgentRoutes(app, deps);
 		registerOastRoutes(app, deps);
 		registerMacroRoutes(app, deps);
 		registerViewRoutes(app, deps);

@@ -8,5 +8,4 @@ export * from "./types/flow";
 export * from "./types/intruder";
 export * from "./types/macro";
 export * from "./types/oast";
-export * from "./types/scan";
 export * from "./types/sitemap";

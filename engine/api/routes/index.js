@@ -6,13 +6,12 @@
  * @property {import("../rest_serialize.js").ApiAppOptions} opts
  * @property {import("../../pipeline/hooks.js").HookRegistry} hooks
  * @property {import("../../tools/oast/manager.js").OastManager} oast
- * @property {import("../../tools/scanner/manager.js").ScannerManager} scanner
  * @property {import("../../tools/intruder/manager.js").IntruderManager} intruder
  * @property {import("../../tools/macro/manager.js").MacroManager} macros
  * @property {import("../../chat/manager.js").ChatManager} chat
- * @property {import("../../agent/manager.js").AgentTaskManager} agentTasks
  */
 
+export { registerAgentRoutes } from "./agents.js";
 export { registerBrowserRoutes } from "./browser.js";
 export { registerChatRoutes } from "./chat.js";
 export { registerDataRoutes } from "./data.js";
@@ -23,5 +22,4 @@ export { registerMacroRoutes } from "./macro.js";
 export { registerOastRoutes } from "./oast.js";
 export { registerRepeaterRoutes } from "./repeater.js";
 export { registerRulesRoutes } from "./rules.js";
-export { registerScannerRoutes } from "./scanner.js";
 export { registerViewRoutes } from "./views.js";

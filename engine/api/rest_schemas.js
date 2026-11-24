@@ -6,8 +6,6 @@ import { isValidRegex } from "../pipeline/scope.js";
 import { DECODER_DIRECTIONS, DECODER_OPS } from "../tools/decoder.js";
 import { isValidMatchPattern } from "../tools/intruder/diff.js";
 import { isValidExtractionPattern } from "../tools/macro/extract.js";
-import { CHECK_IDS } from "../tools/scanner/checks.js";
-import { HARD_MAX_REQUESTS } from "../tools/scanner/plan.js";
 
 /** Only the shape the import consumes is validated; entries are lenient. */
 export const HAR_SCHEMA = z.object({
@@ -28,7 +26,6 @@ export const LIST_QUERY = z.object({
 			"agent",
 			"browser",
 			"import",
-			"scanner",
 		])
 		.optional(),
 	host: z.string().min(1).max(253).optional(),
@@ -233,36 +230,6 @@ export const INTRUDER_JOB = z.object({
 	macro_ids: z.array(z.number().int().positive()).max(16).optional(),
 });
 
-/** Check ids the scanner knows; an unknown id is a caller mistake, not a skip. */
-export const SCANNER_CHECKS = z
-	.array(z.string().min(1).max(64))
-	.max(16)
-	.refine((ids) => ids.every((id) => CHECK_IDS.includes(id)), {
-		message: "unknown check id",
-	});
-
-export const SCANNER_POINTS = z.array(z.string().min(1).max(128)).max(64);
-
-export const SCANNER_PLAN_INPUT = z.object({
-	flow_id: z.number().int().positive(),
-	checks: SCANNER_CHECKS.optional(),
-	points: SCANNER_POINTS.optional(),
-});
-
-export const SCANNER_START_INPUT = SCANNER_PLAN_INPUT.extend({
-	max_requests: z.number().int().min(1).max(HARD_MAX_REQUESTS).optional(),
-	// the plan's hash, echoed back after the user approved the plan
-	confirm_hash: z.string().length(64).optional(),
-	config: z
-		.object({
-			concurrency: z.number().int().min(1).max(16).optional(),
-			delay_ms: z.number().int().min(0).max(60000).optional(),
-			rate_per_sec: z.number().min(0).max(200).optional(),
-			timeout_ms: z.number().int().min(100).max(300000).optional(),
-		})
-		.optional(),
-});
-
 /** One DOM sink report from the extension. Values are capped, not trusted. */
 export const DOM_SINK_EVENT = z.object({
 	sink: z.string().min(1).max(64),
@@ -304,12 +271,6 @@ export const OAST_INTERACTIONS_QUERY = z.object({
 	token: z.string().min(1).max(128).optional(),
 	limit: z.coerce.number().int().min(1).max(1000).default(100),
 	offset: z.coerce.number().int().min(0).default(0),
-});
-
-export const SCANNER_FINDINGS_QUERY = z.object({
-	limit: z.coerce.number().int().min(1).max(2000).default(500),
-	offset: z.coerce.number().int().min(0).default(0),
-	severity: z.enum(["low", "medium", "high"]).optional(),
 });
 
 export const INTRUDER_RESULTS_QUERY = z.object({

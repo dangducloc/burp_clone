@@ -105,26 +105,6 @@ export function emitWsMessage(payload) {
 }
 
 /**
- * Active scanner progress (post-MVP backlog). `event` is "progress" while the
- * pool runs and "finished" when the scan settles; `findings` counts hits so
- * far.
- * @typedef {Object} ScannerEvent
- * @property {"progress" | "finished"} event
- * @property {number} job_id
- * @property {number} [completed]
- * @property {number} [total]
- * @property {number} [findings]
- * @property {"running" | "done" | "cancelled" | "error"} [state]
- */
-
-/**
- * @param {ScannerEvent} payload
- */
-export function emitScannerEvent(payload) {
-	bus.emit("scanner", payload);
-}
-
-/**
  * Something the browser extension did (post-MVP backlog): a batch of DOM sink
  * hits was stored, or the user asked for a page in Repeater. Forwarded as
  * `{ type: "browser", ...payload }` on /events.
@@ -171,26 +151,4 @@ export function emitOastEvent(payload) {
  */
 export function emitHookEvent(payload) {
 	bus.emit("hook", payload);
-}
-
-/**
- * Multi-step agent task progress (post-MVP backlog, ADR-20). `event` is
- * "started" when the run begins, "step" for every journal entry (a tool call
- * or its result), and "done"/"error"/"cancelled" when the task settles.
- * @typedef {Object} AgentTaskEvent
- * @property {"started" | "step" | "done" | "error" | "cancelled"} event
- * @property {number} task_id
- * @property {string} [status]
- * @property {number} [idx]
- * @property {"tool-call" | "tool-result" | "report"} [kind]
- * @property {string} [name]
- * @property {number} [bytes]
- * @property {string} [error]
- */
-
-/**
- * @param {AgentTaskEvent} payload
- */
-export function emitAgentEvent(payload) {
-	bus.emit("agent", payload);
 }

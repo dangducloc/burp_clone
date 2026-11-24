@@ -19,7 +19,6 @@ const NAV_GROUPS: {
 		items: [
 			["repeater", "Repeater", "repeater"],
 			["intruder", "Intruder", "intruder"],
-			["scanner", "Scanner", "gauge"],
 		],
 	},
 	{

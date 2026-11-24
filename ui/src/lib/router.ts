@@ -11,7 +11,6 @@ export type TabName =
 	| "intercept"
 	| "repeater"
 	| "intruder"
-	| "scanner"
 	| "decoder"
 	| "browser"
 	| "macros"
@@ -28,7 +27,6 @@ const TABS: readonly TabName[] = [
 	"intercept",
 	"repeater",
 	"intruder",
-	"scanner",
 	"decoder",
 	"browser",
 	"macros",

@@ -1,8 +1,8 @@
 import { streamChatMessage } from "./chat-stream";
 import { explain, get, send } from "./http";
 import type {
-	AgentStep,
-	AgentTask,
+	AgentDef,
+	AgentDefInput,
 	BrowserEvent,
 	BrowserTab,
 	ChatConfirmation,
@@ -27,10 +27,6 @@ import type {
 	OastInteraction,
 	OastPayload,
 	RepeaterSendResult,
-	ScanFinding,
-	ScanJob,
-	ScanPlan,
-	ScanSeverity,
 	ScopeRule,
 	Sitemap,
 	WsMessage,
@@ -58,16 +54,15 @@ export interface IntruderJobOptions {
 }
 
 export const api = {
-	/** Creates a multi-step agent task; the run starts in the background. */
-	createAgentTask: (body: { goal: string; step_limit?: number }) =>
-		send<{ task: AgentTask }>("POST", "/v1/agent/tasks", body),
-	listAgentTasks: () => get<{ tasks: AgentTask[] }>("/v1/agent/tasks"),
-	getAgentTask: (id: number) =>
-		get<{ task: AgentTask; steps: AgentStep[] }>(`/v1/agent/tasks/${id}`),
-	cancelAgentTask: (id: number) =>
-		send<{ task?: AgentTask }>("POST", `/v1/agent/tasks/${id}/cancel`, {}),
-	deleteAgentTask: (id: number) =>
-		send<{ ok: boolean }>("DELETE", `/v1/agent/tasks/${id}`),
+	/** Reusable agent definitions available to Chat sessions. */
+	listAgents: () => get<{ agents: AgentDef[] }>("/v1/agents"),
+	getAgent: (id: number) => get<{ agent: AgentDef }>(`/v1/agents/${id}`),
+	createAgent: (body: AgentDefInput) =>
+		send<{ agent: AgentDef }>("POST", "/v1/agents", body),
+	updateAgent: (id: number, body: Partial<AgentDefInput>) =>
+		send<{ agent: AgentDef }>("PUT", `/v1/agents/${id}`, body),
+	deleteAgent: (id: number) =>
+		send<{ ok: boolean }>("DELETE", `/v1/agents/${id}`),
 	listFlows: (params: Record<string, string>) =>
 		get<{ flows: FlowRow[]; total: number }>(
 			`/v1/flows?${new URLSearchParams(params)}`,
@@ -77,36 +72,6 @@ export const api = {
 	/** The WebSocket messages of an upgraded flow (empty for other flows). */
 	flowWs: (id: number) =>
 		get<{ messages: WsMessage[]; total: number }>(`/v1/flows/${id}/ws`),
-	/**
-	 * The active scanner (backlog). `planScan` sends nothing: it returns what
-	 * would run and the hash the user confirms, which `startScan` echoes back
-	 * (the engine refuses a start whose plan no longer hashes to it).
-	 */
-	scannerPlan: (body: {
-		flow_id: number;
-		checks?: string[];
-		points?: string[];
-	}) => send<{ plan: ScanPlan }>("POST", "/v1/scanner/plan", body),
-	startScan: (body: {
-		flow_id: number;
-		checks?: string[];
-		points?: string[];
-		max_requests?: number;
-		confirm_hash: string;
-		config?: {
-			concurrency?: number;
-			delay_ms?: number;
-			rate_per_sec?: number;
-			timeout_ms?: number;
-		};
-	}) => send<{ scan: ScanJob | null }>("POST", "/v1/scanner/scans", body),
-	listScans: () => get<{ scans: ScanJob[] }>("/v1/scanner/scans"),
-	scanFindings: (id: number, severity?: ScanSeverity) =>
-		get<{ findings: ScanFinding[]; total: number }>(
-			`/v1/scanner/scans/${id}/findings${severity === undefined ? "" : `?severity=${severity}`}`,
-		),
-	cancelScan: (id: number) =>
-		send<{ scan: ScanJob | null }>("POST", `/v1/scanner/scans/${id}/cancel`),
 	/** DOM sinks reported by the browser extension (backlog: MV3 bridge). */
 	domSinks: (params: { limit?: number; flow_id?: number }) =>
 		get<{ events: DomSinkEvent[] }>(
@@ -347,8 +312,11 @@ export const api = {
 			...(provider !== undefined ? { provider } : {}),
 		}),
 	listChatSessions: () => get<{ sessions: ChatSession[] }>("/v1/chat/sessions"),
-	createChatSession: (title?: string) =>
-		send<{ session: ChatSession }>("POST", "/v1/chat/sessions", { title }),
+	createChatSession: (title?: string, agentId?: number | null) =>
+		send<{ session: ChatSession }>("POST", "/v1/chat/sessions", {
+			...(title !== undefined ? { title } : {}),
+			...(agentId !== undefined ? { agent_id: agentId } : {}),
+		}),
 	getChatSession: (id: number) =>
 		get<{ session: ChatSession; messages: ChatMessage[] }>(
 			`/v1/chat/sessions/${id}`,
@@ -359,6 +327,11 @@ export const api = {
 	setChatSessionMode: (id: number, mode: "readonly" | "write") =>
 		send<{ session: ChatSession }>("PUT", `/v1/chat/sessions/${id}/mode`, {
 			mode,
+		}),
+	/** Selects the reusable agent definition used by a chat session. */
+	setChatSessionAgent: (id: number, agentId: number | null) =>
+		send<{ session: ChatSession }>("PUT", `/v1/chat/sessions/${id}/agent`, {
+			agent_id: agentId,
 		}),
 	/** M11: pending write confirmations of a session (reconnect path). */
 	listChatConfirmations: (id: number) =>

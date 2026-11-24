@@ -17,7 +17,6 @@ import { MacrosTab } from "./tabs/MacrosTab";
 import { OastTab } from "./tabs/OastTab";
 import { RepeaterTab } from "./tabs/RepeaterTab";
 import { RulesTab } from "./tabs/RulesTab";
-import { ScannerTab } from "./tabs/ScannerTab";
 import { ScopeTab } from "./tabs/ScopeTab";
 import { SitemapTab } from "./tabs/SitemapTab";
 
@@ -26,7 +25,6 @@ const VIEW_TITLES: Record<TabName, string> = {
 	intercept: "Intercept",
 	repeater: "Repeater",
 	intruder: "Intruder",
-	scanner: "Scanner",
 	decoder: "Decoder",
 	rules: "Match & Replace",
 	macros: "Macros",
@@ -98,16 +96,10 @@ export function App() {
 		seq: 0,
 		flowId: 0,
 	});
-	// the active scanner: which flow is staged for a scan (History's "+ Scan")
-	// and a counter the tab re-reads on while a scan runs
-	const [scannerTarget, setScannerTarget] = useState<number | null>(null);
-	const [scannerVersion, setScannerVersion] = useState(0);
 	// OAST: bumped when a callback lands, so the tab re-reads the lists
 	const [oastVersion, setOastVersion] = useState(0);
 	// the extension bridge: bumped when it reports DOM sinks
 	const [browserVersion, setBrowserVersion] = useState(0);
-	// the multi-step agent: bumped when a task reports progress
-	const [agentVersion, setAgentVersion] = useState(0);
 
 	/** Runs an async UI action, surfacing failures instead of swallowing them. */
 	const run = useCallback(
@@ -137,7 +129,6 @@ export function App() {
 		onIntercept: () => setInterceptVersion((v) => v + 1),
 		onIntruder: () => setIntruderVersion((v) => v + 1),
 		onWsMessage: (flowId) => setWsEvent({ seq: Date.now(), flowId }),
-		onScanner: () => setScannerVersion((v) => v + 1),
 		onOast: () => setOastVersion((v) => v + 1),
 		onBrowser: (kind, flowId) => {
 			// the extension asked for a page in Repeater: open it
@@ -147,7 +138,6 @@ export function App() {
 				setBrowserVersion((v) => v + 1);
 			}
 		},
-		onAgent: () => setAgentVersion((v) => v + 1),
 	});
 	const scopeRules = useScopeRules();
 	// narrow windows start with the drawer closed so the content gets the
@@ -256,16 +246,6 @@ export function App() {
 		[setTab],
 	);
 
-	/** History -> Scanner: stages the flow for a scan and jumps to the tab.
-	 * The scan itself still needs an explicit plan preview and confirmation. */
-	const sendToScanner = useCallback(
-		(flowId: number) => {
-			setScannerTarget(flowId);
-			setTab("scanner");
-		},
-		[setTab],
-	);
-
 	return (
 		<div className={`app ${theme}`}>
 			<Sidebar
@@ -323,7 +303,6 @@ export function App() {
 							sendToRepeater={sendToRepeater}
 							addToComparer={addToComparer}
 							sendToChat={sendToChat}
-							sendToScanner={sendToScanner}
 						/>
 					) : tab === "scope" ? (
 						<ScopeTab
@@ -336,12 +315,6 @@ export function App() {
 						<RulesTab run={run} />
 					) : tab === "repeater" ? (
 						<RepeaterTab importPayload={repeaterImport} run={run} />
-					) : tab === "scanner" ? (
-						<ScannerTab
-							run={run}
-							flowId={scannerTarget}
-							version={scannerVersion}
-						/>
 					) : tab === "intruder" ? (
 						<IntruderTab version={intruderVersion} run={run} />
 					) : tab === "decoder" ? (
@@ -364,7 +337,7 @@ export function App() {
 					) : tab === "chat" ? (
 						<ChatTab run={run} pinFlow={chatPin} />
 					) : tab === "agent" ? (
-						<AgentTab run={run} version={agentVersion} />
+						<AgentTab run={run} />
 					) : (
 						<InterceptTab version={interceptVersion} run={run} />
 					)}

@@ -16,7 +16,6 @@ import { openDb } from "../../store/repo.js";
 import { IntruderManager } from "../../tools/intruder/manager.js";
 import { OastManager } from "../../tools/oast/manager.js";
 import { startOastServer } from "../../tools/oast/server.js";
-import { ScannerManager } from "../../tools/scanner/manager.js";
 import { blobDirFor, flagValue, prepareExtensionDir } from "../cli.js";
 
 /**
@@ -46,7 +45,6 @@ export async function serve(argv) {
 		blobStore,
 		payloadDir: "data/payloads",
 	});
-	const scanner = new ScannerManager({ db, blobStore, hooks });
 	// the extension copy the browser loads points at this process's API port
 	const extensionDir = prepareExtensionDir(apiPort);
 	// the OAST listener is its own server: a target has to reach it directly,
@@ -89,7 +87,6 @@ export async function serve(argv) {
 		intercept,
 		hooks,
 		intruder,
-		scanner,
 		oast,
 		browser: {
 			open: async (openUrl) => {

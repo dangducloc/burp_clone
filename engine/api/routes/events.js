@@ -7,7 +7,8 @@ import { bus } from "../../store/bus.js";
  * @param {import("./index.js").RouteDeps} deps
  */
 export function registerEventRoutes(app, deps) {
-	const { oast, scanner, intruder } = deps;
+	const { oast } = deps;
+	void oast;
 
 	app.get("/v1/events", { websocket: true }, (socket) => {
 		/** @param {unknown} payload */
@@ -29,24 +30,17 @@ export function registerEventRoutes(app, deps) {
 		const onWsMessage = (payload) =>
 			forward({ type: "ws_message", ...payload });
 		/** @param {Record<string, unknown>} payload */
-		const onScanner = (payload) => forward({ type: "scanner", ...payload });
-		/** @param {Record<string, unknown>} payload */
 		const onOast = (payload) => forward({ type: "oast", ...payload });
 		/** @param {Record<string, unknown>} payload */
 		const onBrowser = (payload) => forward({ type: "browser", ...payload });
-		/** @param {Record<string, unknown>} payload */
-		const onAgent = (payload) => forward({ type: "agent", ...payload });
 		bus.on("flow", onFlow);
 		bus.on("conn_event", onConn);
 		bus.on("intercept", onIntercept);
 		bus.on("intruder", onIntruder);
 		bus.on("hook", onHook);
 		bus.on("ws_message", onWsMessage);
-		bus.on("scanner", onScanner);
 		bus.on("oast", onOast);
 		bus.on("browser", onBrowser);
-		bus.on("agent", onAgent);
-		// detach when the socket goes away — otherwise dead sockets pile up
 		socket.on("close", () => {
 			bus.off("flow", onFlow);
 			bus.off("conn_event", onConn);
@@ -54,10 +48,8 @@ export function registerEventRoutes(app, deps) {
 			bus.off("intruder", onIntruder);
 			bus.off("hook", onHook);
 			bus.off("ws_message", onWsMessage);
-			bus.off("scanner", onScanner);
 			bus.off("oast", onOast);
 			bus.off("browser", onBrowser);
-			bus.off("agent", onAgent);
 		});
 	});
 }

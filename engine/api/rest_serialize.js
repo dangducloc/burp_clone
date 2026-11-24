@@ -50,53 +50,6 @@ export function serializeOastInteraction(row) {
 }
 
 /**
- * A scan for JSON: the JSON columns come back parsed, so a client does not
- * have to know they were stored as strings.
- * @param {import("../store/repo.js").ScanJobRow} row
- * @returns {Record<string, unknown>}
- */
-export function serializeScan(row) {
-	const { request_b64, checks, points, config, ...rest } = row;
-	void request_b64; // the probed request stays in the database, not in every list response
-	return {
-		...rest,
-		checks: JSON.parse(checks),
-		points: JSON.parse(points),
-		config: JSON.parse(config),
-	};
-}
-
-/**
- * A plan for JSON. Byte offsets stay out: a caller needs to know *what* will
- * be probed and how many requests that is, not where in the buffer it sits.
- * @param {import("../tools/scanner/plan.js").ScanPlan} plan
- * @returns {Record<string, unknown>}
- */
-export function serializePlan(plan) {
-	return {
-		total: plan.total,
-		baseline: plan.baseline,
-		hash: plan.hash,
-		checks: plan.checks,
-		target: plan.target,
-		points: plan.points.map((point) => ({
-			id: point.id,
-			location: point.location,
-			name: point.name,
-			original: point.original,
-		})),
-		step_count: plan.steps.length,
-		// the preview is capped: a plan can carry thousands of steps
-		steps: plan.steps.slice(0, 100).map((step) => ({
-			seq: step.seq,
-			point_id: step.pointId,
-			check_id: step.checkId,
-			payload: step.payload,
-		})),
-	};
-}
-
-/**
  * One WebSocket message for JSON. The payload travels base64 (bytes are the
  * truth, ADR-2); `text` is a convenience view and is null for binary frames.
  * @param {import("../store/repo.js").WsMessageRow} row
@@ -233,13 +186,7 @@ export function sendFailure(reply, err) {
  * @property {import("../chat/manager.js").ChatManager} [chat]
  *   the M8 chatbot manager; when absent one is created from `db`/`blobStore`
  *   with an env-configured provider (lazily — tests inject fakes)
- * @property {import("../agent/manager.js").AgentTaskManager} [agentTasks]
- *   the multi-step agent task manager; when absent one is created sharing
- *   the chat manager's provider (tests inject their own)
  * @property {string} [payloadDir] - directory payload files are read from
- * @property {import("../tools/scanner/manager.js").ScannerManager} [scanner]
- *   an existing active-scanner manager; when absent one is created from
- *   `db`/`blobStore`
  * @property {import("../tools/oast/manager.js").OastManager} [oast]
  *   the OAST manager whose tokens/interactions these endpoints expose; when
  *   absent one is created with the default port (the listener itself is
