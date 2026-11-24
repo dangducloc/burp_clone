@@ -95,51 +95,6 @@ export const GET_ENDPOINT_CONTEXT_INPUT = z.object({
 		.describe("Flow id from search_history results."),
 });
 
-export const GET_SCAN_PLAN_INPUT = z.object({
-	flow_id: z
-		.number()
-		.int()
-		.positive()
-		.describe("Flow id whose request should be planned."),
-	checks: z
-		.array(
-			z.enum(["xss-reflect", "sqli-error", "open-redirect", "path-traversal"]),
-		)
-		.max(4)
-		.optional()
-		.describe("Evidence-based checks to include; omit for all four."),
-	points: z
-		.array(z.string().min(1).max(128))
-		.max(10)
-		.optional()
-		.describe("Insertion-point ids from get_endpoint_context; omit for all."),
-});
-
-export const LIST_SCAN_JOBS_INPUT = z.object({
-	host: z.string().min(1).max(253).optional().describe("Exact host filter."),
-	limit: z
-		.number()
-		.int()
-		.min(1)
-		.max(20)
-		.optional()
-		.describe("Max scan jobs to return (default 10)."),
-	offset: z.number().int().min(0).optional().describe("Pagination offset."),
-});
-
-export const GET_SCAN_FINDINGS_INPUT = z.object({
-	scan_id: z.number().int().positive().describe("Scan job id."),
-	severity: z.enum(["low", "medium", "high"]).optional(),
-	limit: z
-		.number()
-		.int()
-		.min(1)
-		.max(50)
-		.optional()
-		.describe("Max findings to return (default 20)."),
-	offset: z.number().int().min(0).optional().describe("Pagination offset."),
-});
-
 /** @type {ToolDef[]} */
 export const READ_TOOLS = [
 	{
@@ -166,28 +121,6 @@ export const READ_TOOLS = [
 			"and forms parsed from its HTML response (method, action, field names/types). " +
 			"Prefer this over get_response when choosing what to mutate; it omits captured values.",
 		parameters: GET_ENDPOINT_CONTEXT_INPUT,
-	},
-	{
-		name: "get_scan_plan",
-		description:
-			"Plan evidence-based scanner probes for one recorded request without sending: " +
-			"returns target, selected points, checks, payloads, request count and plan hash. " +
-			"Use it to choose bounded probes instead of inventing payloads.",
-		parameters: GET_SCAN_PLAN_INPUT,
-	},
-	{
-		name: "list_scan_jobs",
-		description:
-			"List scanner jobs and their progress/finding counts. Use after a scan runs " +
-			"to locate a scan_id; summaries never include raw request bytes.",
-		parameters: LIST_SCAN_JOBS_INPUT,
-	},
-	{
-		name: "get_scan_findings",
-		description:
-			"Read evidence-backed findings for one scanner job. Findings include the exact " +
-			"point, payload and bounded evidence; do not infer beyond what they show.",
-		parameters: GET_SCAN_FINDINGS_INPUT,
 	},
 	{
 		name: "get_sitemap",
@@ -258,16 +191,6 @@ export const REQUEST_MUTATION_INPUT = z.discriminatedUnion("op", [
 			.optional()
 			.describe("overrides for named form fields; other defaults are kept"),
 	}),
-	z.object({
-		op: z.literal("set_plan_step"),
-		plan_hash: z.string().length(64).describe("hash returned by get_scan_plan"),
-		seq: z.coerce
-			.number()
-			.int()
-			.min(0)
-			.max(10000)
-			.describe("step sequence from get_scan_plan"),
-	}),
 ]);
 
 export const FLOW_BASELINE_INPUT = z.object({
@@ -294,9 +217,8 @@ export const WRITE_TOOLS = [
 			"Send one HTTP request. Write tool: requires write mode and user approval of " +
 			"the exact materialized bytes via a confirmation card — the turn pauses until " +
 			"they decide. Out-of-scope targets are refused by the engine. " +
-			"Prefer mode='flow_baseline': set_form rebuilds a captured HTML form, set_point replaces " +
-			"one recorded insertion point, and set_plan_step sends one exact evidence-based scanner step. " +
-			"Use mode='raw' only when no recorded baseline exists.",
+			"Prefer mode='flow_baseline': set_form rebuilds a captured HTML form and set_point " +
+			"replaces one recorded insertion point. Use mode='raw' only when no baseline exists.",
 		parameters: SEND_REQUEST_INPUT,
 	},
 ];

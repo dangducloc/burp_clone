@@ -8,7 +8,7 @@
 
 import { decodeText } from "../store/blobs.js";
 import { getFlow, getFlowBody } from "../store/repo.js";
-import { extractInsertionPoints } from "../tools/scanner/plan.js";
+import { extractInsertionPoints } from "./points.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
 /** @typedef {{ db: Database, blobStore: import("../store/blobs.js").BlobStore | null }} ToolCtx */
@@ -300,10 +300,7 @@ export function selectForm(forms, selector) {
 	if (action !== undefined) {
 		return (
 			forms.find((form) => {
-				if (
-					form.action === action ||
-					form.resolved_action === action
-				) {
+				if (form.action === action || form.resolved_action === action) {
 					return true;
 				}
 				try {

@@ -1,4 +1,4 @@
-// Immutable baseline loading shared by flow mutations and scanner steps.
+// Immutable baseline loading shared by Chat's structured flow mutations.
 //
 // A missing head terminator is repaired only for the replay copy; the stored
 // flow row stays untouched. Truncated or unavailable request bodies are
@@ -35,17 +35,26 @@ export function baselineRequest(ctx, flowId) {
 		return refusal("baseline-not-found", `no flow ${flowId}`);
 	}
 	if (flow.state !== "complete") {
-		return refusal("baseline-not-replayable", `flow ${flowId} is ${flow.state}`);
+		return refusal(
+			"baseline-not-replayable",
+			`flow ${flowId} is ${flow.state}`,
+		);
 	}
 	if (flow.req_body_truncated === 1) {
 		return refusal("baseline-truncated", `flow ${flowId} truncated body`);
 	}
 	const body = getFlowBody(ctx.db, ctx.blobStore, flowId, "req");
 	if (body === null && flow.req_body_ref !== null) {
-		return refusal("baseline-body-unavailable", `flow ${flowId} body unavailable`);
+		return refusal(
+			"baseline-body-unavailable",
+			`flow ${flowId} body unavailable`,
+		);
 	}
 	if (body !== null && body.length !== flow.req_body_len) {
-		return refusal("baseline-body-mismatch", `flow ${flowId} body length mismatch`);
+		return refusal(
+			"baseline-body-mismatch",
+			`flow ${flowId} body length mismatch`,
+		);
 	}
 	let head = flow.req_head;
 	if (findHeadEnd(head) === -1) {

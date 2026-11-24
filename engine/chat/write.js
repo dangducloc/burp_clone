@@ -9,10 +9,9 @@ import { parseRequest } from "../http/parser.js";
 import { serialize, syncContentLength } from "../http/serializer.js";
 import { decodeText } from "../store/blobs.js";
 import { getFlowBody } from "../store/repo.js";
-import { extractInsertionPoints, renderProbe } from "../tools/scanner/plan.js";
 import { baselineRequest } from "./baseline.js";
 import { documentBaseUrl, extractForms, selectForm } from "./context.js";
-import { resolvePlanStep } from "./scan.js";
+import { extractInsertionPoints, renderProbe } from "./points.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
 /** @typedef {{ db: Database, blobStore: import("../store/blobs.js").BlobStore | null }} ToolCtx */
@@ -87,7 +86,7 @@ function replaceHeader(headers, name, value) {
  * Encodes a replacement according to its insertion context. Query and form
  * values must not be able to introduce a new parameter; JSON values must not
  * be able to terminate their string.
- * @param {import("../tools/scanner/plan.js").InsertionPoint} point
+ * @param {import("./points.js").InsertionPoint} point
  * @param {string} value
  * @returns {string}
  */
@@ -282,13 +281,7 @@ export function resolveSendRequest(ctx, args) {
 		if ("code" in baseline) return baseline;
 		/** @type {MaterializedWrite | WriteRefusal} */
 		let materialized;
-		if (input.mutation?.op === "set_plan_step") {
-			materialized = resolvePlanStep(ctx, {
-				flow_id: input.flow_id,
-				plan_hash: input.mutation.plan_hash,
-				seq: input.mutation.seq,
-			});
-		} else if (input.mutation?.op === "set_form") {
+		if (input.mutation?.op === "set_form") {
 			materialized = applyFormMutation(
 				ctx,
 				baseline.flow,

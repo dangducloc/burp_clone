@@ -29,15 +29,16 @@ Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-
 | ADR-13 | Intruder job/result persistence + worker pool over the shared sender | Done at M9 — [adr-013](./adr-013-intruder-job-persistence-and-pool.md) |
 | ADR-S1 | S1 spike outcome (go/no-go on the chatbot) | Done — [adr-s1](./adr-s1-chatbot-go-no-go.md) |
 | ADR-15 | Packaging: portable bundle instead of single-binary SEA | Done at the backlog item — [adr-015](./adr-015-portable-bundle-not-sea.md) |
-| ADR-16 | Active scanner: evidence-based checks + plan confirmation + budget | Done at the backlog item — [adr-016](./adr-016-active-scanner-evidence-and-confirmation.md) |
+| ADR-16 | Active scanner: evidence-based checks + plan confirmation + budget | Superseded by ADR-23 — [adr-016](./adr-016-active-scanner-evidence-and-confirmation.md) |
 | ADR-17 | OAST: an HTTP listener with tokens (no domain, no DNS) | Done at the backlog item — [adr-017](./adr-017-oast-listener.md) |
 | ADR-18 | Browser bridge: an unpacked MV3 extension the launcher injects | Done at the backlog item — [adr-018](./adr-018-browser-bridge-extension.md) |
 | ADR-19 | HTTP/2 through the MITM (stage 1): Node's stack, reconstructed flows | Done at the backlog item — [adr-019](./adr-019-http2-through-the-mitm.md) — **revises ADR-5** |
-| ADR-20 | Multi-step agent: read-only by construction, task as a first-class object | Done at the backlog item — [adr-020](./adr-020-multi-step-agent.md) |
+| ADR-20 | Multi-step agent: read-only by construction, task as a first-class object | Superseded by ADR-23 — [adr-020](./adr-020-multi-step-agent.md) |
 | ADR-21 | Remove the Cloudflare provider | Done 2026-11-21 — [adr-021](./adr-021-remove-cloudflare-provider.md) |
 | ADR-22 | Structured flow probing keeps one chat write tool | Done 2026-11-24 — [adr-022](./adr-022-structured-flow-probing.md) |
+| ADR-23 | Remove scanner; use selectable agent definitions | Done 2026-11-25 — [adr-023](./adr-023-remove-scanner-and-define-agents.md) |
 
-All planned ADRs are written (ADR-1 → ADR-22 + ADR-S1). ADR-15 to ADR-22 come
+All planned ADRs are written (ADR-1 → ADR-23 + ADR-S1). ADR-15 onward comes
 from post-MVP work rather than from the original roadmap.
 
 ## Milestone ADR dispositions

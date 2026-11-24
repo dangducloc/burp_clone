@@ -22,8 +22,6 @@ import {
 	searchFlows,
 } from "../store/repo.js";
 import { runGetEndpointContext } from "./context.js";
-import { runGetScanPlan } from "./scan.js";
-import { runGetScanFindings, runListScanJobs } from "./scans.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
 /** @typedef {{ db: Database, blobStore: import("../store/blobs.js").BlobStore | null }} ToolCtx */
@@ -213,9 +211,6 @@ export const EXECUTORS = {
 	search_history: runSearchHistory,
 	get_response: runGetResponse,
 	get_endpoint_context: runGetEndpointContext,
-	get_scan_plan: runGetScanPlan,
-	list_scan_jobs: runListScanJobs,
-	get_scan_findings: runGetScanFindings,
 	get_sitemap: runGetSitemap,
 	diff_responses: runDiffResponses,
 };
