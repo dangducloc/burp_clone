@@ -4,11 +4,11 @@
 // flow row stays untouched. Truncated or unavailable request bodies are
 // refused rather than silently replaying partial bytes.
 
-import { findHeadEnd, parseRequest } from "../http/parser.js";
-import { getFlow, getFlowBody } from "../store/repo.js";
+import { findHeadEnd, parseRequest } from "../../http/parser.js";
+import { getFlow, getFlowBody } from "../../store/repo.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
-/** @typedef {{ db: Database, blobStore: import("../store/blobs.js").BlobStore | null }} ToolCtx */
+/** @typedef {{ db: Database, blobStore: import("../../store/blobs.js").BlobStore | null }} ToolCtx */
 /** @typedef {{ code: string, message: string }} WriteRefusal */
 
 const MAX_RAW_BYTES = 4 * 1024 * 1024;
@@ -27,7 +27,7 @@ function refusal(code, message) {
  * Reconstructs one complete stored request.
  * @param {ToolCtx} ctx
  * @param {number} flowId
- * @returns {{ flow: import("../store/repo.js").FlowRow, raw: Buffer } | WriteRefusal}
+ * @returns {{ flow: import("../../store/repo.js").FlowRow, raw: Buffer } | WriteRefusal}
  */
 export function baselineRequest(ctx, flowId) {
 	const flow = getFlow(ctx.db, flowId);

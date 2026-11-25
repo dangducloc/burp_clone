@@ -5,16 +5,16 @@
 // mode: the model names a recorded flow and a mutation, and the engine turns
 // that into the exact bytes that will be confirmed, hashed, approved and sent.
 
-import { parseRequest } from "../http/parser.js";
-import { serialize, syncContentLength } from "../http/serializer.js";
-import { decodeText } from "../store/blobs.js";
-import { getFlowBody } from "../store/repo.js";
+import { parseRequest } from "../../http/parser.js";
+import { serialize, syncContentLength } from "../../http/serializer.js";
+import { decodeText } from "../../store/blobs.js";
+import { getFlowBody } from "../../store/repo.js";
 import { baselineRequest } from "./baseline.js";
 import { documentBaseUrl, extractForms, selectForm } from "./context.js";
 import { extractInsertionPoints, renderProbe } from "./points.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
-/** @typedef {{ db: Database, blobStore: import("../store/blobs.js").BlobStore | null }} ToolCtx */
+/** @typedef {{ db: Database, blobStore: import("../../store/blobs.js").BlobStore | null }} ToolCtx */
 
 const MAX_RAW_BYTES = 4 * 1024 * 1024;
 const EOL_CRLF = Buffer.from("\r\n", "latin1");
@@ -60,10 +60,10 @@ function refusal(code, message) {
 /**
  * Replaces the first header with this name (case-insensitive), preserving its
  * original name casing. Missing headers are appended with CRLF.
- * @param {import("../http/model.js").HeaderLine[]} headers
+ * @param {import("../../http/model.js").HeaderLine[]} headers
  * @param {string} name
  * @param {string} value
- * @returns {import("../http/model.js").HeaderLine[]}
+ * @returns {import("../../http/model.js").HeaderLine[]}
  */
 function replaceHeader(headers, name, value) {
 	const index = headers.findIndex(
@@ -159,7 +159,7 @@ function formValues(form, overrides) {
  * request. Ambient session headers are retained only for the same origin;
  * a cross-origin form action never inherits credentials.
  * @param {ToolCtx} ctx
- * @param {import("../store/repo.js").FlowRow} flow
+ * @param {import("../../store/repo.js").FlowRow} flow
  * @param {Buffer} raw
  * @param {{ action?: string, form_index?: number, values?: Record<string, string> }} mutation
  * @returns {{ raw: Buffer, scheme: "http" | "https", port: number } | WriteRefusal}
@@ -237,7 +237,7 @@ function applyFormMutation(ctx, flow, raw, mutation) {
 	headers = replaceHeader(headers, "Host", hostHeader);
 	const version = baseline.version === "" ? "HTTP/1.1" : baseline.version;
 	const target = `${actionUrl.pathname}${actionUrl.search}`;
-	/** @type {import("../http/model.js").HttpHead} */
+	/** @type {import("../../http/model.js").HttpHead} */
 	const head = {
 		kind: "request",
 		startLine: {

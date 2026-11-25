@@ -1,14 +1,7 @@
-import { streamChatMessage } from "./chat-stream";
 import { explain, get, send } from "./http";
 import type {
-	AgentDef,
-	AgentDefInput,
 	BrowserEvent,
 	BrowserTab,
-	ChatConfirmation,
-	ChatMessage,
-	ChatProviderInfo,
-	ChatSession,
 	CompareResult,
 	DecodeResult,
 	DomSinkEvent,
@@ -54,15 +47,6 @@ export interface IntruderJobOptions {
 }
 
 export const api = {
-	/** Reusable agent definitions available to Chat sessions. */
-	listAgents: () => get<{ agents: AgentDef[] }>("/v1/agents"),
-	getAgent: (id: number) => get<{ agent: AgentDef }>(`/v1/agents/${id}`),
-	createAgent: (body: AgentDefInput) =>
-		send<{ agent: AgentDef }>("POST", "/v1/agents", body),
-	updateAgent: (id: number, body: Partial<AgentDefInput>) =>
-		send<{ agent: AgentDef }>("PUT", `/v1/agents/${id}`, body),
-	deleteAgent: (id: number) =>
-		send<{ ok: boolean }>("DELETE", `/v1/agents/${id}`),
 	listFlows: (params: Record<string, string>) =>
 		get<{ flows: FlowRow[]; total: number }>(
 			`/v1/flows?${new URLSearchParams(params)}`,
@@ -295,56 +279,7 @@ export const api = {
 		a: { flow_id: number; side: "req" | "res" },
 		b: { flow_id: number; side: "req" | "res" },
 	) => send<CompareResult>("POST", "/v1/compare", { a, b }),
-	// ---- chat (M8, read-only) ------------------------------------------
-	chatProvider: () => get<ChatProviderInfo>("/v1/chat/provider"),
-	chatProviders: () =>
-		get<{
-			current: ChatProviderInfo;
-			available: Record<string, boolean>;
-		}>("/v1/chat/providers"),
-	listChatModels: (provider?: string) =>
-		get<{ provider: string; models: string[] }>(
-			`/v1/chat/models${provider ? `?provider=${provider}` : ""}`,
-		),
-	setChatModel: (model: string, provider?: string) =>
-		send<{ provider: ChatProviderInfo }>("PUT", "/v1/chat/model", {
-			model,
-			...(provider !== undefined ? { provider } : {}),
-		}),
-	listChatSessions: () => get<{ sessions: ChatSession[] }>("/v1/chat/sessions"),
-	createChatSession: (title?: string, agentId?: number | null) =>
-		send<{ session: ChatSession }>("POST", "/v1/chat/sessions", {
-			...(title !== undefined ? { title } : {}),
-			...(agentId !== undefined ? { agent_id: agentId } : {}),
-		}),
-	getChatSession: (id: number) =>
-		get<{ session: ChatSession; messages: ChatMessage[] }>(
-			`/v1/chat/sessions/${id}`,
-		),
-	deleteChatSession: (id: number) =>
-		send<{ ok: boolean }>("DELETE", `/v1/chat/sessions/${id}`),
-	/** M11: flips a session between read-only and write mode. */
-	setChatSessionMode: (id: number, mode: "readonly" | "write") =>
-		send<{ session: ChatSession }>("PUT", `/v1/chat/sessions/${id}/mode`, {
-			mode,
-		}),
-	/** Selects the reusable agent definition used by a chat session. */
-	setChatSessionAgent: (id: number, agentId: number | null) =>
-		send<{ session: ChatSession }>("PUT", `/v1/chat/sessions/${id}/agent`, {
-			agent_id: agentId,
-		}),
-	/** M11: pending write confirmations of a session (reconnect path). */
-	listChatConfirmations: (id: number) =>
-		get<{ confirmations: ChatConfirmation[] }>(
-			`/v1/chat/sessions/${id}/confirmations`,
-		),
-	/** M11: approves or denies one pending write confirmation. */
-	decideChatConfirmation: (id: string, approved: boolean) =>
-		send<{ ok: boolean }>("POST", `/v1/chat/confirmations/${id}/decision`, {
-			approved,
-		}),
-	/** Sends one message and consumes the SSE stream (see ./chat-stream.ts). */
-	sendChatMessage: streamChatMessage,
+
 	eventsUrl: () =>
 		`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1/events`,
 };

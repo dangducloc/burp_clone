@@ -21,6 +21,7 @@ import {
 	transform,
 } from "../tools/decoder.js";
 import { exportRequest } from "../tools/export/index.js";
+import { runGetEndpointContext } from "../tools/probe/index.js";
 
 const FLOW_LIST_SHAPE = {
 	limit: z.number().int().min(1).max(1000).default(100),
@@ -370,6 +371,50 @@ export function registerReadTools(server, { db, blobStore }) {
 					},
 				],
 			};
+		},
+	);
+
+	server.registerTool(
+		"get_endpoint_context",
+		{
+			title: "Get endpoint context",
+			description:
+				"Extract structured insertion points and forms from a recorded flow: " +
+				"query parameters, form fields, JSON string values, and the Referer header. " +
+				"Use to choose what to mutate before sending a probe.",
+			inputSchema: {
+				flow_id: z
+					.number()
+					.int()
+					.positive()
+					.describe("Flow id from list_flows or search_flows."),
+			},
+		},
+		async ({ flow_id }) => {
+			try {
+				const flow = getFlow(db, flow_id);
+				if (flow === undefined) {
+					return {
+						content: [{ type: "text", text: "not found" }],
+						isError: true,
+					};
+				}
+				const ctx = { db, blobStore };
+				const json = runGetEndpointContext(ctx, { flow_id });
+				return {
+					content: [{ type: "text", text: json }],
+				};
+			} catch (err) {
+				return {
+					content: [
+						{
+							type: "text",
+							text: `error: ${err instanceof Error ? err.message : String(err)}`,
+						},
+					],
+					isError: true,
+				};
+			}
 		},
 	);
 }

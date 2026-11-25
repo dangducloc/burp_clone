@@ -1,16 +1,12 @@
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify from "fastify";
-import { makeProviderFromEnv } from "../../agent/providers/index.js";
-import { ChatManager } from "../chat/index.js";
 import { HookRegistry } from "../pipeline/hooks.js";
 import { IntruderManager } from "../tools/intruder/manager.js";
 import { MacroManager } from "../tools/macro/manager.js";
 import { OastManager } from "../tools/oast/manager.js";
 import { DEFAULT_BODY_LIMIT } from "./rest_schemas.js";
 import {
-	registerAgentRoutes,
 	registerBrowserRoutes,
-	registerChatRoutes,
 	registerDataRoutes,
 	registerEventRoutes,
 	registerHookRoutes,
@@ -71,15 +67,6 @@ export function createApiApp(opts) {
 			blobStore: opts.blobStore ?? null,
 			hooks,
 		});
-	// the chatbot provider comes from the environment and is built lazily, so
-	// an API without keys still serves everything else (chat answers 503)
-	const chat =
-		opts.chat ??
-		new ChatManager({
-			db: opts.db,
-			blobStore: opts.blobStore ?? null,
-			makeProvider: () => makeProviderFromEnv(),
-		});
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
 	// plugin. Routes registered directly on `app` would silently miss the
@@ -92,7 +79,6 @@ export function createApiApp(opts) {
 		oast,
 		intruder,
 		macros,
-		chat,
 	};
 	app.register(fastifyWebsocket, { options: { maxPayload: 1024 * 1024 } });
 	app.register(async function routes(_fastify) {
@@ -101,12 +87,10 @@ export function createApiApp(opts) {
 		registerRulesRoutes(app, deps);
 		registerRepeaterRoutes(app, deps);
 		registerIntruderRoutes(app, deps);
-		registerAgentRoutes(app, deps);
 		registerOastRoutes(app, deps);
 		registerMacroRoutes(app, deps);
 		registerViewRoutes(app, deps);
 		registerHookRoutes(app, deps);
-		registerChatRoutes(app, deps);
 		registerEventRoutes(app, deps);
 	});
 

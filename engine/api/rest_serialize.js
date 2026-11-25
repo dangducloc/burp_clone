@@ -183,9 +183,6 @@ export function sendFailure(reply, err) {
  *   an existing manager; when absent one is created from `db`/`blobStore`
  * @property {import("../tools/macro/manager.js").MacroManager} [macros]
  *   an existing manager; when absent one is created from `db`/`blobStore`
- * @property {import("../chat/manager.js").ChatManager} [chat]
- *   the M8 chatbot manager; when absent one is created from `db`/`blobStore`
- *   with an env-configured provider (lazily — tests inject fakes)
  * @property {string} [payloadDir] - directory payload files are read from
  * @property {import("../tools/oast/manager.js").OastManager} [oast]
  *   the OAST manager whose tokens/interactions these endpoints expose; when

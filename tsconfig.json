@@ -11,6 +11,6 @@
 		"skipLibCheck": true,
 		"types": ["node"]
 	},
-	"include": ["engine/**/*.js", "agent/**/*.js", "tests/**/*.js"],
+	"include": ["engine/**/*.js", "tests/**/*.js"],
 	"exclude": ["ui"]
 }

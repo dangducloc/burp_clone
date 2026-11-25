@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const ROOTS = ["engine", "agent"];
+const ROOTS = ["engine"];
 
 /** @param {string} dir @returns {string[]} */
 function subDirs(dir) {

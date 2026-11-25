@@ -143,4 +143,148 @@ export function registerActiveTools(server, { db, blobStore }) {
 			};
 		},
 	);
+
+	// ---- crawl_target: discover endpoints from a starting URL -------------
+
+	const LINK_RX = /<a\s+[^>]*?href\s*=\s*["']([^"']+)["']/gi;
+	const FORM_RX = /<form\s+[^>]*?action\s*=\s*["']([^"']+)["']/gi;
+
+	/**
+	 * Resolve a possibly-relative URL against a base URL.
+	 * @param {string} base
+	 * @param {string} href
+	 * @returns {URL | null}
+	 */
+	function resolveUrl(base, href) {
+		try {
+			return new URL(href, base);
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * Extract same-origin HTTP(S) URLs from HTML body text.
+	 * @param {string} html
+	 * @param {string} baseUrl
+	 * @returns {string[]}
+	 */
+	function extractUrls(html, baseUrl) {
+		const base = new URL(baseUrl);
+		const found = new Set();
+		for (const rx of [LINK_RX, FORM_RX]) {
+			for (const m of html.matchAll(rx)) {
+				const u = resolveUrl(base.href, m[1]);
+				if (
+					u !== null &&
+					(u.protocol === "http:" || u.protocol === "https:") &&
+					u.hostname === base.hostname &&
+					u.port === base.port
+				) {
+					found.add(u.href);
+				}
+			}
+		}
+		return [...found];
+	}
+
+	server.registerTool(
+		"crawl_target",
+		{
+			title: "Crawl target",
+			description:
+				"Discover endpoints by crawling a target URL. Sends GET requests only, " +
+				"stays within the same origin and the configured scope, and stores every " +
+				"discovered flow as a recorded request. Read-only discovery — no payloads, " +
+				"no state-changing methods.",
+			inputSchema: {
+				target_url: z
+					.string()
+					.url()
+					.max(2048)
+					.describe("Starting URL, e.g. https://demo.testfire.net/"),
+				max_depth: z
+					.number()
+					.int()
+					.min(1)
+					.max(5)
+					.default(2)
+					.describe("Maximum link depth from the start URL."),
+				max_pages: z
+					.number()
+					.int()
+					.min(1)
+					.max(100)
+					.default(30)
+					.describe("Maximum pages to fetch."),
+			},
+		},
+		async ({ target_url, max_depth, max_pages }) => {
+			const start = new URL(target_url);
+			const visited = new Set();
+			const queue = [{ url: target_url, depth: 0 }];
+			const crawled = [];
+			const scopeHost = start.hostname;
+
+			while (queue.length > 0 && crawled.length < max_pages) {
+				const item = queue.shift();
+				if (item === undefined) continue;
+				const { url, depth } = item;
+				if (visited.has(url)) continue;
+				visited.add(url);
+
+				const parsed = new URL(url);
+				if (parsed.hostname !== scopeHost) continue;
+
+				try {
+					const { flowId, status } = await sendRaw({
+						db,
+						blobStore,
+						raw: Buffer.from(
+							`GET ${parsed.pathname}${parsed.search} HTTP/1.1\r\nHost: ${parsed.hostname}\r\nConnection: close\r\n\r\n`,
+							"latin1",
+						),
+						source: "agent",
+						scheme: parsed.protocol === "https:" ? "https" : "http",
+						...(parsed.port !== "" ? { port: Number(parsed.port) } : {}),
+						timeoutMs: 10000,
+					});
+					const flow = getFlow(db, flowId);
+					if (flow === undefined) continue;
+					crawled.push({ flow_id: flowId, url, status, depth });
+
+					if (depth < max_depth) {
+						const body = getFlowBody(db, blobStore, flowId, "res");
+						if (body !== null && body.length > 0) {
+							const text = decodeText(body) ?? "";
+							for (const next of extractUrls(text, url)) {
+								if (!visited.has(next)) {
+									queue.push({ url: next, depth: depth + 1 });
+								}
+							}
+						}
+					}
+				} catch {
+					// skip unreachable or out-of-scope URLs
+				}
+			}
+
+			return {
+				content: [
+					{
+						type: "text",
+						text: JSON.stringify(
+							{
+								target: target_url,
+								crawled: crawled.length,
+								results: crawled,
+							},
+							null,
+							2,
+						),
+					},
+				],
+			};
+		},
+	);
 }

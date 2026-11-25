@@ -16,9 +16,7 @@ export type TabName =
 	| "macros"
 	| "sitemap"
 	| "comparer"
-	| "oast"
-	| "chat"
-	| "agent";
+	| "oast";
 
 const TABS: readonly TabName[] = [
 	"history",
@@ -33,8 +31,6 @@ const TABS: readonly TabName[] = [
 	"sitemap",
 	"comparer",
 	"oast",
-	"chat",
-	"agent",
 ];
 
 /** The tab a pathname points at; unknown paths fall back to history. */

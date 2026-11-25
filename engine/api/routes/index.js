@@ -8,12 +8,9 @@
  * @property {import("../../tools/oast/manager.js").OastManager} oast
  * @property {import("../../tools/intruder/manager.js").IntruderManager} intruder
  * @property {import("../../tools/macro/manager.js").MacroManager} macros
- * @property {import("../../chat/manager.js").ChatManager} chat
  */
 
-export { registerAgentRoutes } from "./agents.js";
 export { registerBrowserRoutes } from "./browser.js";
-export { registerChatRoutes } from "./chat.js";
 export { registerDataRoutes } from "./data.js";
 export { registerEventRoutes } from "./events.js";
 export { registerHookRoutes } from "./hooks.js";

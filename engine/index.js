@@ -1,6 +1,5 @@
 export * from "./api/index.js";
 export * from "./browser/index.js";
-export * from "./chat/index.js";
 export * from "./http/index.js";
 export * from "./import/index.js";
 export * from "./pipeline/index.js";

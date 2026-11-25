@@ -6,12 +6,12 @@
 // while deliberately omitting captured values: the engine still reads those
 // from the original flow when it materializes a mutation.
 
-import { decodeText } from "../store/blobs.js";
-import { getFlow, getFlowBody } from "../store/repo.js";
+import { decodeText } from "../../store/blobs.js";
+import { getFlow, getFlowBody } from "../../store/repo.js";
 import { extractInsertionPoints } from "./points.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
-/** @typedef {{ db: Database, blobStore: import("../store/blobs.js").BlobStore | null }} ToolCtx */
+/** @typedef {{ db: Database, blobStore: import("../../store/blobs.js").BlobStore | null }} ToolCtx */
 /** @typedef {{ name: string, type: string, required: boolean, value_present: boolean, default_value?: string, options?: number }} FormField */
 /** @typedef {{ index: number, method: string, action: string, resolved_action: string, enctype: string, fields: FormField[] }} FormInfo */
 
@@ -89,7 +89,7 @@ function parseAttributes(text) {
 /**
  * The URL a relative form action resolves against. Only the document path is
  * used; its query does not affect relative resolution.
- * @param {import("../store/repo.js").FlowRow} flow
+ * @param {import("../../store/repo.js").FlowRow} flow
  * @returns {string}
  */
 export function documentBaseUrl(flow) {

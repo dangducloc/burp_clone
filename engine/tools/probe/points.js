@@ -4,9 +4,9 @@
 // JSON string values and the Referer header. It is not an active scanner; it
 // only describes where the next approved request may safely change one value.
 
-import { findHeader } from "../http/model.js";
-import { parseRequest } from "../http/parser.js";
-import { syncContentLength } from "../http/serializer.js";
+import { findHeader } from "../../http/model.js";
+import { parseRequest } from "../../http/parser.js";
+import { syncContentLength } from "../../http/serializer.js";
 
 /** Insertion points one mutation may choose from. */
 export const MAX_INSERTION_POINTS = 50;

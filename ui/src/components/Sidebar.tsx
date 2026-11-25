@@ -39,13 +39,6 @@ const NAV_GROUPS: {
 			["scope", "Scope", "scope"],
 		],
 	},
-	{
-		title: "Assistant",
-		items: [
-			["agent", "Agent", "agent"],
-			["chat", "Chat", "chat"],
-		],
-	},
 ];
 
 /**
