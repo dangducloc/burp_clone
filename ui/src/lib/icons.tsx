@@ -40,7 +40,6 @@ const PATHS = {
 	copy: "M5.5 5.5h7v7h-7zM3.5 10.5v-7h7",
 	lock: "M4 7.5h8V13H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5M8 9.5v1.5",
 	unlock: "M4 7.5h8V13H4zM5.5 7.5V5a2.5 2.5 0 0 1 4.9-.8M8 9.5v1.5",
-	agent: "M3 13.5V10M8 13.5V6.5M13 13.5V2.5M2 6l4-2.5M14 6l-4-2.5",
 } as const;
 
 export type IconName = keyof typeof PATHS;

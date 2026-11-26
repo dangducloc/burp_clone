@@ -5,8 +5,8 @@ import { gunzipSync, gzipSync } from "node:zlib";
  * All input arrives as raw bytes (ADR-2); output leaves as raw bytes. JWT
  * decode additionally returns the parsed header/payload as JSON.
  *
- * These are the same functions the future agent's `decode` tool will call,
- * so nothing here performs network I/O or touches the DB.
+ * Nothing here performs network I/O or touches the DB; every consumer
+ * (REST, MCP) calls the exact same ops.
  */
 
 /**

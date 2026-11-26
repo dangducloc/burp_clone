@@ -20,7 +20,7 @@ pnpm install
 pnpm lab:up       # Juice Shop on :3000, DVWA on :4280
 pnpm test         # vitest
 pnpm lint         # biome
-pnpm typecheck    # tsc --noEmit (validates JSDoc types in engine/agent)
+pnpm typecheck    # tsc --noEmit (validates JSDoc types in engine/)
 pnpm fuzz         # jazzer.js coverage-guided fuzzing of the HTTP parser
 ```
 
@@ -56,7 +56,6 @@ The UI opens with `bc serve` running; the **Open Browser** button then launches 
 | Export | `POST /v1/export` with `{ flow_id, format: "curl" \| "python" }` — byte-exact: base64 body, duplicate headers kept, chunked bodies de-framed |
 | Hooks (observe-only, ADR-14) | `GET/POST /v1/hooks`, `PATCH/DELETE /v1/hooks/:id` — webhooks get a JSON snapshot, credential headers are redacted by default; the config survives a restart |
 | MCP server | `pnpm bc mcp` — stdio server with the same tools as the REST API; out-of-scope sends are refused by the engine and audited. Setup and tool reference: [docs/mcp.md](./docs/mcp.md) |
-| Agent definitions | `GET/POST /v1/agents`, `GET/PUT/DELETE /v1/agents/:id`; Chat sessions select one via `PUT /v1/chat/sessions/:id/agent` |
 
 ## Post-MVP backlog
 
@@ -67,7 +66,6 @@ Work after the roadmap, in the order the backlog is being taken (PLAN §11):
 | **Cluster Bomb** | done (2026-11-12) | Intruder attack type #3 — one payload set per position, every combination fired, last position fastest. UI: Intruder tab → Cluster bomb; API: `POST /v1/intruder/jobs` with `mode: "clusterbomb"` (migration 010 widens the stored vocabulary) |
 | **WebSocket history** | done (2026-11-12) | An upgraded flow's frames are read in the passthrough tunnel and listed in the History detail (`GET /v1/flows/:id/ws`); live frames arrive over the `ws_message` event |
 | **Packaging** | done (2026-11-12) | `pnpm package` → self-contained bundle + zip (own Node runtime, built UI served by the engine, production deps). Delivered as a portable bundle instead of a single-binary SEA — [ADR-15](./docs/adr/adr-015-portable-bundle-not-sea.md) |
-| **Agent definitions** | done (2026-11-25) | Named agent personas persisted in SQLite and selected per Chat session; read-only definitions narrow the tool set even when the session lock is on |
 | **OAST** | done (2026-11-12) | An out-of-band listener with unique payload tokens; every callback is recorded, the reply is inert — [ADR-17](./docs/adr/adr-017-oast-listener.md) |
 | **Browser bridge (MV3)** | done (2026-11-12) | DOM XSS sink reporting + "send this page to Repeater", injected into the managed browser by the launcher — [ADR-18](./docs/adr/adr-018-browser-bridge-extension.md) |
 | **HTTP/2 (stage 1)** | done (2026-11-13) | h2 on both sides of the MITM through `node:http2`, one flow per stream (`fidelity = reconstructed`), h1.1 origins translated, h1.1 clients unchanged — [ADR-19](./docs/adr/adr-019-http2-through-the-mitm.md), which revises [ADR-5](./docs/adr/adr-005-force-http11-in-mvp.md) |
@@ -104,17 +102,6 @@ alternatives and the size evidence are in
 knowing: the bundle is platform-specific by construction, `re2` is the
 locally compiled build patched in, and Chrome for Testing is not bundled (the
 launcher downloads the pinned build on first use).
-
-## Agent definitions
-
-The Agent tab manages reusable definitions. Each definition has a name,
-description, system prompt, read/write policy, round budget and output budget.
-Chat sessions select one in the header; the engine persists that selection.
-
-Safety remains engine-side: even a write-enabled definition only makes
-`send_request` available when the Chat session is also unlocked, and every send
-still passes the write budget, exact-byte confirmation, hash check and scope
-gate. Read-only definitions remove the write tool from the model entirely.
 
 ## HTTP/2
 
@@ -217,35 +204,12 @@ its cookie names). Pin flows from History ("+ Chat") as question context.
 | `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` | Workers AI (`/ai/v1`); `BC_CF_MODEL` default `@cf/openai/gpt-oss-120b` |
 | `BC_LLM_TIMEOUT_MS` | default 120000 |
 
-Eval regression (the S1 baseline, gate 90% on the original 15 questions):
-
-```
-node docs/demos/m8-chat-eval.mjs                 # nim, original set
-node docs/demos/m8-chat-eval.mjs --set full      # all 22 questions
-node docs/demos/m8-chat-eval.mjs --provider local --model qwen3:8b
-```
-
-Known variance: the same model scores 12–15/15 across runs on NIM, and the
-failure mode is the provider — a 5-minute timeout, `ENOTFOUND`, `ECONNRESET` —
-not a wrong answer (2026-11-12: 13/15 on two timeouts, 15/15 on the next run,
-12/15 on a run where the machine lost DNS to `integrate.api.nvidia.com` mid-set).
-The runner now retries a question once when the failure is a *provider* error,
-and exits **2 / INCONCLUSIVE** (not 1) when questions were lost that way, so
-"re-run" never reads as "the model regressed". Read ADR-S1's note on eval
-variance before concluding anything from a single pass.
-
-The default DB is the crawl the questions were written against
-(`data/s1-crawl/s1.sqlite`: Juice Shop + DVWA + demo.testfire.net; git-ignored,
-rebuildable with `docs/demos/m8-eval-collect*.mjs`). Any `--db` works — the blob
-dir is derived from the DB path. Last full run: **15/15 (100%)**,
-`z-ai/glm-5.3-flash` on NIM (2026-11-10).
-
 ## Structure
 
 ```
 burpclone/
   package.json            workspace root, "type": "module"
-  pnpm-workspace.yaml     packages: engine, agent, ui
+  pnpm-workspace.yaml     packages: engine, ui
   engine/                 @burpclone/engine (JS ESM + JSDoc)
     bin/         bc.js — CLI: serve, browser open
     proxy/       listener, connect, tls (ca.js, certs.js), ws_passthrough, upstream
@@ -256,7 +220,6 @@ burpclone/
     store/       migrations/, repo, blobs, batch_writer, bus
     tools/       decoder, repeater, intruder/, comparer, passive/, export/
     api/         rest, ws, mcp_server
-  agent/        providers/, loop, tools_schema, guard, prompts/, evals/
   ui/           @burpclone/ui (React + Vite + TypeScript)
   labs/         docker-compose.yml, tls-terminator.mjs
   tests/        malformed corpus, golden files, har/, adversarial servers
@@ -271,19 +234,18 @@ Not everything in that tree is implemented yet. These files are still empty `exp
 | `engine/api/ws.js` | `GET /v1/events` in `engine/api/rest.js` | — (shipped in M4) |
 | `engine/proxy/upstream.js` | inline in `engine/proxy/connect.js` | — |
 
-The S1 spike (`spikes/s1_chatbot_har`) has been deleted: M8's eval
-(`docs/demos/m8-chat-eval.mjs`) superseded it, and its crawl fixture now lives
-at `data/s1-crawl/` with rebuild scripts in `docs/demos/`.
+The S1 spike (`spikes/s1_chatbot_har`) has been deleted; its crawl fixture
+lives at `data/s1-crawl/` with rebuild scripts in `docs/demos/`.
 
 CA install/remove (only needed for tools outside the pinned browser): [docs/ca.md](./docs/ca.md).
 
 ## Conventions
 
 - Node.js ESM only: `import`, never `require`; `"type": "module"` everywhere.
-- Engine and agent are plain JS + JSDoc (checked by `tsc --checkJs` in CI); TypeScript is for the UI only (ADR-8).
+- The engine is plain JS + JSDoc (checked by `tsc --checkJs` in CI); TypeScript is for the UI only (ADR-8).
 - Raw bytes are the source of truth: `parse → serialize` must be byte-exact (ADR-2).
 - Safety lives in the engine, not in prompts (ADR-7): hard scope, confirmation, budgets, audit log.
-- Every module directory under `engine/` and `agent/` has an `index.js` barrel, enforced by `tests/index-files.test.js` (`pnpm test`).
+- Every module directory under `engine/` has an `index.js` barrel, enforced by `tests/index-files.test.js` (`pnpm test`).
 - Major decisions get an ADR in `docs/adr/`, written when the milestone that implements the decision completes (not upfront); gate outcomes (A, S1, B, C) are recorded there too.
 - Never commit: CA, private keys, browser profiles, DB files, `node_modules` (see `.gitignore`).
 - Dependencies are added per milestone with `pnpm add`.

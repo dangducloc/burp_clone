@@ -19,8 +19,7 @@ const OPS: { op: Op; label: string; directions: Direction[] }[] = [
 ];
 
 /** Decoder (M6): base64/hex/url/html/gzip transforms plus JWT decoding,
- * all via the engine's /v1/decode so the future agent reuses the exact
- * same ops. Bytes round-trip as latin1 (byte-exact). */
+ * all via the engine's /v1/decode. Bytes round-trip as latin1 (byte-exact). */
 export function DecoderTab({ run }: Props) {
 	const [input, setInput] = useState("");
 	const [output, setOutput] = useState("");

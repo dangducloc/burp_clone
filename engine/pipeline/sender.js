@@ -3,8 +3,8 @@ import { AbortedError } from "./send_errors.js";
 import { sendOne } from "./send_one.js";
 
 /**
- * The shared sender (M6): every tool-initiated request (Repeater now,
- * Intruder and the agent later) goes through here. Two duties:
+ * The shared sender (M6): every tool-initiated request (Repeater,
+ * Intruder, the MCP tools) goes through here. Two duties:
  *
  *  1. ADR-9 tier 2 — the target MUST be in scope. The sender refuses to
  *     open a connection otherwise, no matter what the caller asked for.

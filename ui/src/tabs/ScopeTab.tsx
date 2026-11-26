@@ -97,7 +97,7 @@ export function ScopeTab({
 				<Icon name="info" size={14} />
 				<span>
 					Empty scope = every manually browsed request is forwarded but flagged
-					out-of-scope; Repeater/agent traffic is hard-blocked (ADR-9).
+					out-of-scope; Repeater/MCP traffic is hard-blocked (ADR-9).
 				</span>
 			</div>
 

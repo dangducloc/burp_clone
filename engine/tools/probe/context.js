@@ -1,4 +1,4 @@
-// Endpoint context for the chat/agent tools.
+// Endpoint context for the MCP probing tools.
 //
 // `get_response` gives the model raw bytes; that is right for evidence, but it
 // forces small models to re-derive HTML semantics (form method/action/fields)
