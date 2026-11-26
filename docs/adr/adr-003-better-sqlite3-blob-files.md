@@ -61,3 +61,35 @@ milestones (M7, M2, M5).
 - Changing a CHECK or the freeze trigger's column list requires a new
   migration (table rebuild); growing vocabularies (`source`, `kind`,
   `action`) stay CHECK-free and are validated in the engine instead.
+
+## Implementation notes (storage hardening)
+
+Added once the storage layer was measured on a real project file (110 MB
+file, ~3 MB of actual rows):
+
+- **Durability.** `openDb` sets `synchronous = FULL` explicitly. A WAL
+  database otherwise defaults to `NORMAL`, which can lose the last
+  transactions when the machine loses power — the captured HTTP history is
+  the tool's primary asset. `journal_size_limit` keeps the WAL from keeping
+  its high-water mark after a checkpoint.
+- **Graceful shutdown.** `bc serve` / `bc browser open` trap SIGINT/SIGTERM
+  (`engine/bin/shutdown.js`): the batch writer is flushed, the proxy and the
+  API are closed and the WAL is checkpointed. A hard kill used to leave tens
+  of megabytes of un-checkpointed WAL behind.
+- **WAL-safe restore.** `bc project restore` folds the target database's WAL
+  into the file and removes the side files before installing the snapshot
+  (`engine/project/restore.js`). Copying over a database that still had a
+  WAL was silently reverted by SQLite's WAL replay — the restore reported
+  success while the project kept its previous data.
+- **GC pass.** The "later, trivial pass" above now exists:
+  `bc project gc` deletes blob files no flow references and stale
+  export/import temp files (`engine/store/blob_gc.js`). Exports and imports
+  use a separate temp directory (`<dbdir>/tmp`) so a half-written snapshot
+  never sits among the body files.
+- **Maintenance.** `bc project compact` merges the FTS5 segments, checkpoints
+  the WAL and rewrites the file without its free pages; the engine merges the
+  search index at startup and checkpoints the WAL periodically. Without this
+  the FTS b-tree alone grew to 16 MB for a few hundred flows.
+- **Retention.** `bc project prune` deletes event rows that lost their flow
+  (`ON DELETE SET NULL`) and are older than a cutoff. The audit log stays
+  append-only — it is not pruned.

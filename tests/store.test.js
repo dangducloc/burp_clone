@@ -69,14 +69,13 @@ function tempBlobDir() {
 }
 
 describe("migrations", () => {
-	it("applies 001_init and records user_version", () => {
+	it("applies the schema and records user_version", () => {
 		const db = memoryDb();
 		expect(db.pragma("user_version", { simple: true })).toBeGreaterThan(0);
 		const tables = /** @type {{ name: string }[]} */ (
 			db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
 		).map((r) => r.name);
 		for (const t of [
-			"project",
 			"scope_rule",
 			"flow",
 			"flow_text",
@@ -86,6 +85,18 @@ describe("migrations", () => {
 		]) {
 			expect(tables).toContain(t);
 		}
+	});
+
+	it("020 drops the tables no code writes any more", () => {
+		const db = memoryDb();
+		const tables = /** @type {{ name: string }[]} */ (
+			db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+		).map((r) => r.name);
+		// the chatbot feature was removed again — its tables are dead weight
+		expect(tables).not.toContain("chat_session");
+		expect(tables).not.toContain("chat_message");
+		// `project` was declared but never written
+		expect(tables).not.toContain("project");
 	});
 
 	it("re-opening an already-migrated database is a no-op", () => {
@@ -365,6 +376,50 @@ describe("flow text and search", () => {
 				reqHeaders: "late-marker",
 			}),
 		).not.toThrow();
+	});
+
+	it("deletes more flows than SQLite can bind in one statement", () => {
+		// SQLite binds at most 32,766 parameters per statement; a bulk
+		// delete above that limit used to fail with "too many SQL variables"
+		const db = memoryDb();
+		const count = 33_000;
+		const insert = db.prepare(
+			`INSERT INTO flow (ts_ms, scheme, host, port, method, target, state, source, req_head)
+			 VALUES (1, 'http', 'lab.local', 80, 'GET', '/bulk', 'complete', 'proxy', ?)`,
+		);
+		const insertAll = db.transaction(() => {
+			for (let i = 0; i < count; i += 1) {
+				insert.run(Buffer.from("GET /bulk HTTP/1.1\r\n\r\n", "latin1"));
+			}
+		});
+		insertAll();
+		/** @type {{ n: number }} */
+		const before = /** @type {{ n: number }} */ (
+			db.prepare("SELECT COUNT(*) AS n FROM flow").get()
+		);
+		expect(before.n).toBe(count);
+		const ids = /** @type {{ id: number }[]} */ (
+			db.prepare("SELECT id FROM flow").all()
+		).map((r) => r.id);
+		expect(deleteFlows(db, ids)).toBe(count);
+		/** @type {{ n: number }} */
+		const after = /** @type {{ n: number }} */ (
+			db.prepare("SELECT COUNT(*) AS n FROM flow").get()
+		);
+		expect(after.n).toBe(0);
+	});
+
+	it("lists the newest flows through the ts_ms index", () => {
+		const db = memoryDb();
+		/** @type {{ detail: string }[]} */
+		const plan = /** @type {{ detail: string }[]} */ (
+			db
+				.prepare(
+					"EXPLAIN QUERY PLAN SELECT * FROM flow ORDER BY ts_ms DESC, id DESC LIMIT 10",
+				)
+				.all()
+		);
+		expect(plan.map((p) => p.detail).join(" ")).toContain("idx_flow_ts");
 	});
 });
 

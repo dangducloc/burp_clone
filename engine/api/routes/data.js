@@ -81,7 +81,7 @@ export function registerDataRoutes(app, deps) {
 			return reply.code(503).send({ error: "no-blob-store" });
 		}
 		const tempPath = tempSnapshotPath(
-			opts.blobStore.dir,
+			opts.tempDir ?? opts.blobStore.dir,
 			`import-${Date.now()}.sqlite`,
 		);
 		writeFileSync(tempPath, body);

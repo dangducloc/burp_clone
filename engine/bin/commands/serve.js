@@ -11,12 +11,23 @@ import { HookRegistry } from "../../pipeline/hooks.js";
 import { InterceptQueue } from "../../pipeline/intercept.js";
 import { startProxyListener } from "../../proxy/listener.js";
 import { loadOrCreateCa } from "../../proxy/tls/ca.js";
+import { BatchWriter } from "../../store/batch_writer.js";
 import { BlobStore } from "../../store/blobs.js";
+import { checkpointWal, optimizeSearchIndex } from "../../store/maintenance.js";
 import { openDb } from "../../store/repo.js";
 import { IntruderManager } from "../../tools/intruder/manager.js";
 import { OastManager } from "../../tools/oast/manager.js";
 import { startOastServer } from "../../tools/oast/server.js";
-import { blobDirFor, flagValue, prepareExtensionDir } from "../cli.js";
+import {
+	blobDirFor,
+	flagValue,
+	prepareExtensionDir,
+	tempDirFor,
+} from "../cli.js";
+import { installShutdownHandlers } from "../shutdown.js";
+
+/** How often the write-ahead log is folded back into the database file. */
+const CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * Starts the proxy + API pair shared by `bc serve` and the UI.
@@ -38,6 +49,9 @@ export async function serve(argv) {
 	const ca = await loadOrCreateCa("data/ca");
 	const db = openDb(dbPath);
 	const blobStore = new BlobStore(blobDirFor(dbPath));
+	// the writer is created here so the shutdown path can flush it even if
+	// the proxy never got as far as starting
+	const writer = new BatchWriter(db);
 	const intercept = new InterceptQueue();
 	const hooks = new HookRegistry({ db });
 	const intruder = new IntruderManager({
@@ -76,6 +90,7 @@ export async function serve(argv) {
 		blobStore,
 		intercept,
 		hooks,
+		batchWriter: writer,
 	});
 
 	const spkiPin = computeSpkiPin(ca.certPem);
@@ -84,6 +99,7 @@ export async function serve(argv) {
 	const api = createApiApp({
 		db,
 		blobStore,
+		tempDir: tempDirFor(dbPath),
 		intercept,
 		hooks,
 		intruder,
@@ -149,4 +165,46 @@ export async function serve(argv) {
 			`oast  : ${oast.baseUrl} (callbacks land here; set BC_OAST_BASE_URL when the target cannot reach ${oastHost})`,
 		);
 	}
+
+	// Merge the search index once at startup: without it the FTS b-tree keeps
+	// every historical segment (a project file grew 16 MB of index for a few
+	// hundred flows).
+	try {
+		optimizeSearchIndex(db);
+		checkpointWal(db);
+	} catch (err) {
+		console.error(
+			`maintenance: ${err instanceof Error ? err.message : String(err)}`,
+		);
+	}
+	// Folding the WAL back in keeps the sidecar file from growing without
+	// bound; the timer is unref'd so it never keeps the process alive.
+	const maintenanceTimer = setInterval(() => {
+		try {
+			checkpointWal(db);
+		} catch {
+			// a busy database is retried on the next tick
+		}
+	}, CHECKPOINT_INTERVAL_MS);
+	maintenanceTimer.unref();
+
+	let closed = false;
+	/** @returns {Promise<void>} */
+	const closeAll = async () => {
+		if (closed) return;
+		closed = true;
+		clearInterval(maintenanceTimer);
+		await api.close();
+		await proxy.close();
+		writer.stop();
+		checkpointWal(db);
+		db.close();
+	};
+
+	installShutdownHandlers(closeAll, {
+		// last resort for a hard exit: flush the queued writes
+		onExit: () => {
+			writer.stop();
+		},
+	});
 }

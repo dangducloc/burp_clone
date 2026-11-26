@@ -1,0 +1,11 @@
+-- 019_flow_ts_index.sql: index for the newest-first history list.
+--
+-- `listFlows` sorts by (ts_ms DESC, id DESC). Without an index SQLite scans
+-- the whole `flow` table and sorts it into a temporary B-tree — measured on
+-- the project database as "SCAN flow | USE TEMP B-TREE FOR ORDER BY".
+--
+-- The columns are declared ASC on purpose: SQLite can walk an index
+-- backwards, which yields exactly (ts_ms DESC, id DESC). The write cost is
+-- one extra B-tree per inserted flow — accepted, the history list is read on
+-- every UI refresh.
+CREATE INDEX idx_flow_ts ON flow (ts_ms, id);

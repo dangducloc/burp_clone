@@ -8,6 +8,7 @@ import {
 import { createBrowserRecorder } from "../../browser/recorder.js";
 import { startProxyListener } from "../../proxy/listener.js";
 import { loadOrCreateCa } from "../../proxy/tls/ca.js";
+import { BatchWriter } from "../../store/batch_writer.js";
 import { BlobStore } from "../../store/blobs.js";
 import { openDb } from "../../store/repo.js";
 import {
@@ -16,6 +17,7 @@ import {
 	flagValue,
 	prepareExtensionDir,
 } from "../cli.js";
+import { installShutdownHandlers } from "../shutdown.js";
 
 /** @param {string[]} argv */
 export async function browserOpen(argv) {
@@ -28,6 +30,8 @@ export async function browserOpen(argv) {
 	const ca = await loadOrCreateCa("data/ca");
 	const db = openDb(dbPath);
 	const blobStore = new BlobStore(blobDirFor(dbPath));
+	// own the writer so the shutdown path can flush it
+	const writer = new BatchWriter(db);
 	// `bc browser open` runs no API, so the extension points at the default
 	// port: if a `bc serve` is running there, sink reports still land
 	const extensionDir = prepareExtensionDir(8081);
@@ -36,6 +40,7 @@ export async function browserOpen(argv) {
 		db,
 		ca,
 		blobStore,
+		batchWriter: writer,
 	});
 
 	const { executablePath, downloaded } = await ensureChromeExecutable({
@@ -78,7 +83,24 @@ export async function browserOpen(argv) {
 	console.log(`opened   : ${url}`);
 	console.log("close the browser window to stop the proxy and clean up.");
 
+	let closed = false;
+	/** @returns {Promise<void>} */
+	const closeAll = async () => {
+		if (closed) return;
+		closed = true;
+		await recorder?.close();
+		await proxy.close();
+		writer.stop();
+		db.close();
+	};
+
+	installShutdownHandlers(closeAll, {
+		// last resort for a hard exit: flush the queued writes
+		onExit: () => {
+			writer.stop();
+		},
+	});
+
 	await launched.done;
-	await recorder?.close();
-	await proxy.close();
+	await closeAll();
 }

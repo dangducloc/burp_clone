@@ -27,6 +27,19 @@ export function blobDirFor(dbPath) {
 }
 
 /**
+ * The temporary directory for project exports and imports lives next to the
+ * database but outside the blob directory: a half-written export (an
+ * aborted download, a killed process) must never sit among the
+ * content-addressed body files, where it looks like a body and survives
+ * every blob cleanup.
+ * @param {string} dbPath
+ * @returns {string}
+ */
+export function tempDirFor(dbPath) {
+	return join(dirname(dbPath), "tmp");
+}
+
+/**
  * The unpacked bridge extension, when it sits next to the code (both the repo
  * and the packaged bundle carry `browser-extension/`). Resolved from this
  * module, so it works from any working directory; absent means the browser
@@ -111,5 +124,13 @@ commands:
   project save -o <file>    export the project to a snapshot file
       [--db data/proxy.sqlite]
   project restore <file>    restore a snapshot over the project database
-      [--db data/proxy.sqlite]`);
+      [--db data/proxy.sqlite]
+  project compact           merge the search index, checkpoint the WAL and
+      [--db data/proxy.sqlite]   rewrite the database without its free pages
+  project gc                delete blob files no flow references any more
+      [--db data/proxy.sqlite]   and stale export/import temp files
+      [--dry-run]           report what would be deleted
+  project prune             delete old event rows that lost their flow
+      [--db data/proxy.sqlite]
+      [--older-than 30]     days (default 30)`);
 }

@@ -107,6 +107,13 @@ export function deleteRule(db, id) {
 }
 
 /**
+ * SQLite binds at most 32,766 parameters in one statement (measured on
+ * SQLite 3.53.4: 32,766 is fine, 32,767 fails with "too many SQL
+ * variables"). Bulk deletions are chunked well below that.
+ */
+const DELETE_CHUNK = 500;
+
+/**
  * Deletes flows and their indexed text. Must run inside the caller's
  * transaction (the BatchWriter provides one) so the FTS index is always
  * consistent. Blob files are content-addressed orphans after deletion;
@@ -117,14 +124,19 @@ export function deleteRule(db, id) {
  */
 export function deleteFlows(db, ids) {
 	if (ids.length === 0) return 0;
-	const placeholders = ids.map(() => "?").join(",");
-	db.prepare(`DELETE FROM flow_text WHERE flow_id IN (${placeholders})`).run(
-		...ids,
-	);
-	const info = db
-		.prepare(`DELETE FROM flow WHERE id IN (${placeholders})`)
-		.run(...ids);
-	return Number(info.changes);
+	let deleted = 0;
+	for (let offset = 0; offset < ids.length; offset += DELETE_CHUNK) {
+		const chunk = ids.slice(offset, offset + DELETE_CHUNK);
+		const placeholders = chunk.map(() => "?").join(",");
+		db.prepare(`DELETE FROM flow_text WHERE flow_id IN (${placeholders})`).run(
+			...chunk,
+		);
+		const info = db
+			.prepare(`DELETE FROM flow WHERE id IN (${placeholders})`)
+			.run(...chunk);
+		deleted += Number(info.changes);
+	}
+	return deleted;
 }
 
 /**

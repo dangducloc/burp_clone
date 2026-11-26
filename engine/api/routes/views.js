@@ -205,7 +205,7 @@ export function registerViewRoutes(app, deps) {
 			return reply.code(503).send({ error: "no-blob-store" });
 		}
 		const name = snapshotFilename();
-		const outPath = tempSnapshotPath(opts.blobStore.dir, name);
+		const outPath = tempSnapshotPath(opts.tempDir ?? opts.blobStore.dir, name);
 		try {
 			const stats = exportProjectSnapshot(opts.db, opts.blobStore.dir, outPath);
 			addAuditEntry(opts.db, {

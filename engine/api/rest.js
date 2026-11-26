@@ -33,7 +33,11 @@ import { registerStaticUi } from "./static.js";
  * @returns {import("fastify").FastifyInstance}
  */
 export function createApiApp(opts) {
-	const app = Fastify({ bodyLimit: opts.bodyLimit ?? DEFAULT_BODY_LIMIT });
+	const app = Fastify({
+		bodyLimit: opts.bodyLimit ?? DEFAULT_BODY_LIMIT,
+		// a graceful shutdown must not wait for idle keep-alive connections
+		forceCloseConnections: true,
+	});
 	// binary uploads (the project snapshot import) arrive as raw bodies
 	app.addContentTypeParser(
 		["application/octet-stream", "application/x-sqlite3"],

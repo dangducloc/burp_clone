@@ -1,11 +1,18 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { restoreProjectSnapshot } from "../engine/project/restore.js";
 import {
 	exportProjectSnapshot,
 	mergeProjectSnapshot,
-	restoreProjectSnapshot,
 } from "../engine/project/snapshot.js";
 import { BlobStore } from "../engine/store/blobs.js";
 import { getFlowBody, listFlows, openDb } from "../engine/store/repo.js";
@@ -152,6 +159,82 @@ describe("project snapshots", () => {
 				join(outDir, "blobs"),
 			),
 		).toThrow(/not a burpclone project snapshot/);
+	});
+
+	it("installs the snapshot even when the target kept a stale WAL", () => {
+		// A crashed engine leaves a write-ahead log next to the database.
+		// SQLite replays that WAL over whatever file sits at the database
+		// path, so a restore that copies over the file was silently reverted
+		// to the old contents — it reported success while the project kept
+		// its previous data.
+		const blobDir = tempDir("bc-proj-blobs-");
+		const outDir = tempDir("bc-proj-out-");
+		const snapshotPath = join(outDir, "project.sqlite");
+		const db = seedProject(blobDir);
+		expect(exportProjectSnapshot(db, blobDir, snapshotPath).flows).toBe(2);
+		db.close();
+
+		// the crashed state: the database file plus a WAL that holds a row
+		const staleDir = tempDir("bc-proj-stale-");
+		const livePath = join(staleDir, "live.sqlite");
+		const live = openDb(livePath);
+		live
+			.prepare(
+				`INSERT INTO flow (ts_ms, scheme, host, port, method, target, state, source, req_head)
+				 VALUES (1, 'http', 'stale.local', 80, 'GET', '/stale', 'complete', 'proxy', ?)`,
+			)
+			.run(Buffer.from("GET /stale HTTP/1.1\r\n\r\n", "latin1"));
+		expect(existsSync(`${livePath}-wal`)).toBe(true);
+		// copy the pair — the WAL content stays, no process holds it: exactly
+		// what a hard kill leaves behind
+		const targetPath = join(staleDir, "proxy.sqlite");
+		copyFileSync(livePath, targetPath);
+		copyFileSync(`${livePath}-wal`, `${targetPath}-wal`);
+		live.close();
+
+		const restored = restoreProjectSnapshot(
+			snapshotPath,
+			targetPath,
+			join(staleDir, "blobs"),
+		);
+		expect(restored.flows).toBe(2);
+		const check = openDb(targetPath);
+		try {
+			/** @type {{ host: string }[]} */
+			const rows = /** @type {{ host: string }[]} */ (
+				check.prepare("SELECT host FROM flow").all()
+			);
+			const hosts = rows.map((r) => r.host);
+			// the stale WAL content is gone, the snapshot's flows are in place
+			expect(hosts).not.toContain("stale.local");
+			expect(hosts).toContain("lab.local");
+			expect(hosts).toHaveLength(2);
+		} finally {
+			check.close();
+		}
+	});
+
+	it("refuses to restore while another process holds the database", () => {
+		const blobDir = tempDir("bc-proj-blobs-");
+		const outDir = tempDir("bc-proj-out-");
+		const snapshotPath = join(outDir, "project.sqlite");
+		const db = seedProject(blobDir);
+		exportProjectSnapshot(db, blobDir, snapshotPath);
+		db.close();
+		const targetDir = tempDir("bc-proj-busy-");
+		const targetPath = join(targetDir, "proxy.sqlite");
+		const busy = openDb(targetPath);
+		try {
+			expect(() =>
+				restoreProjectSnapshot(
+					snapshotPath,
+					targetPath,
+					join(targetDir, "blobs"),
+				),
+			).toThrow(/in use|locked/);
+		} finally {
+			busy.close();
+		}
 	});
 
 	it("a restored blob is byte-identical to the original capture", () => {

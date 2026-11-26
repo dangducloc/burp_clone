@@ -1,32 +1,24 @@
 /**
- * Project export (Burp-style "save state to disk").
+ * Project export (Burp-style "save state to disk") and merge (Burp-style
+ * "save project" while the engine runs).
  *
  * A project snapshot is one self-contained SQLite file: the live database
  * is `VACUUM INTO` a clean copy and every referenced blob file (large
  * request/response bodies) is inlined into a `_export_blob` table, so a
  * single file carries flows, text, findings, macros, jobs, audit — plus
- * the bodies. Restore moves the blobs back out to the blob directory and
- * installs the file as the project database.
+ * the bodies. Restore (in ./restore.js) moves the blobs back out to the
+ * blob directory and installs the file as the project database.
  *
  * Restoring over a running engine's database is not supported: the
  * REST/UI path only exports; restore is an offline CLI operation
  * (`bc project restore`).
  */
 
-import { copyFileSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { BlobStore } from "../store/blobs.js";
-
-/**
- * @param {import("better-sqlite3").Database} d
- * @param {string} sql
- * @returns {number}
- */
-function countOf(d, sql) {
-	const row = /** @type {{ n: number }} */ (d.prepare(sql).get());
-	return row.n;
-}
+import { countOf, openSnapshot } from "./snapshot_io.js";
 
 /**
  * Writes a self-contained snapshot of the project to `outPath`.
@@ -75,77 +67,6 @@ export function exportProjectSnapshot(db, blobDir, outPath) {
 		return stats;
 	} finally {
 		snap.close();
-	}
-}
-
-/**
- * Installs a snapshot as the project database and materializes its
- * inlined blobs into `blobDir`. Run with the engine stopped.
- *
- * @param {string} snapshotPath - file produced by exportProjectSnapshot
-/**
- * Opens a snapshot read-only and verifies it is a burpclone export.
- * @param {string} snapshotPath
- * @returns {import("better-sqlite3").Database}
- */
-function openSnapshot(snapshotPath) {
-	let snap;
-	try {
-		snap = new Database(snapshotPath, { readonly: true });
-		if (
-			countOf(
-				snap,
-				"SELECT COUNT(*) AS n FROM sqlite_master WHERE name = '_export_blob'",
-			) !== 1
-		) {
-			throw new Error("missing _export_blob");
-		}
-		countOf(snap, "SELECT COUNT(*) AS n FROM flow");
-		return snap;
-	} catch (err) {
-		snap?.close();
-		if (err instanceof Error && /not a burpclone/.test(err.message)) {
-			throw err;
-		}
-		throw new Error(`not a burpclone project snapshot: ${snapshotPath}`);
-	}
-}
-
-/**
- * Restores a snapshot over the project database (offline). The snapshot's
- * inlined blobs are materialized back into `blobDir` and the `_export_blob`
- * table is dropped from the installed database.
- *
- * @param {string} snapshotPath - file produced by exportProjectSnapshot
- * @param {string} dbPath - the project database path to replace
- * @param {string} blobDir - the blob directory to (re)populate
- * @returns {{ flows: number, blobs: number }}
- */
-export function restoreProjectSnapshot(snapshotPath, dbPath, blobDir) {
-	const probe = openSnapshot(snapshotPath);
-	probe.close();
-
-	copyFileSync(snapshotPath, dbPath);
-	const store = new BlobStore(blobDir);
-	const db = new Database(dbPath);
-	try {
-		const rows = /** @type {{ ref: string, data: Buffer }[]} */ (
-			db.prepare("SELECT ref, data FROM _export_blob").all()
-		);
-		const writeAll = db.transaction(() => {
-			for (const row of rows) {
-				store.write(row.data);
-			}
-			db.exec("DROP TABLE _export_blob");
-		});
-		writeAll();
-		const stats = {
-			flows: countOf(db, "SELECT COUNT(*) AS n FROM flow"),
-			blobs: rows.length,
-		};
-		return stats;
-	} finally {
-		db.close();
 	}
 }
 
@@ -363,5 +284,6 @@ export function removeTempFile(path) {
  * @param {string} name
  */
 export function tempSnapshotPath(blobDir, name) {
+	mkdirSync(blobDir, { recursive: true });
 	return join(blobDir, name);
 }

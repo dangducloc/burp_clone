@@ -160,6 +160,15 @@ export function openDb(dbPath, dir = MIGRATIONS_DIR) {
 	db.pragma("journal_mode = WAL");
 	db.pragma("foreign_keys = ON");
 	db.pragma("busy_timeout = 5000");
+	// Durability: the captured HTTP history is the tool's primary asset, so
+	// commits are synced. A WAL database defaults to synchronous=NORMAL,
+	// which can lose the last transactions when the machine loses power.
+	// The batched writer pays one fsync per transaction (100 ops), not per
+	// row.
+	db.pragma("synchronous = FULL");
+	// Keep the write-ahead log bounded: after a checkpoint the WAL file is
+	// truncated back to this size instead of keeping its high-water mark.
+	db.pragma("journal_size_limit = 16777216");
 	try {
 		applyMigrations(db, dir);
 	} catch (err) {

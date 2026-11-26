@@ -169,6 +169,8 @@ export function sendFailure(reply, err) {
  * @typedef {Object} ApiAppOptions
  * @property {import("better-sqlite3").Database} db
  * @property {import("../store/blobs.js").BlobStore | null | undefined} [blobStore]
+ * @property {string} [tempDir] - directory for temporary project export/import
+ *   files; when absent the blob directory is used (older embedders)
  * @property {number} [bodyLimit]
  * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string, debugPort?: number | null }>, tabs?: () => Array<{ targetId: string, url: string, title: string }> }} [browser]
  *   provided by embedders (bc serve) so the UI's Open Browser button works;
