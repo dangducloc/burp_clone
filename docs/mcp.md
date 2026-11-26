@@ -1,0 +1,228 @@
+# MCP server
+
+BurpClone exposes its HTTP analysis tools through the Model Context Protocol
+(MCP) over stdio. Any standard MCP client can drive the same engine used by
+the web UI and REST API.
+
+The project ships the **MCP server**, not a custom client-side automation
+script. A client such as an MCP-compatible desktop assistant or coding agent
+can discover and call the tools directly.
+
+## Requirements
+
+- Node.js 24 or newer
+- Project dependencies installed with `pnpm install`
+- A BurpClone project database, by default `data/proxy.sqlite`
+
+Use absolute paths in an MCP client configuration. A desktop client may start
+the server with a different working directory, so relative paths for the CLI
+entry point or database are not reliable.
+
+## Start the server
+
+From the repository root:
+
+```bash
+node engine/bin/bc.js mcp --db data/proxy.sqlite
+```
+
+The server stays in the foreground and speaks newline-delimited JSON-RPC on
+stdin/stdout. Standard output is reserved for the MCP protocol; diagnostics
+are written to standard error.
+
+A client configuration normally launches the process itself. This generic
+shape is suitable for clients that use the conventional `mcpServers` key:
+
+```json
+{
+  "mcpServers": {
+    "burpclone": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/burpclone/engine/bin/bc.js",
+        "mcp",
+        "--db",
+        "/absolute/path/to/burpclone/data/proxy.sqlite"
+      ]
+    }
+  }
+}
+```
+
+On Windows, forward slashes or correctly escaped backslashes are both valid
+inside the JSON value. Confirm that the configured `node` executable is the
+same Node.js installation used for the project.
+
+## Configure scope first
+
+MCP can inspect scope with `list_scope_rules`, but it cannot create or modify
+scope rules. Configure them in the web UI's **Scope** tab or through the REST
+API before using `send_request` or `crawl_target`.
+
+For example, with the REST API running on port 8081:
+
+```bash
+curl -X POST http://127.0.0.1:8081/v1/scope \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"include","host_regex":"^demo[.]testfire[.]net$","path_regex":"^/"}'
+```
+
+Scope rules use case-insensitive RE2 expressions:
+
+- `host_regex` is required.
+- `path_regex` is optional.
+- At least one enabled include rule must match.
+- Any matching enabled exclude rule wins.
+
+An empty scope does not permit MCP traffic. Tool and agent requests are
+hard-blocked before a connection is opened when the host/path is out of scope.
+Manual browser traffic is still forwarded and recorded, but is flagged as out
+of scope (ADR-9).
+
+## Available tools
+
+### Read stored data
+
+| Tool | Purpose |
+| --- | --- |
+| `list_flows` | List flow metadata, newest first, without raw bytes |
+| `search_flows` | Full-text search headers and bodies |
+| `get_flow` | Read one flow's metadata and base64-encoded request/response heads |
+| `get_flow_body` | Read a decoded request or response body, capped at 64 KiB |
+| `get_sitemap` | Return the grouped request map, optionally filtered by host |
+| `get_endpoint_context` | Summarize insertion points and forms for a recorded flow |
+| `compare` | Diff two stored requests or responses |
+| `export_request` | Export a stored request as curl or Python `requests` |
+| `decode` | Encode/decode base64, URL, hex, HTML entities, JWT, or gzip |
+| `list_scope_rules` | List configured include/exclude scope rules |
+| `list_passive_findings` | List stored passive-check findings |
+
+### Inspect traffic or write findings
+
+| Tool | Network behavior | State behavior |
+| --- | --- | --- |
+| `run_passive_scan` | Sends nothing | Stores passive findings for selected or recent flows |
+| `crawl_target` | Sends same-origin GET requests only | Records discovered requests as flows |
+| `send_request` | Sends the supplied raw HTTP request | Records the flow and writes an `mcp-send` audit entry |
+
+`crawl_target` accepts `target_url`, `max_depth` (1-5), and `max_pages`
+(1-100). It discovers links and form actions in HTML and never leaves the
+starting origin. Requests outside configured scope are not sent.
+
+## Recommended workflow
+
+1. Confirm the target is in scope with `list_scope_rules`.
+2. Use `list_flows`, `search_flows`, or `crawl_target` to find relevant flows.
+3. Call `get_endpoint_context` before changing a request. The summary reports
+   insertion-point names and locations, but deliberately does not return the
+   original values.
+4. Capture a baseline with `get_flow` or `get_flow_body`.
+5. Send a controlled probe with `send_request`.
+6. Compare the baseline and probe with `compare` or `get_flow_body`.
+7. Run `run_passive_scan` and inspect `list_passive_findings` when needed.
+8. Export the stored request with `export_request` for reproducibility.
+
+## Sending a raw request
+
+`send_request` takes the complete request wire bytes as standard Base64. The
+bytes include the request head and body exactly as they should be sent.
+
+For an ASCII HTTP request, a client can prepare the value with Node.js:
+
+```js
+const raw =
+  "GET /example HTTP/1.1\r\n" +
+  "Host: example.test\r\n" +
+  "Connection: close\r\n\r\n";
+
+const request_b64 = Buffer.from(raw, "latin1").toString("base64");
+```
+
+The tool arguments are:
+
+```json
+{
+  "request_b64": "<standard Base64 bytes>",
+  "scheme": "https",
+  "port": 443,
+  "timeout_ms": 10000
+}
+```
+
+On success, the tool returns a JSON payload containing the recorded `flow_id`
+and HTTP `status`. Use that flow ID with `get_flow`, `get_flow_body`, and
+`compare`.
+
+`get_flow` returns raw heads as `req_head_b64` and `res_head_b64`; it does not
+return them as plaintext header strings. Use `get_flow_body` for bodies.
+
+## Tool errors
+
+MCP distinguishes protocol failures from tool failures:
+
+- A JSON-RPC error rejects the client call.
+- A tool-level failure returns a normal result with `isError: true` and a
+  message in `content[0].text`.
+
+Clients should check `isError` before parsing tool text as JSON. For example,
+an out-of-scope `send_request` returns plain text beginning with
+`out-of-scope`, not a JSON object.
+
+## Safety and audit guarantees
+
+MCP is a thin wrapper around the existing engine logic (ADR-14), not a second
+request path:
+
+- The shared sender performs the scope check before opening a connection.
+- Raw request bytes are parsed leniently for routing and then sent through the
+  common HTTP path.
+- `send_request` records the exchange with source `agent`.
+- Successful `send_request` calls create an `mcp-send` audit entry; a blocked
+  out-of-scope send is also audited.
+- `crawl_target` uses the same scope-enforced sender and records its flows.
+
+These guarantees do not replace engagement authorization. Scope defines the
+technical boundary; the operator must still ensure that testing the selected
+target is authorized.
+
+## Troubleshooting
+
+### The client cannot start the server
+
+- Use absolute paths for `engine/bin/bc.js` and the database.
+- Verify that `node --version` works in the environment used by the client.
+- Run `pnpm install` in the repository if dependencies are missing.
+- Do not wrap the command in a shell script that prints to stdout; stdout is
+  the MCP transport.
+
+### `send_request` is rejected as out of scope
+
+List the rules and check both include and exclude entries. The target host and
+path must match an enabled include rule and no enabled exclude rule. A rule
+can be added from the UI or with `POST /v1/scope`.
+
+### `crawl_target` returns no pages
+
+Check scope, DNS/connectivity, and whether the starting page contains links
+or form actions. The crawler stays on the starting hostname and port and
+records successful requests as flows.
+
+### A stored response body appears empty
+
+Use `get_flow_body` with the correct flow ID and side (`req` or `res`). The
+raw head returned by `get_flow` does not contain the body.
+
+### A raw request is rejected
+
+Include a complete request head, a `Host` header matching the intended
+target, and a byte-correct `Content-Length`. Base64-encode the full head and
+body together.
+
+## Implementation references
+
+- `engine/bin/bc.js` — `bc mcp` command entry point
+- `engine/api/mcp_server.js` — MCP server and stdio transport
+- `engine/api/mcp_tools_read.js` — read-only tools
+- `engine/api/mcp_tools_active.js` — crawl, passive scan, and raw send tools
+- `engine/pipeline/sender.js` — shared scope-enforced sender
+- `docs/adr/adr-014-mcp-observe-only-hooks.md` — architecture decision

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (M12, 2026-11-02)
+Accepted (M12, 2026-11-02; operational boundary clarified 2026-11-25)
 
 ## Context
 
@@ -48,7 +48,15 @@ hook events share; the `flow_id` shows up once the writer has flushed.
 ## Consequences
 
 - An external MCP client (Claude Desktop, etc.) needs only
-  `node engine/bin/bc.js mcp --db data/proxy.sqlite` in its config.
+  `node engine/bin/bc.js mcp --db data/proxy.sqlite` in its config. Setup,
+  scope requirements, the tool inventory, and troubleshooting are documented
+  in [docs/mcp.md](../mcp.md).
+- The repository owns the server side of this boundary: MCP transport, tool
+  registration and schemas, storage access, scope enforcement, flow recording,
+  and audit logging. It does not bundle a target-specific client automation
+  script. An external client owns its process lifecycle, request timeouts,
+  target selection, payload policy, and interpretation of evidence; none of
+  those responsibilities can weaken the engine-side guards.
 - Hook delivery is best-effort: failures land on `conn_event` (`hook_error`),
   never on the proxied connection. A collector should tolerate missed events.
 - There is no scripting language for hooks (Burp's Jython equivalent). If a
