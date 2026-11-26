@@ -31,6 +31,16 @@ const SEND_SHAPE = {
 };
 
 /**
+ * The port a scheme implies when neither the request nor the caller states one.
+ * The raw tool accepts a bare `Host:` header, so `scheme: "https"` without a
+ * port hint must not fall through to the sender's http-default 80.
+ * @param {"http" | "https"} scheme
+ */
+function defaultPortFor(scheme) {
+	return scheme === "https" ? 443 : 80;
+}
+
+/**
  * Registers the traffic-touching / state-writing tools on an MCP server.
  * @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server
  * @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null }} ctx
@@ -129,7 +139,9 @@ export function registerActiveTools(server, { db, blobStore }) {
 					const text = decoded.body !== null ? decodeText(decoded.body) : null;
 					if (text !== null) bodyText = text;
 				}
-				const findings = runPassiveChecks(res, bodyText);
+				const findings = runPassiveChecks(res, bodyText, {
+					scheme: flow.scheme === "https" ? "https" : "http",
+				});
 				savePassiveFindings(db, flow.id, findings);
 				results.push({ flow_id: flow.id, findings });
 			}
@@ -146,8 +158,38 @@ export function registerActiveTools(server, { db, blobStore }) {
 
 	// ---- crawl_target: discover endpoints from a starting URL -------------
 
-	const LINK_RX = /<a\s+[^>]*?href\s*=\s*["']([^"']+)["']/gi;
-	const FORM_RX = /<form\s+[^>]*?action\s*=\s*["']([^"']+)["']/gi;
+	// href/action values may be double-quoted, single-quoted or unquoted;
+	// ecommerce-style markup writes `<a href=/product?productId=1>` with no
+	// quotes at all (seen live on the Web Security Academy labs).
+	const LINK_RX = /<a\s+[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+	const FORM_RX =
+		/<form\s+[^>]*?action\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+
+	/**
+	 * Decodes the entities HTML normally uses inside attribute values. A raw
+	 * `&amp;` must become `&` before the URL is queued, or the query is split.
+	 * @param {string} value
+	 * @returns {string}
+	 */
+	function decodeAttrEntities(value) {
+		return value.replace(
+			/&(?:amp|lt|gt|quot|apos|#x?[0-9a-f]+|#\d+);/gi,
+			(entity) => {
+				const lower = entity.toLowerCase();
+				if (lower === "&amp;") return "&";
+				if (lower === "&lt;") return "<";
+				if (lower === "&gt;") return ">";
+				if (lower === "&quot;") return '"';
+				if (lower === "&apos;") return "'";
+				const digits = lower.startsWith("#x")
+					? Number.parseInt(lower.slice(2), 16)
+					: lower.startsWith("#")
+						? Number.parseInt(lower.slice(1), 10)
+						: Number.NaN;
+				return Number.isFinite(digits) ? String.fromCodePoint(digits) : entity;
+			},
+		);
+	}
 
 	/**
 	 * Resolve a possibly-relative URL against a base URL.
@@ -157,14 +199,16 @@ export function registerActiveTools(server, { db, blobStore }) {
 	 */
 	function resolveUrl(base, href) {
 		try {
-			return new URL(href, base);
+			return new URL(decodeAttrEntities(href), base);
 		} catch {
 			return null;
 		}
 	}
 
 	/**
-	 * Extract same-origin HTTP(S) URLs from HTML body text.
+	 * Extract same-origin HTTP(S) URLs from HTML body text. Origin equality
+	 * (not host+port) keeps a same-host http link out of an https crawl — the
+	 * default ports of the two schemes both render as `""` on a URL object.
 	 * @param {string} html
 	 * @param {string} baseUrl
 	 * @returns {string[]}
@@ -174,12 +218,13 @@ export function registerActiveTools(server, { db, blobStore }) {
 		const found = new Set();
 		for (const rx of [LINK_RX, FORM_RX]) {
 			for (const m of html.matchAll(rx)) {
-				const u = resolveUrl(base.href, m[1]);
+				const value = m[1] ?? m[2] ?? m[3];
+				if (value === undefined) continue;
+				const u = resolveUrl(base.href, value);
 				if (
 					u !== null &&
 					(u.protocol === "http:" || u.protocol === "https:") &&
-					u.hostname === base.hostname &&
-					u.port === base.port
+					u.origin === base.origin
 				) {
 					found.add(u.href);
 				}
@@ -224,7 +269,7 @@ export function registerActiveTools(server, { db, blobStore }) {
 			const visited = new Set();
 			const queue = [{ url: target_url, depth: 0 }];
 			const crawled = [];
-			const scopeHost = start.hostname;
+			const failed = [];
 
 			while (queue.length > 0 && crawled.length < max_pages) {
 				const item = queue.shift();
@@ -234,19 +279,24 @@ export function registerActiveTools(server, { db, blobStore }) {
 				visited.add(url);
 
 				const parsed = new URL(url);
-				if (parsed.hostname !== scopeHost) continue;
+				if (parsed.origin !== start.origin) continue;
 
 				try {
+					const scheme = parsed.protocol === "https:" ? "https" : "http";
 					const { flowId, status } = await sendRaw({
 						db,
 						blobStore,
 						raw: Buffer.from(
-							`GET ${parsed.pathname}${parsed.search} HTTP/1.1\r\nHost: ${parsed.hostname}\r\nConnection: close\r\n\r\n`,
+							`GET ${parsed.pathname}${parsed.search} HTTP/1.1\r\nHost: ${parsed.host}\r\nConnection: close\r\n\r\n`,
 							"latin1",
 						),
 						source: "agent",
-						scheme: parsed.protocol === "https:" ? "https" : "http",
-						...(parsed.port !== "" ? { port: Number(parsed.port) } : {}),
+						scheme,
+						// a default-port URL carries no explicit port; the sender
+						// would otherwise fall through to its http-default 80
+						...(parsed.port !== ""
+							? { port: Number(parsed.port) }
+							: { port: defaultPortFor(scheme) }),
 						timeoutMs: 10000,
 					});
 					const flow = getFlow(db, flowId);
@@ -264,8 +314,13 @@ export function registerActiveTools(server, { db, blobStore }) {
 							}
 						}
 					}
-				} catch {
-					// skip unreachable or out-of-scope URLs
+				} catch (err) {
+					// a crawl must not pretend success: an unreachable or
+					// out-of-scope URL is reported, not swallowed
+					failed.push({
+						url,
+						error: err instanceof Error ? err.message : String(err),
+					});
 				}
 			}
 
@@ -278,6 +333,7 @@ export function registerActiveTools(server, { db, blobStore }) {
 								target: target_url,
 								crawled: crawled.length,
 								results: crawled,
+								...(failed.length > 0 ? { errors: failed } : {}),
 							},
 							null,
 							2,

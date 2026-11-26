@@ -1,8 +1,28 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import tls from "node:tls";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createMcpServer } from "../engine/api/mcp_server.js";
-import { openDb } from "../engine/store/repo.js";
+import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
+import { LeafCertCache } from "../engine/proxy/tls/certs.js";
+import { listFlows, openDb } from "../engine/store/repo.js";
+
+/** @type {Array<() => Promise<void>>} */
+const cleanups = [];
+/** @type {string[]} */
+const tempDirs = [];
+afterEach(async () => {
+	for (const c of cleanups.reverse()) await c();
+	cleanups.length = 0;
+});
+afterEach(() => {
+	for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+	tempDirs.length = 0;
+});
 
 /**
  * Extracts the text of the first content block from a tool result.
@@ -15,18 +35,110 @@ function resultText(res) {
 	return first.text ?? "";
 }
 
-async function makeClient() {
+/**
+ * @param {{ hostRegex?: string }} [opts]
+ */
+async function makeClient({ hostRegex = "lab" } = {}) {
 	const db = openDb(":memory:");
 	db.prepare(
 		`INSERT INTO scope_rule (kind, host_regex, path_regex, enabled, note)
-		 VALUES ('include', 'lab', NULL, 1, 'test lab')`,
-	).run();
+		 VALUES ('include', ?, NULL, 1, 'test lab')`,
+	).run(hostRegex);
 	const server = createMcpServer({ db, blobStore: null });
 	const clientSide = new Client({ name: "test", version: "0.0.0" });
 	const [clientT, serverT] = InMemoryTransport.createLinkedPair();
 	await server.connect(serverT);
 	await clientSide.connect(clientT);
 	return { client: clientSide, db };
+}
+
+/**
+ * Inserts a complete http(s) flow with a response head, for passive checks.
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ scheme?: "http" | "https", host?: string, port?: number, target?: string, resHead: string }} opts
+ * @returns {number} flow id
+ */
+function insertFlow(
+	db,
+	{ scheme = "https", host = "lab", port = 443, target = "/", resHead },
+) {
+	const info = db
+		.prepare(
+			`INSERT INTO flow (ts_ms, source, state, fidelity, in_scope, scheme, host, port, method, target, req_head, req_body, req_body_ref, req_body_len, req_body_seen, req_body_truncated, res_head, res_body, res_body_ref, res_body_len, res_body_seen, res_body_truncated, tls_info, tags, notes, parent_flow_id)
+			 VALUES (?, 'proxy', 'complete', 'raw', 1, ?, ?, ?, 'GET', ?, ?, NULL, NULL, 0, NULL, 0, ?, NULL, NULL, 0, NULL, 0, NULL, '[]', '', NULL)`,
+		)
+		.run(
+			1,
+			scheme,
+			host,
+			port,
+			target,
+			Buffer.from(`GET ${target} HTTP/1.1\r\nHost: ${host}\r\n\r\n`, "latin1"),
+			Buffer.from(resHead, "latin1"),
+		);
+	return Number(info.lastInsertRowid);
+}
+
+/**
+ * Plain HTTP origin that answers one scripted response per path.
+ * @param {(path: string) => string} respond - raw response bytes per request path
+ * @returns {Promise<number>} port
+ */
+async function httpOrigin(respond) {
+	const server = http.createServer((req, res) => {
+		res.socket?.end(Buffer.from(respond(req.url ?? "/"), "latin1"));
+	});
+	await new Promise((resolve) =>
+		server.listen(0, "127.0.0.1", () => resolve(undefined)),
+	);
+	cleanups.push(
+		() =>
+			new Promise((resolve) => {
+				server.closeAllConnections?.();
+				server.close(() => resolve(undefined));
+			}),
+	);
+	return /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+}
+
+/**
+ * HTTPS origin with its own CA + leaf, for sender default-port coverage.
+ * @param {string} host
+ * @param {(seen: string) => string} respond
+ * @param {number} [port] - bind a fixed port when given (443 coverage)
+ * @returns {Promise<number>} port
+ */
+async function tlsOrigin(host, respond, port) {
+	const caDir = mkdtempSync(join(tmpdir(), "bc-mcp-ca-"));
+	tempDirs.push(caDir);
+	const ca = await loadOrCreateCa(caDir);
+	const leaf = await new LeafCertCache(ca).forHost(host);
+	/** @type {Set<tls.TLSSocket>} */
+	const sockets = new Set();
+	const server = tls.createServer(
+		{ key: leaf.key, cert: leaf.cert },
+		(sock) => {
+			sockets.add(sock);
+			/** @type {Buffer[]} */
+			const chunks = [];
+			sock.on("data", (/** @type {Buffer} */ d) => {
+				chunks.push(d);
+				const seen = Buffer.concat(chunks).toString("latin1");
+				if (seen.includes("\r\n\r\n")) {
+					sock.write(Buffer.from(respond(seen), "latin1"));
+				}
+			});
+		},
+	);
+	await new Promise((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(port ?? 0, "127.0.0.1", () => resolve(undefined));
+	});
+	cleanups.push(async () => {
+		for (const s of sockets) s.destroy();
+		await new Promise((resolve) => server.close(() => resolve(undefined)));
+	});
+	return /** @type {import("node:net").AddressInfo} */ (server.address()).port;
 }
 
 describe("MCP server", () => {
@@ -72,6 +184,118 @@ describe("MCP server", () => {
 		expect(res.isError).toBe(true);
 		const text = resultText(res);
 		expect(text.startsWith("out-of-scope")).toBe(true);
+		await c.close();
+	});
+
+	it("send_request defaults scheme https to port 443", {
+		timeout: 20000,
+	}, async (ctx) => {
+		// a scheme-https raw send with a bare Host must not fall through to the
+		// sender's http-default 80. Port 443 needs a real listener; skip when
+		// the environment has one already bound.
+		try {
+			const probe = tls.createServer();
+			await new Promise((resolve, reject) => {
+				probe.once("error", reject);
+				probe.listen(443, "127.0.0.1", () => resolve(undefined));
+			});
+			probe.close();
+		} catch {
+			ctx.skip();
+			return;
+		}
+		const originPort = await tlsOrigin(
+			"127.0.0.1",
+			() => "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nOKAY",
+			443,
+		);
+		expect(originPort).toBe(443);
+		const { client: c } = await makeClient({ hostRegex: "127\\.0\\.0\\.1" });
+		const req = Buffer.from("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+		const res = await c.callTool({
+			name: "send_request",
+			arguments: { request_b64: req.toString("base64"), scheme: "https" },
+		});
+		expect(res.isError ?? false).toBe(false);
+		expect(JSON.parse(resultText(res)).status).toBe(200);
+		await c.close();
+	});
+
+	it("run_passive_scan applies the recorded scheme on https flows", async () => {
+		const { client: c, db } = await makeClient();
+		const id = insertFlow(db, {
+			scheme: "https",
+			resHead:
+				"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: session=abc\r\n\r\n",
+		});
+		const res = await c.callTool({
+			name: "run_passive_scan",
+			arguments: { ids: [id] },
+		});
+		const parsed = JSON.parse(resultText(res));
+		const ids = parsed.results[0].findings.map(
+			(/** @type {{ id: string }} */ f) => f.id,
+		);
+		// both scheme-aware checks must fire on an https flow: the tool used to
+		// drop the scheme, hiding HSTS and cookie-Secure findings from MCP users
+		expect(ids).toContain("missing-strict-transport-security");
+		expect(ids).toContain("cookie-missing-secure");
+		await c.close();
+	});
+
+	it("crawl_target follows unquoted same-origin links", {
+		timeout: 20000,
+	}, async () => {
+		const port = await httpOrigin((path) =>
+			path === "/"
+				? "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 61\r\n\r\n<a href=/second>go</a><form action=/submit></form>"
+				: "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\ntail",
+		);
+		const { client: c, db } = await makeClient({
+			hostRegex: "127\\.0\\.0\\.1",
+		});
+		const res = await c.callTool({
+			name: "crawl_target",
+			arguments: {
+				target_url: `http://127.0.0.1:${port}/`,
+				max_pages: 5,
+			},
+		});
+		expect(res.isError ?? false).toBe(false);
+		const parsed = JSON.parse(resultText(res));
+		expect(parsed.crawled).toBe(3);
+		const paths = parsed.results.map(
+			(/** @type {{ url: string }} */ r) => new URL(r.url).pathname,
+		);
+		expect(paths).toContain("/second");
+		expect(paths).toContain("/submit");
+		expect(parsed.errors).toBeUndefined();
+		expect(listFlows(db, { source: "agent" })).toHaveLength(3);
+		await c.close();
+	});
+
+	it("crawl_target reports unreachable origins instead of pretending success", {
+		timeout: 20000,
+	}, async () => {
+		// grab a free port, then close it — nothing is listening there anymore
+		const probe = http.createServer();
+		await new Promise((resolve) =>
+			probe.listen(0, "127.0.0.1", () => resolve(undefined)),
+		);
+		const port = /** @type {import("node:net").AddressInfo} */ (probe.address())
+			.port;
+		await new Promise((resolve) => probe.close(() => resolve(undefined)));
+
+		const { client: c } = await makeClient({ hostRegex: "127\\.0\\.0\\.1" });
+		const res = await c.callTool({
+			name: "crawl_target",
+			arguments: { target_url: `http://127.0.0.1:${port}/`, max_pages: 3 },
+		});
+		expect(res.isError ?? false).toBe(false);
+		const parsed = JSON.parse(resultText(res));
+		expect(parsed.crawled).toBe(0);
+		expect(parsed.errors).toHaveLength(1);
+		expect(parsed.errors[0].error).toContain("ECONNREFUSED");
 		await c.close();
 	});
 });

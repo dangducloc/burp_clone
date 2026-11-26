@@ -76,13 +76,17 @@ export async function sendOne(opts) {
 			: req.target?.startsWith("https://")
 				? "https"
 				: "http";
-	// port: an explicit port in the request always wins; the hint fills the
-	// gap the bare Host header leaves (defaulting to 80 would turn a captured
-	// https flow into a plaintext request)
+	// port: an explicit port in the request always wins, then the caller's
+	// hint; with neither, the scheme decides (the resolver's http-default 80
+	// would turn a scheme-https raw send into a plaintext connection)
+	const requestPort = explicitPort(req);
 	const port =
-		opts.port !== undefined && explicitPort(req) === null
+		requestPort ??
+		(opts.port !== undefined
 			? opts.port
-			: target.port;
+			: scheme === "https"
+				? 443
+				: target.port);
 	const routedTarget = { ...target, port };
 
 	// ADR-9 tier 2: tool-initiated traffic only ever touches in-scope targets
