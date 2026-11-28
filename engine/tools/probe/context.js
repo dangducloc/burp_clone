@@ -389,9 +389,9 @@ export function runGetEndpointContext(ctx, args) {
 		forms: extractForms(html, baseUrl),
 		probe: {
 			point_hint:
-				"send_request mode=flow_baseline mutation={op:'set_point',point_id,value}",
+				"mutate_flow {flow_id, mutation:{op:'set_point',point_id,value}} → request_b64 → send_request | save_poc_to_repeater",
 			form_hint:
-				"send_request mode=flow_baseline mutation={op:'set_form',action|form_index,values}",
+				"mutate_flow {flow_id, mutation:{op:'set_form',action|form_index,values}} → request_b64 → send_request | save_poc_to_repeater",
 		},
 	});
 }

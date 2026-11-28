@@ -134,6 +134,27 @@ needed.
 (1-100). It discovers links and form actions in HTML and never leaves the
 starting origin. Requests outside configured scope are not sent.
 
+## Verify the tools
+
+Two suites cover the tool set, and they are complementary:
+
+- `tests/mcp-all-tools.test.js` drives the server in-process over an
+  in-memory transport against a local origin. It calls every tool and
+  asserts on the answer. Two guards keep the set honest: a new tool that is
+  not in the expected list fails the suite, and a tool that is not mentioned
+  in this document fails it too.
+- `docs/demos/mcp-tools-verify.mjs` runs the same sweep over the **real
+  stdio transport** — a separate `bc mcp` process, a temporary database and
+  a throw-away local origin. Run it from the repository root:
+
+  ```bash
+  node docs/demos/mcp-tools-verify.mjs
+  ```
+
+  It prints a PASS/FAIL table and exits non-zero if a tool fails. Use it
+  after changing anything in `engine/api/mcp_tools_*.js` or the stdio
+  transport: the in-process tests cannot see a transport-level defect.
+
 ## Recommended workflow
 
 1. Confirm the target is in scope with `check_scope`.
@@ -344,6 +365,9 @@ body together.
 - `engine/tools/probe/` — insertion points, form parsing, byte materialization
 - `engine/tools/repeater.js` — parking a POC (shared by MCP and REST)
 - `engine/pipeline/sender.js` — shared scope-enforced sender
+- `tests/mcp-all-tools.test.js` — every tool, called end to end
+- `tests/mcp-stdio.test.js` — the stdio server exits cleanly when the client hangs up
+- `docs/demos/mcp-tools-verify.mjs` — the same sweep over the real stdio transport
 - `docs/adr/adr-014-mcp-observe-only-hooks.md` — architecture decision
 - `docs/adr/adr-024-mcp-repeater-poc-handoff.md` — POC hand-off decision
 - `docs/adr/adr-025-mcp-materialize-and-discover.md` — mutate/discovery decision

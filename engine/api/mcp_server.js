@@ -48,10 +48,23 @@ export async function runMcpServer(opts) {
 	const server = createMcpServer(opts);
 	const transport = new StdioServerTransport();
 	await server.connect(transport);
-	// stdio stays open for the lifetime of the client session; when the client
-	// goes away the transport closes and the process exits cleanly (no
-	// "unsettled top-level await" exit code 13)
+	// stdio stays open for the lifetime of the client session. The transport
+	// only closes when it is asked to, and nothing asks it to: the client
+	// going away shows up as EOF on stdin. Without this the promise below
+	// never settles and Node exits with "unsettled top-level await" (code 13).
 	await new Promise((resolve) => {
-		transport.onclose = () => resolve(undefined);
+		const previousOnClose = transport.onclose;
+		transport.onclose = () => {
+			previousOnClose?.();
+			resolve(undefined);
+		};
+		const onEnd = () => {
+			void transport.close();
+		};
+		if (process.stdin.readableEnded) {
+			onEnd();
+			return;
+		}
+		process.stdin.once("end", onEnd);
 	});
 }
