@@ -1,4 +1,4 @@
-// Immutable baseline loading shared by Chat's structured flow mutations.
+// Immutable baseline loading for the structured flow mutations.
 //
 // A missing head terminator is repaired only for the replay copy; the stored
 // flow row stays untouched. Truncated or unavailable request bodies are

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isValidRuleRegex } from "../pipeline/rules.js";
 import { isValidRegex } from "../pipeline/scope.js";
 import { DECODER_DIRECTIONS, DECODER_OPS } from "../tools/decoder.js";
+import { EXPORT_FORMATS } from "../tools/export/index.js";
 import { isValidMatchPattern } from "../tools/intruder/diff.js";
 import { isValidExtractionPattern } from "../tools/macro/extract.js";
 
@@ -327,7 +328,7 @@ export const PASSIVE_SCAN = z.object({
 
 export const EXPORT_INPUT = z.object({
 	flow_id: z.number().int().positive(),
-	format: z.enum(["curl", "python"]),
+	format: z.enum(EXPORT_FORMATS),
 	scheme: z.enum(["http", "https"]).optional(),
 });
 

@@ -18,9 +18,6 @@ import { syncContentLength } from "../../http/serializer.js";
 /** The marker byte: 0xA7, '§' in latin1. */
 export const MARKER_BYTE = 0xa7;
 
-/** The marker as a single-character latin1 string. */
-export const MARKER = "§";
-
 /**
  * @typedef {Object} TemplatePosition
  * @property {number} index - position index, 0-based, in template order

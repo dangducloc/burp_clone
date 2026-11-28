@@ -2,6 +2,12 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { useEffect, useRef } from "react";
 
+// The Chat panel was removed with the assistant (ADR-23), but this renderer
+// stays: it is the proof for the M11 gate-C property that model output can
+// never fetch anything (docs/demos/m11-write-verify.mjs part C renders a
+// poison payload through this exact component and checks that the beacon
+// server receives nothing). Do not delete it without that demo.
+
 // GitHub-flavored markdown; single newlines stay soft (model prose reads
 // better that way than hard-wrapped paragraphs).
 marked.setOptions({ gfm: true });
@@ -49,7 +55,9 @@ function installSanitizerHooks() {
 	// images and embeddable fetch primitives: gone, alt text included —
 	// the exported markdown keeps the original source for the record
 	DOMPurify.addHook("uponSanitizeElement", (node, data) => {
-		if (NO_EMBED_TAGS.has(data.tagName)) node.remove();
+		// DOMPurify types the hook node as a plain Node; removal is an
+		// Element operation
+		if (NO_EMBED_TAGS.has(data.tagName)) (node as Element).remove();
 	});
 	DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 		if (node.tagName === "A") {

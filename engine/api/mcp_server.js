@@ -1,6 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { registerActiveTools } from "./mcp_tools_active.js";
+import { registerDiscoveryTools } from "./mcp_tools_discovery.js";
+import { registerMutateTools } from "./mcp_tools_mutate.js";
 import { registerPocTools } from "./mcp_tools_poc.js";
 import { registerReadTools } from "./mcp_tools_read.js";
 
@@ -10,8 +12,9 @@ import { registerReadTools } from "./mcp_tools_read.js";
  * zod definitions in the same style as the REST API (ADR-4); anything that
  * sends traffic goes through the shared sender, so the ADR-9 tier-2 scope
  * hard block and the audit log apply identically. The tool registrations
- * live in ./mcp_tools_read.js, ./mcp_tools_active.js and ./mcp_tools_poc.js
- * (the 400-line rule); this file is the entry point and the stdio transport.
+ * live in ./mcp_tools_read.js, ./mcp_tools_active.js, ./mcp_tools_poc.js,
+ * ./mcp_tools_mutate.js and ./mcp_tools_discovery.js (the 400-line rule);
+ * this file is the entry point and the stdio transport.
  *
  * Transport: stdio (MCP standard). Run with `bc mcp` and point the client's
  * config at `node engine/bin/bc.js mcp --db data/proxy.sqlite`.
@@ -32,6 +35,8 @@ export function createMcpServer(opts) {
 	registerReadTools(server, { db, blobStore });
 	registerActiveTools(server, { db, blobStore });
 	registerPocTools(server, { db, blobStore });
+	registerMutateTools(server, { db, blobStore });
+	registerDiscoveryTools(server, { db, blobStore });
 	return server;
 }
 

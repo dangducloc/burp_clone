@@ -17,7 +17,7 @@ export function flagValue(argv, name) {
 /**
  * The blob directory for a project DB lives next to it — so a DB at a custom
  * path (e.g. the eval fixture `data/s1-crawl/s1.sqlite`) keeps its oversized
- * bodies with it, and the chatbot tools that derive the blob dir from the DB
+ * bodies with it, and the MCP tools that derive the blob dir from the DB
  * path find them. The default `data/proxy.sqlite` still yields `data/blobs`.
  * @param {string} dbPath
  * @returns {string}

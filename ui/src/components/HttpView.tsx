@@ -28,23 +28,6 @@ function statusColor(status: string): string {
 	return "var(--fg)";
 }
 
-/**
- * Splits a raw message into head and body at the first blank line.
- * @param {string} text
- * @returns {{ head: string, body: string | null }}
- */
-export function splitMessage(text: string): {
-	head: string;
-	body: string | null;
-} {
-	const m = /\r?\n\r?\n/.exec(text);
-	if (m === null) return { head: text, body: null };
-	return {
-		head: text.slice(0, m.index + m[0].length),
-		body: text.slice(m.index + m[0].length),
-	};
-}
-
 /** The request/status line: method purple, status in its semantic color. */
 function startLine(line: string): ReactNode {
 	const req = /^([A-Z]+) (\S+) (HTTP\/[\d.]+)\s*$/.exec(line);

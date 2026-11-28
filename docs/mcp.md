@@ -55,7 +55,8 @@ same Node.js installation used for the project.
 
 ## Configure scope first
 
-MCP can inspect scope with `list_scope_rules`, but it cannot create or modify
+MCP can inspect scope with `check_scope` (a URL in, a verdict out) and
+`list_scope_rules` (the rules themselves), but it cannot create or modify
 scope rules. Configure them in the web UI's **Scope** tab or through the REST
 API before using `send_request` or `crawl_target`.
 
@@ -97,12 +98,35 @@ of scope (ADR-9).
 | `list_scope_rules` | List configured include/exclude scope rules |
 | `list_passive_findings` | List stored passive-check findings |
 
+### Inspect the engagement state
+
+Read-only views over what the engine already stores. None of them sends a
+request or changes state.
+
+| Tool | Purpose |
+| --- | --- |
+| `check_scope` | Answer "is this URL in scope?" with the rules behind the verdict |
+| `list_audit_entries` | List the audit log: who did what, with the flow id and result |
+| `list_oast_payloads` | List the out-of-band payload tokens handed out so far |
+| `list_oast_interactions` | List out-of-band callbacks (unknown tokens included) |
+| `list_dom_sinks` | List DOM sink assignments reported by the browser extension |
+| `list_browser_events` | List browser-side events (correlation, blocked navigation) |
+| `list_macros` | List stored macros, their extraction rules and the last run |
+| `list_intruder_jobs` | List Intruder jobs with their target and progress |
+| `get_intruder_results` | List one job's results: payload, status, length, diff, match |
+
+Credential values stay out of the listings: a macro's request bytes and
+extracted tokens are names-only, and an Intruder job's template is
+metadata-only. Ask for the bytes explicitly with `get_flow` when they are
+needed.
+
 ### Inspect traffic or write findings
 
 | Tool | Network behavior | State behavior |
 | --- | --- | --- |
 | `run_passive_scan` | Sends nothing | Stores passive findings for selected or recent flows |
 | `crawl_target` | Sends same-origin GET requests only | Records discovered requests as flows |
+| `mutate_flow` | Sends nothing | Builds the exact bytes of a mutated copy of a recorded flow |
 | `send_request` | Sends the supplied raw HTTP request | Records the flow and writes an `mcp-send` audit entry |
 | `save_poc_to_repeater` | Sends nothing | Parks the request for the operator's Repeater (`mcp-save-poc` audit entry) |
 
@@ -112,13 +136,15 @@ starting origin. Requests outside configured scope are not sent.
 
 ## Recommended workflow
 
-1. Confirm the target is in scope with `list_scope_rules`.
+1. Confirm the target is in scope with `check_scope`.
 2. Use `list_flows`, `search_flows`, or `crawl_target` to find relevant flows.
 3. Call `get_endpoint_context` before changing a request. The summary reports
    insertion-point names and locations, but deliberately does not return the
    original values.
-4. Capture a baseline with `get_flow` or `get_flow_body`.
-5. Send a controlled probe with `send_request`.
+4. Build the probe with `mutate_flow` — the engine encodes the value, re-frames
+   `Content-Length` and returns the exact bytes. Send it with `send_request`,
+   or park it with `save_poc_to_repeater` for the operator.
+5. Capture a baseline with `get_flow` or `get_flow_body`.
 6. Compare the baseline and probe with `compare` or `get_flow_body`.
 7. Run `run_passive_scan` and inspect `list_passive_findings` when needed.
 8. Export the stored request with `export_request` for reproducibility.
@@ -156,6 +182,59 @@ and HTTP `status`. Use that flow ID with `get_flow`, `get_flow_body`, and
 
 `get_flow` returns raw heads as `req_head_b64` and `res_head_b64`; it does not
 return them as plaintext header strings. Use `get_flow_body` for bodies.
+
+## Materializing a mutation
+
+`mutate_flow` builds the exact request bytes of a mutated copy of a recorded
+flow — and **sends nothing**. It exists because hand-encoding a probe is
+error-prone: models copy the wrong method, invent parameter names, and emit
+malformed base64. The engine does the encoding instead.
+
+Call `get_endpoint_context` first: it reports the insertion-point ids and the
+forms (method, action, field names) without the captured values.
+
+Two mutations are supported:
+
+- `set_point` — replace one value in the recorded request.
+
+  ```json
+  {
+    "flow_id": 412,
+    "mutation": { "op": "set_point", "point_id": "query.q", "value": "1' OR 1=1--" }
+  }
+  ```
+
+  The point ids look like `query.<name>`, `body.<name>`, `json.<name>` and
+  `header.referer`. The engine encodes the value for its context (URL-encoding
+  for query and body values, JSON escaping for JSON strings), refuses a value
+  with CR/LF in a header, and re-syncs `Content-Length`.
+
+- `set_form` — rebuild a form submission from the captured page.
+
+  ```json
+  {
+    "flow_id": 412,
+    "mutation": {
+      "op": "set_form",
+      "action": "/doLogin",
+      "values": { "uid": "admin", "passw": "' OR 1=1#" }
+    }
+  }
+  ```
+
+  The engine reads the form out of the recorded response and uses its real
+  method, action and field names; only the named fields are overridden. A
+  field that does not exist in the form is refused (`unknown-form-field`)
+  rather than silently added to the wire body. A cross-origin form action
+  never inherits the baseline's `Cookie`/`Authorization` headers.
+
+The answer carries `request_b64`, the resolved method/target/scheme/port, the
+scope verdict of the **result** (`in_scope`), a preview of the request line
+and host, and `"sent": false`.
+
+Hand the bytes to `send_request` to fire them, or to `save_poc_to_repeater` to
+park them for the operator. Both paths enforce the scope rules again in the
+engine.
 
 ## Parking a POC in the Repeater
 
@@ -260,7 +339,11 @@ body together.
 - `engine/api/mcp_tools_read.js` — read-only tools
 - `engine/api/mcp_tools_active.js` — crawl, passive scan, and raw send tools
 - `engine/api/mcp_tools_poc.js` — the Repeater POC hand-off
+- `engine/api/mcp_tools_mutate.js` — structured mutations (`mutate_flow`)
+- `engine/api/mcp_tools_discovery.js` — scope, audit, OAST, browser and job views
+- `engine/tools/probe/` — insertion points, form parsing, byte materialization
 - `engine/tools/repeater.js` — parking a POC (shared by MCP and REST)
 - `engine/pipeline/sender.js` — shared scope-enforced sender
 - `docs/adr/adr-014-mcp-observe-only-hooks.md` — architecture decision
 - `docs/adr/adr-024-mcp-repeater-poc-handoff.md` — POC hand-off decision
+- `docs/adr/adr-025-mcp-materialize-and-discover.md` — mutate/discovery decision

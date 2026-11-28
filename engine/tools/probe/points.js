@@ -1,4 +1,4 @@
-// Request insertion points for Chat's structured mutations.
+// Request insertion points for the structured mutations.
 //
 // This is intentionally local and small: query values, urlencoded form values,
 // JSON string values and the Referer header. It is not an active scanner; it
@@ -81,7 +81,7 @@ function jsonStringValues(text, base) {
 }
 
 /**
- * Stable ids and byte ranges of values the Chat write tool may replace.
+ * Stable ids and byte ranges of values a structured mutation may replace.
  * @param {Buffer} raw
  * @returns {InsertionPoint[]}
  */

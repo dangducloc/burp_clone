@@ -277,20 +277,6 @@ export function listIntruderResults(db, jobId, opts = {}) {
 }
 
 /**
- * @param {import("better-sqlite3").Database} db
- * @param {number} jobId
- * @returns {number} total result rows for the job (ignores limit/offset)
- */
-export function countIntruderResults(db, jobId) {
-	const row = /** @type {{ c: number }} */ (
-		db
-			.prepare("SELECT COUNT(*) AS c FROM intruder_result WHERE job_id = ?")
-			.get(jobId)
-	);
-	return row.c;
-}
-
-/**
  * Fills in the `diff` column of a job's results once the baseline body
  * length is known. Results recorded before the baseline existed get their
  * delta backfilled.
@@ -306,16 +292,4 @@ export function fillIntruderDiffs(db, jobId, baselineLen) {
 		)
 		.run({ jobId, baselineLen });
 	return Number(info.changes);
-}
-
-/**
- * Deletes a job and its results (cascade). The flows it produced stay in
- * History — deleting them is the user's call, like any other flow.
- * @param {import("better-sqlite3").Database} db
- * @param {number} id
- * @returns {boolean} true when a job was deleted
- */
-export function deleteIntruderJob(db, id) {
-	const info = db.prepare("DELETE FROM intruder_job WHERE id = ?").run(id);
-	return Number(info.changes) === 1;
 }

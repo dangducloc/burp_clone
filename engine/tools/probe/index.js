@@ -1,15 +1,12 @@
-// Shared structured-probing helpers for MCP discovery tools.
+// Shared structured-probing helpers for the MCP tools.
 //
-// Extracted from the deleted Chat write path; kept framework-free so MCP
-// (and any future AI interface) can reuse insertion-point extraction, form
-// parsing, baseline materialization and probe rendering without the Chat
-// confirmation pipeline.
+// The engine-side half of ADR-22's structured probing: the model names a
+// recorded flow and one mutation, and the engine turns that into exact wire
+// bytes. Kept framework-free so MCP (and any future interface) can reuse
+// insertion-point extraction, form parsing, baseline materialization and
+// probe rendering without a chat-style confirmation pipeline.
+//
+// This barrel is the public API; the siblings stay internal to the module.
 
-export { baselineRequest } from "./baseline.js";
-export {
-	extractForms,
-	runGetEndpointContext,
-	selectForm,
-} from "./context.js";
-export { extractInsertionPoints, renderProbe } from "./points.js";
+export { runGetEndpointContext } from "./context.js";
 export { previewOf, resolveSendRequest } from "./write.js";

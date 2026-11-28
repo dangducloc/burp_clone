@@ -25,10 +25,10 @@ import { browserOpen, projectCommand, serve } from "./commands/index.js";
 const args = process.argv.slice(2);
 const command = args[0];
 
-// The chatbot provider (M8) is configured through .env — load it before any
-// command dispatch so `bc serve` / `bc mcp` get the keys without --env-file
-// flags. Imports above have no env reads at module top level, and the
-// provider config is read lazily at request time, so this ordering holds.
+// The .env file holds the engine's knobs (BC_OAST_BASE_URL, …) — load it
+// before any command dispatch so `bc serve` / `bc mcp` pick them up without
+// --env-file flags. Imports above have no env reads at module top level, and
+// the config is read lazily at request time, so this ordering holds.
 // A missing .env is fine (loadEnvFile throws); real environment variables
 // were already set and are not overridden.
 try {

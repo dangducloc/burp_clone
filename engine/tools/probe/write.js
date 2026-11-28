@@ -1,9 +1,9 @@
-// Materialization for the chat write tool.
+// Materialization for the structured write tools.
 //
-// `send_request` still has exactly one model-facing tool and one safety
-// pipeline. This module adds the engine-side half of a structured baseline
-// mode: the model names a recorded flow and a mutation, and the engine turns
-// that into the exact bytes that will be confirmed, hashed, approved and sent.
+// The model names a recorded flow and ONE mutation, and the engine turns
+// that into the exact wire bytes — the caller decides whether those bytes
+// are sent (`send_request`) or parked for the operator
+// (`save_poc_to_repeater`). Nothing here opens a connection.
 
 import { parseRequest } from "../../http/parser.js";
 import { serialize, syncContentLength } from "../../http/serializer.js";

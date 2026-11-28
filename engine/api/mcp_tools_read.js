@@ -20,7 +20,7 @@ import {
 	DECODER_OPS,
 	transform,
 } from "../tools/decoder.js";
-import { exportRequest } from "../tools/export/index.js";
+import { EXPORT_FORMATS, exportRequest } from "../tools/export/index.js";
 import { runGetEndpointContext } from "../tools/probe/index.js";
 
 const FLOW_LIST_SHAPE = {
@@ -251,7 +251,7 @@ export function registerReadTools(server, { db, blobStore }) {
 				"Export a stored request as a curl command or Python requests snippet.",
 			inputSchema: {
 				flow_id: z.number().int().positive(),
-				format: z.enum(["curl", "python"]),
+				format: z.enum(EXPORT_FORMATS),
 				scheme: z.enum(["http", "https"]).optional(),
 			},
 		},
