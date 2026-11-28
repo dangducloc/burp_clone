@@ -3,6 +3,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
 import { api } from "./lib/api";
 import { useLiveEvents, useScopeRules, useTheme } from "./lib/hooks";
+import type { RepeaterImport } from "./lib/repeaterTabs";
 import { onPop, pushTab, readTab, type TabName } from "./lib/router";
 import type { FlowDetail, HistoryFilters } from "./lib/types";
 import { BrowserTab } from "./tabs/BrowserTab";
@@ -53,13 +54,9 @@ export function App() {
 	const [err, setErr] = useState<string | null>(null);
 	// success feedback for non-blocking actions (project import)
 	const [notice, setNotice] = useState<string | null>(null);
-	const [repeaterImport, setRepeaterImport] = useState<{
-		text: string;
-		seq: number;
-		name?: string;
-		scheme?: "http" | "https";
-		port?: number;
-	} | null>(null);
+	const [repeaterImport, setRepeaterImport] = useState<RepeaterImport | null>(
+		null,
+	);
 	const [comparerImport, setComparerImport] = useState<{
 		flowId: number;
 		seq: number;

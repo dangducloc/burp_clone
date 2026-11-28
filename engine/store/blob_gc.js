@@ -35,7 +35,28 @@ export function referencedBlobRefs(db) {
 			)
 			.all()
 	);
-	return new Set(rows.map((r) => r.ref).filter((r) => r !== null));
+	const refs = new Set(rows.map((r) => r.ref).filter((r) => r !== null));
+	// a parked POC keeps its own body (ADR-24) — the table is missing in a
+	// database built from a partial migration set
+	const hasPocs = db
+		.prepare(
+			"SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'repeater_poc'",
+		)
+		.get();
+	if (hasPocs !== undefined) {
+		/** @type {{ ref: string | null }[]} */
+		const pocRows = /** @type {{ ref: string | null }[]} */ (
+			db
+				.prepare(
+					"SELECT req_body_ref AS ref FROM repeater_poc WHERE req_body_ref IS NOT NULL",
+				)
+				.all()
+		);
+		for (const row of pocRows) {
+			if (row.ref !== null) refs.add(row.ref);
+		}
+	}
+	return refs;
 }
 
 /**

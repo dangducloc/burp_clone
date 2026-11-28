@@ -5,70 +5,27 @@ import { RequestEditor } from "../components/RequestEditor";
 import { api } from "../lib/api";
 import { hostInScope, useScopeRules } from "../lib/hooks";
 import { Icon } from "../lib/icons";
+import { useRepeaterPocs } from "../lib/repeaterPocs";
+import {
+	ensureTabIds,
+	newTab,
+	type RepeaterImport,
+	type RTab,
+	type SendRecord,
+	tabFromImport,
+} from "../lib/repeaterTabs";
 import { crlfHead, prettyBody, updateContentLength } from "../lib/text";
 import { responseLines } from "../lib/tokenize";
 import type { Macro, RepeaterSendResult } from "../lib/types";
 
 interface Props {
 	/** Set by "Send to Repeater" in History; opens a NEW tab per import. */
-	importPayload: {
-		text: string;
-		seq: number;
-		name?: string;
-		scheme?: "http" | "https";
-		port?: number;
-	} | null;
+	importPayload: RepeaterImport | null;
 	/** Surfaces async failures to the app-wide error banner. */
 	run: (p: Promise<unknown>) => void;
 }
 
-interface SendRecord {
-	flowId: number;
-	status: number | null;
-	target: string;
-	ts: number;
-}
-
-interface RTab {
-	id: number;
-	name: string;
-	reqText: string;
-	follow: boolean;
-	/** The captured flow's scheme — sent as a hint so an https flow does not
-	 * leave as plaintext http. */
-	scheme?: "http" | "https";
-	/** The captured flow's port — used only when the request states none. */
-	port?: number;
-	/** Repeater "Update Content-Length": recalculates the header from the
-	 * actual body before every send (like Burp's option). */
-	updateCL: boolean;
-	res: { status: number | null; text: string; flowId: number } | null;
-	history: SendRecord[];
-	sending: boolean;
-	/** The request text before the Pretty toggle reformatted it, so the
-	 * toggle can be switched back off. */
-	prettyBase?: string;
-	/** The pretty-printed text — the toggle is only "on" while it is still
-	 * what the editor holds. */
-	prettyApplied?: string;
-}
-
 const STORAGE_KEY = "repeater-tabs-v1";
-
-let nextTabId = 1;
-
-function newTab(): RTab {
-	return {
-		id: nextTabId,
-		name: `Tab ${nextTabId++}`,
-		reqText: "",
-		follow: false,
-		updateCL: true,
-		res: null,
-		history: [],
-		sending: false,
-	};
-}
 
 /** Tabs survive a page reload via localStorage (best-effort; quota errors
  * silently fall back to in-memory state). */
@@ -87,7 +44,7 @@ function loadState(): { tabs: RTab[]; activeId: number } {
 			...t,
 			sending: false, // a reload always kills in-flight sends
 		}));
-		nextTabId = Math.max(...tabs.map((t) => t.id)) + 1;
+		ensureTabIds(tabs.map((t) => t.id));
 		const activeId = tabs.some((t) => t.id === parsed.activeId)
 			? parsed.activeId
 			: tabs[0].id;
@@ -228,18 +185,27 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	useEffect(() => {
 		if (importPayload === null || importPayload.seq === lastSeq.current) return;
 		lastSeq.current = importPayload.seq;
-		const created = {
-			...newTab(),
-			...(importPayload.name !== undefined && importPayload.name !== ""
-				? { name: importPayload.name }
-				: {}),
-			reqText: importPayload.text,
-			scheme: importPayload.scheme,
-			port: importPayload.port,
-		};
+		const created = tabFromImport(importPayload);
 		setTabs((prev) => [...prev, created]);
 		setActiveId(created.id);
 	}, [importPayload]);
+
+	/** POCs parked by the MCP server (or the REST API) land as new tabs
+	 * (ADR-24): the engine holds them until the Repeater takes them. */
+	useRepeaterPocs(
+		useCallback((poc) => {
+			const created = tabFromImport({
+				text: atob(poc.request_b64),
+				seq: poc.id,
+				name: poc.name,
+				scheme: poc.scheme === "https" ? "https" : "http",
+				port: poc.port ?? undefined,
+				notes: poc.notes,
+			});
+			setTabs((prev) => [...prev, created]);
+			setActiveId(created.id);
+		}, []),
+	);
 
 	const patch = useCallback((id: number, changes: Partial<RTab>) => {
 		setTabs((prev) =>
@@ -428,7 +394,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							role="tab"
 							aria-selected={t.id === activeId}
 							className="rep-tab-title"
-							title={t.name}
+							title={t.notes ?? t.name}
 							onClick={() => setActiveId(t.id)}
 						>
 							{t.name}

@@ -19,6 +19,7 @@ import type {
 	MrrRule,
 	OastInteraction,
 	OastPayload,
+	RepeaterPoc,
 	RepeaterSendResult,
 	ScopeRule,
 	Sitemap,
@@ -166,6 +167,10 @@ export const api = {
 			...(scheme !== undefined ? { scheme } : {}),
 			...(port !== undefined ? { port } : {}),
 		}),
+	/** Takes the proof-of-concept requests parked for the Repeater (ADR-24):
+	 * the engine marks them handed-off, so a POC lands in exactly one tab. */
+	claimRepeaterPocs: () =>
+		send<{ pocs: RepeaterPoc[] }>("POST", "/v1/repeater/pocs/claim", {}),
 	decode: (
 		op: "base64" | "hex" | "url" | "html" | "gzip" | "jwt",
 		direction: "encode" | "decode",

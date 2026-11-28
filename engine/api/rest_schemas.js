@@ -105,6 +105,28 @@ export const REPEATER_SEND = z.object({
 	port: z.number().int().min(1).max(65535).optional(),
 });
 
+/** A request parked for the Repeater (nothing is sent). */
+export const REPEATER_POC_INPUT = z.object({
+	name: z.string().min(1).max(120).optional(),
+	raw_b64: z
+		.string()
+		.min(1)
+		.max(4 * 1024 * 1024),
+	scheme: z.enum(["http", "https"]).optional(),
+	port: z.number().int().min(1).max(65535).optional(),
+	flow_id: z.number().int().positive().optional(),
+	notes: z.string().max(4096).optional(),
+});
+
+/** `claimed` absent lists every POC; "0" the pending ones, "1" the taken. */
+export const REPEATER_POC_QUERY = z.object({
+	limit: z.coerce.number().int().min(1).max(200).default(50),
+	claimed: z
+		.enum(["0", "1"])
+		.transform((v) => v === "1")
+		.optional(),
+});
+
 /** One extraction rule of a macro (M10). */
 export const MACRO_EXTRACTION = z.object({
 	name: z

@@ -122,6 +122,21 @@ export interface RepeaterSendResult {
 	hops: number[];
 }
 
+/** A proof-of-concept request parked for the Repeater (ADR-24). */
+export interface RepeaterPoc {
+	id: number;
+	name: string;
+	scheme: string;
+	port: number | null;
+	host: string;
+	target: string;
+	method: string;
+	notes: string;
+	flow_id: number | null;
+	/** The exact request bytes (head + body), base64-encoded. */
+	request_b64: string;
+}
+
 export interface DecodeResult {
 	output_b64: string;
 	json: unknown;

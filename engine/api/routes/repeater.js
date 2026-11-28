@@ -5,8 +5,19 @@ import {
 	OutOfScopeError,
 	sendRaw,
 } from "../../pipeline/sender.js";
+import { addAuditEntry } from "../../store/repo.js";
 import { transform } from "../../tools/decoder.js";
-import { DECODE_INPUT, REPEATER_SEND } from "../rest_schemas.js";
+import {
+	listRepeaterPocSummaries,
+	parkRepeaterPoc,
+	takeRepeaterPocs,
+} from "../../tools/repeater.js";
+import {
+	DECODE_INPUT,
+	REPEATER_POC_INPUT,
+	REPEATER_POC_QUERY,
+	REPEATER_SEND,
+} from "../rest_schemas.js";
 import { sendFailure } from "../rest_serialize.js";
 
 /**
@@ -76,6 +87,97 @@ export function registerRepeaterRoutes(app, deps) {
 				message: err instanceof Error ? err.message : String(err),
 			});
 		}
+	});
+
+	// --- the Repeater POC queue (ADR-24) -------------------------------
+	//
+	// Parking a POC sends nothing: the request bytes are stored and the UI
+	// opens them as a new Repeater tab. The MCP server writes the same rows
+	// from its own process — the database is the hand-off.
+
+	app.post("/v1/repeater/pocs", async (request, reply) => {
+		const parsed = REPEATER_POC_INPUT.safeParse(request.body);
+		if (!parsed.success) {
+			return reply
+				.code(400)
+				.send({ error: "invalid-request", message: parsed.error.message });
+		}
+		const raw = Buffer.from(parsed.data.raw_b64, "base64");
+		try {
+			const poc = parkRepeaterPoc({
+				db: opts.db,
+				blobStore: opts.blobStore ?? null,
+				poc: {
+					raw,
+					name: parsed.data.name,
+					scheme: parsed.data.scheme,
+					port: parsed.data.port,
+					flowId: parsed.data.flow_id,
+					notes: parsed.data.notes,
+				},
+			});
+			addAuditEntry(opts.db, {
+				actor: "user",
+				action: "repeater-poc-save",
+				params: JSON.stringify({
+					poc_id: poc.id,
+					host: poc.host,
+					target: poc.target,
+				}),
+				resultSummary: `parked POC #${poc.id} for the Repeater (nothing sent)`,
+			});
+			return reply.code(201).send({ poc });
+		} catch (err) {
+			if (err instanceof OutOfScopeError) {
+				return reply.code(403).send({
+					error: "out-of-scope",
+					host: err.target.host,
+					port: err.target.port,
+					path: err.target.path,
+				});
+			}
+			if (err instanceof InvalidRequestError) {
+				return reply
+					.code(400)
+					.send({ error: "invalid-request", message: err.message });
+			}
+			return sendFailure(reply, err);
+		}
+	});
+
+	app.get("/v1/repeater/pocs", async (request, reply) => {
+		const parsed = REPEATER_POC_QUERY.safeParse(request.query);
+		if (!parsed.success) {
+			return reply
+				.code(400)
+				.send({ error: "invalid-query", message: parsed.error.message });
+		}
+		const { limit, claimed } = parsed.data;
+		return {
+			pocs: listRepeaterPocSummaries({
+				db: opts.db,
+				limit,
+				...(claimed === undefined ? {} : { claimed }),
+			}),
+		};
+	});
+
+	// The UI takes the pending POCs: they are marked handed-off in the same
+	// transaction, so two tabs never import the same one twice.
+	app.post("/v1/repeater/pocs/claim", async (request, reply) => {
+		const parsed = REPEATER_POC_QUERY.safeParse(request.body ?? {});
+		if (!parsed.success) {
+			return reply
+				.code(400)
+				.send({ error: "invalid-request", message: parsed.error.message });
+		}
+		return {
+			pocs: takeRepeaterPocs({
+				db: opts.db,
+				blobStore: opts.blobStore ?? null,
+				limit: parsed.data.limit,
+			}),
+		};
 	});
 
 	app.post("/v1/decode", async (request, reply) => {

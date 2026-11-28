@@ -41,7 +41,7 @@ export function exportProjectSnapshot(db, blobDir, outPath) {
 		const refRows = /** @type {{ ref: string }[]} */ (
 			snap
 				.prepare(
-					"SELECT DISTINCT ref FROM (SELECT req_body_ref AS ref FROM flow WHERE req_body_ref IS NOT NULL UNION SELECT res_body_ref FROM flow WHERE res_body_ref IS NOT NULL)",
+					"SELECT DISTINCT ref FROM (SELECT req_body_ref AS ref FROM flow WHERE req_body_ref IS NOT NULL UNION SELECT res_body_ref FROM flow WHERE res_body_ref IS NOT NULL UNION SELECT req_body_ref FROM repeater_poc WHERE req_body_ref IS NOT NULL)",
 				)
 				.all()
 		);

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createMcpServer } from "../engine/api/mcp_server.js";
 import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
 import { LeafCertCache } from "../engine/proxy/tls/certs.js";
-import { listFlows, openDb } from "../engine/store/repo.js";
+import { listFlows, listRepeaterPocs, openDb } from "../engine/store/repo.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -151,6 +151,7 @@ describe("MCP server", () => {
 		expect(names).toContain("run_passive_scan");
 		expect(names).toContain("export_request");
 		expect(names).toContain("get_sitemap");
+		expect(names).toContain("save_poc_to_repeater");
 		await c.close();
 	});
 
@@ -296,6 +297,88 @@ describe("MCP server", () => {
 		expect(parsed.crawled).toBe(0);
 		expect(parsed.errors).toHaveLength(1);
 		expect(parsed.errors[0].error).toContain("ECONNREFUSED");
+		await c.close();
+	});
+
+	it("save_poc_to_repeater parks the request without sending it", async () => {
+		const { client: c, db } = await makeClient();
+		const raw = Buffer.from(
+			"GET /poc?id=1' HTTP/1.1\r\nHost: lab\r\n\r\n",
+			"latin1",
+		);
+		const res = await c.callTool({
+			name: "save_poc_to_repeater",
+			arguments: {
+				name: "SQLi ?id",
+				request_b64: raw.toString("base64"),
+				notes: "quote probe",
+			},
+		});
+		expect(res.isError ?? false).toBe(false);
+		const parsed = JSON.parse(resultText(res));
+		expect(parsed.sent).toBe(false);
+		expect(parsed.queued_for).toBe("repeater");
+		// the POC is parked in the project database, and nothing was sent
+		const pocs = listRepeaterPocs(db);
+		expect(pocs).toHaveLength(1);
+		expect(pocs[0].name).toBe("SQLi ?id");
+		expect(listFlows(db)).toHaveLength(0);
+		await c.close();
+	});
+
+	it("save_poc_to_repeater can reuse a recorded flow's request", async () => {
+		const { client: c, db } = await makeClient();
+		const id = insertFlow(db, {
+			scheme: "http",
+			host: "lab",
+			port: 80,
+			target: "/reused",
+			resHead: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+		});
+		const res = await c.callTool({
+			name: "save_poc_to_repeater",
+			arguments: { flow_id: id },
+		});
+		expect(res.isError ?? false).toBe(false);
+		const pocs = listRepeaterPocs(db);
+		expect(pocs).toHaveLength(1);
+		expect(pocs[0].flow_id).toBe(id);
+		expect(pocs[0].target).toBe("/reused");
+		await c.close();
+	});
+
+	it("save_poc_to_repeater refuses out-of-scope targets", async () => {
+		const { client: c, db } = await makeClient({ hostRegex: "lab" });
+		const raw = Buffer.from("GET / HTTP/1.1\r\nHost: evil.test\r\n\r\n");
+		const res = await c.callTool({
+			name: "save_poc_to_repeater",
+			arguments: { request_b64: raw.toString("base64") },
+		});
+		expect(res.isError).toBe(true);
+		expect(resultText(res).startsWith("out-of-scope")).toBe(true);
+		expect(listRepeaterPocs(db)).toHaveLength(0);
+		await c.close();
+	});
+
+	it("save_poc_to_repeater needs exactly one source", async () => {
+		const { client: c, db } = await makeClient();
+		const neither = await c.callTool({
+			name: "save_poc_to_repeater",
+			arguments: {},
+		});
+		expect(neither.isError).toBe(true);
+		expect(resultText(neither)).toContain("exactly one");
+		const both = await c.callTool({
+			name: "save_poc_to_repeater",
+			arguments: {
+				flow_id: 1,
+				request_b64: Buffer.from(
+					"GET / HTTP/1.1\r\nHost: lab\r\n\r\n",
+				).toString("base64"),
+			},
+		});
+		expect(both.isError).toBe(true);
+		expect(listRepeaterPocs(db)).toHaveLength(0);
 		await c.close();
 	});
 });

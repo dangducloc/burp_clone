@@ -200,4 +200,5 @@ export * from "./repo_intruder.js";
 export * from "./repo_macro.js";
 export * from "./repo_oast.js";
 export * from "./repo_passive.js";
+export * from "./repo_repeater.js";
 export * from "./repo_rules.js";

@@ -37,8 +37,9 @@ Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-
 | ADR-21 | Remove the Cloudflare provider | Done 2026-11-21 — [adr-021](./adr-021-remove-cloudflare-provider.md) |
 | ADR-22 | Structured flow probing keeps one chat write tool | Done 2026-11-24 — [adr-022](./adr-022-structured-flow-probing.md) |
 | ADR-23 | Remove scanner; use selectable agent definitions | Done 2026-11-25 — [adr-023](./adr-023-remove-scanner-and-define-agents.md) |
+| ADR-24 | An MCP POC travels to the Repeater through the project database | Done 2026-11-28 — [adr-024](./adr-024-mcp-repeater-poc-handoff.md) |
 
-All planned ADRs are written (ADR-1 → ADR-23 + ADR-S1). ADR-15 onward comes
+All planned ADRs are written (ADR-1 → ADR-24 + ADR-S1). ADR-15 onward comes
 from post-MVP work rather than from the original roadmap.
 
 ## Milestone ADR dispositions

@@ -104,6 +104,7 @@ of scope (ADR-9).
 | `run_passive_scan` | Sends nothing | Stores passive findings for selected or recent flows |
 | `crawl_target` | Sends same-origin GET requests only | Records discovered requests as flows |
 | `send_request` | Sends the supplied raw HTTP request | Records the flow and writes an `mcp-send` audit entry |
+| `save_poc_to_repeater` | Sends nothing | Parks the request for the operator's Repeater (`mcp-save-poc` audit entry) |
 
 `crawl_target` accepts `target_url`, `max_depth` (1-5), and `max_pages`
 (1-100). It discovers links and form actions in HTML and never leaves the
@@ -155,6 +156,40 @@ and HTTP `status`. Use that flow ID with `get_flow`, `get_flow_body`, and
 
 `get_flow` returns raw heads as `req_head_b64` and `res_head_b64`; it does not
 return them as plaintext header strings. Use `get_flow_body` for bodies.
+
+## Parking a POC in the Repeater
+
+`save_poc_to_repeater` hands a prepared request to the operator instead of
+sending it. It is the tool to use when a probe has been found but should be
+reviewed (or fired) by a human first.
+
+Give it exactly one source:
+
+- `flow_id` — the stored request bytes of a recorded flow are reused.
+- `request_b64` — the exact request bytes (head + body), base64-encoded.
+
+```json
+{
+  "name": "SQLi ?id=1'",
+  "request_b64": "<standard Base64 bytes>",
+  "notes": "boolean probe on the id parameter"
+}
+```
+
+The engine parks the request in the project database (`repeater_poc`) and
+the web UI opens it as a new Repeater tab. Nothing is sent: the operator
+presses **Send**. Because the MCP server runs in its own process, the
+database is the hand-off — a POC parked while the UI was closed is still
+there when the Repeater is opened.
+
+Two rules are enforced in the engine, not in the model:
+
+- The request must be routable (a complete head and a `Host` header).
+- The target must be in scope. An out-of-scope POC is refused with
+  `out-of-scope`, exactly like `send_request`.
+
+The tool answers with the parked POC's id, name, host and target, plus
+`"sent": false`.
 
 ## Tool errors
 
@@ -224,5 +259,8 @@ body together.
 - `engine/api/mcp_server.js` — MCP server and stdio transport
 - `engine/api/mcp_tools_read.js` — read-only tools
 - `engine/api/mcp_tools_active.js` — crawl, passive scan, and raw send tools
+- `engine/api/mcp_tools_poc.js` — the Repeater POC hand-off
+- `engine/tools/repeater.js` — parking a POC (shared by MCP and REST)
 - `engine/pipeline/sender.js` — shared scope-enforced sender
 - `docs/adr/adr-014-mcp-observe-only-hooks.md` — architecture decision
+- `docs/adr/adr-024-mcp-repeater-poc-handoff.md` — POC hand-off decision
