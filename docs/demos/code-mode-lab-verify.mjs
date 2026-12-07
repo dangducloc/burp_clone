@@ -72,9 +72,13 @@ const client = new Client({ name: "code-mode-lab-verify", version: "0.0.0" });
  * @returns {Promise<{ ok: boolean, result?: any, error?: string, logs: string[], stats: Record<string, any> }>}
  */
 async function runCode(code, args = {}) {
-	const res = await client.callTool({ name: "run_code", arguments: { code, ...args } });
-	const text = /** @type {{ content?: Array<{ text?: string }> }} */ (res)
-		.content?.[0]?.text ?? "";
+	const res = await client.callTool({
+		name: "run_code",
+		arguments: { code, ...args },
+	});
+	const text =
+		/** @type {{ content?: Array<{ text?: string }> }} */ (res).content?.[0]
+			?.text ?? "";
 	assert(!res.isError, text.slice(0, 200));
 	return JSON.parse(text);
 }
