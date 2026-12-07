@@ -117,6 +117,10 @@ commands:
                             URL is what payloads carry (env BC_OAST_BASE_URL)
   mcp                       MCP server (stdio) over the same project database
       [--db data/proxy.sqlite]
+      [--code-timeout-ms 30000] [--code-max-sends 20]
+      [--code-max-tool-calls 500] [--code-max-output-bytes 65536]
+      [--code-max-log-bytes 16384]
+                            run_code sandbox budget caps (docs/code-mode.md)
   browser open [url]        start the proxy + open an isolated Chrome for Testing
       [--proxy-port 8080]   proxy listen port (default 8080)
       [--db data/proxy.sqlite]  project database path

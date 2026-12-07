@@ -25,6 +25,33 @@ import { browserOpen, projectCommand, serve } from "./commands/index.js";
 const args = process.argv.slice(2);
 const command = args[0];
 
+/**
+ * The run_code budget caps (docs/code-mode.md). Absent flags keep the
+ * defaults in engine/api/code_mode/runtime.js; the values only ever
+ * *lower* what a run_code call may request.
+ * @param {string[]} argv
+ * @returns {Partial<import("../api/code_mode/runtime.js").CodeModeCaps> | undefined}
+ */
+function codeModeCaps(argv) {
+	/** @type {Record<string, keyof import("../api/code_mode/runtime.js").CodeModeCaps>} */
+	const flags = {
+		"--code-timeout-ms": "timeoutMs",
+		"--code-max-sends": "maxSends",
+		"--code-max-tool-calls": "maxToolCalls",
+		"--code-max-output-bytes": "maxOutputBytes",
+		"--code-max-log-bytes": "maxLogBytes",
+	};
+	/** @type {Partial<import("../api/code_mode/runtime.js").CodeModeCaps>} */
+	const caps = {};
+	for (const [flag, key] of Object.entries(flags)) {
+		const raw = flagValue(argv, flag);
+		if (raw === undefined) continue;
+		const value = Number(raw);
+		if (Number.isFinite(value) && value >= 0) caps[key] = value;
+	}
+	return Object.keys(caps).length === 0 ? undefined : caps;
+}
+
 // The .env file holds the engine's knobs (BC_OAST_BASE_URL, …) — load it
 // before any command dispatch so `bc serve` / `bc mcp` pick them up without
 // --env-file flags. Imports above have no env reads at module top level, and
@@ -43,6 +70,7 @@ async function main() {
 		await runMcpServer({
 			db: openDb(dbPath),
 			blobStore: new BlobStore(blobDirFor(dbPath)),
+			codeMode: codeModeCaps(args),
 		});
 		return;
 	}

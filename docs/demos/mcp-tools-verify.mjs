@@ -149,7 +149,7 @@ try {
 	const toolNames = tools.map((t) => t.name).sort();
 	check(
 		"the server registers the full tool set",
-		toolNames.length === 25,
+		toolNames.length === 27,
 		`${toolNames.length} tools registered`,
 	);
 
@@ -297,6 +297,34 @@ try {
 			"bad encoding",
 		);
 		return parsed.target;
+	});
+
+	// --- code mode -----------------------------------------------------------
+	await checkTool("get_code_api", async () => {
+		const out = await call("get_code_api");
+		const parsed = JSON.parse(out.text);
+		assert(
+			parsed.api.includes("bc.send_request(args)"),
+			"facade doc incomplete",
+		);
+		return `${parsed.api.length} chars`;
+	});
+	await checkTool("run_code", async () => {
+		const out = await call("run_code", {
+			code: `const flows = await bc.list_flows({ limit: 10 });
+				const scan = await bc.run_passive_scan({ ids: flows.data.map(f => f.id).slice(0, 10) });
+				console.log("scanned", scan.data.scanned, "flows");
+				return { scanned: scan.data.scanned,
+					with_findings: scan.data.results.filter(r => r.findings.length > 0).length };`,
+		});
+		assert(!out.isError, out.text.slice(0, 120));
+		const parsed = JSON.parse(out.text);
+		assert(parsed.ok === true, out.text.slice(0, 120));
+		assert(parsed.result.scanned >= 1, `scanned ${parsed.result.scanned}`);
+		assert(parsed.stats.tool_calls === 2, `${parsed.stats.tool_calls} calls`);
+		assert(parsed.stats.send_calls === 0, "unexpected sends");
+		assert(parsed.logs.length === 1, `${parsed.logs.length} log line(s)`);
+		return `scanned ${parsed.result.scanned}, ${parsed.result.with_findings} with findings`;
 	});
 
 	// --- inspect the engagement state ---------------------------------------

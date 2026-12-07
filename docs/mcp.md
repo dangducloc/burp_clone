@@ -134,6 +134,43 @@ needed.
 (1-100). It discovers links and form actions in HTML and never leaves the
 starting origin. Requests outside configured scope are not sent.
 
+### Code mode
+
+Two tools turn the tool set into a programmable facade — the design and its
+threat model live in [docs/code-mode.md](./code-mode.md).
+
+| Tool | Purpose |
+| --- | --- |
+| `run_code` | Run a short JavaScript program that calls the tools through the `bc` facade — loops, filters and aggregates in one call |
+| `get_code_api` | Return the generated facade documentation: every `bc.<tool>(args)` call with its arguments |
+
+Each `bc.<tool>(args)` call maps 1:1 to the MCP tool of the same name and is
+answered by the real tool handlers — scope enforcement, flow recording and
+the audit trail apply unchanged. The call returns
+`{ ok, data?, error? }` and never throws on tool-level failure; the script's
+top-level `return` value (plus `console` output and run statistics) is the
+`run_code` result.
+
+The script runs in a throwaway sandbox child process with no filesystem
+access, no network of its own and no engine state. Budgets are arithmetic,
+enforced in the parent: a wall clock (default 30 s, max 120 s), a
+`send_request` budget (default 20, `0` disables sends), a tool-call budget
+(500), and output/log caps. A budget cut returns the partial result with
+`stats.cut` and the reason. Every run writes an `mcp-run-code` audit entry
+with the script's sha256; each send keeps its own `mcp-send` entry.
+
+```json
+{
+  "code": "const scan = await bc.run_passive_scan({ ids: [12, 13] });\nreturn scan.data.results.filter(r => r.findings.length > 0);",
+  "timeout_ms": 30000,
+  "max_sends": 20
+}
+```
+
+The sandbox budgets can be tightened per server with
+`bc mcp --code-timeout-ms --code-max-sends --code-max-tool-calls
+--code-max-output-bytes --code-max-log-bytes`.
+
 ## Verify the tools
 
 Two suites cover the tool set, and they are complementary:
@@ -357,6 +394,7 @@ body together.
 
 - `engine/bin/bc.js` — `bc mcp` command entry point
 - `engine/api/mcp_server.js` — MCP server and stdio transport
+- `engine/api/code_mode/` — the run_code sandbox, mirror server and facade doc
 - `engine/api/mcp_tools_read.js` — read-only tools
 - `engine/api/mcp_tools_active.js` — crawl, passive scan, and raw send tools
 - `engine/api/mcp_tools_poc.js` — the Repeater POC hand-off
@@ -366,6 +404,7 @@ body together.
 - `engine/tools/repeater.js` — parking a POC (shared by MCP and REST)
 - `engine/pipeline/sender.js` — shared scope-enforced sender
 - `tests/mcp-all-tools.test.js` — every tool, called end to end
+- `tests/code-mode.test.js` — the run_code sandbox: budgets, isolation, scope, audit
 - `tests/mcp-stdio.test.js` — the stdio server exits cleanly when the client hangs up
 - `docs/demos/mcp-tools-verify.mjs` — the same sweep over the real stdio transport
 - `docs/adr/adr-014-mcp-observe-only-hooks.md` — architecture decision

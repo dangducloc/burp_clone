@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { registerCodeModeTools } from "./code_mode/index.js";
 import { registerActiveTools } from "./mcp_tools_active.js";
 import { registerDiscoveryTools } from "./mcp_tools_discovery.js";
 import { registerMutateTools } from "./mcp_tools_mutate.js";
@@ -16,19 +17,27 @@ import { registerReadTools } from "./mcp_tools_read.js";
  * ./mcp_tools_mutate.js and ./mcp_tools_discovery.js (the 400-line rule);
  * this file is the entry point and the stdio transport.
  *
+ * Code mode (docs/code-mode.md) adds run_code + get_code_api: a script
+ * sandbox whose facade calls are answered by a mirror instance of this very
+ * server (created with withCodeMode: false, so the mirror carries exactly
+ * the guarded tool set and no recursion).
+ *
  * Transport: stdio (MCP standard). Run with `bc mcp` and point the client's
  * config at `node engine/bin/bc.js mcp --db data/proxy.sqlite`.
  *
  * @typedef {Object} McpOptions
  * @property {import("better-sqlite3").Database} db
  * @property {import("../store/blobs.js").BlobStore | null} [blobStore]
+ * @property {Partial<import("./code_mode/runtime.js").CodeModeCaps>} [codeMode]
  */
 
 /**
  * @param {McpOptions} opts
+ * @param {{ withCodeMode?: boolean }} [inner] the mirror server omits code
+ *   mode; external callers never pass this
  * @returns {McpServer}
  */
-export function createMcpServer(opts) {
+export function createMcpServer(opts, inner = {}) {
 	const db = opts.db;
 	const blobStore = opts.blobStore ?? null;
 	const server = new McpServer({ name: "burpclone", version: "0.1.0" });
@@ -37,6 +46,13 @@ export function createMcpServer(opts) {
 	registerPocTools(server, { db, blobStore });
 	registerMutateTools(server, { db, blobStore });
 	registerDiscoveryTools(server, { db, blobStore });
+	if (inner.withCodeMode !== false) {
+		registerCodeModeTools(server, {
+			db,
+			blobStore,
+			codeMode: opts.codeMode,
+		});
+	}
 	return server;
 }
 
