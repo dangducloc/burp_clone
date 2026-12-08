@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "MCP của burpclone — hai chế độ thực thi",
+    "output": "docs/demos/mcp-modes.html",
+    "quality_profile": "showcase",
+    "viewBox": [1160, 510],
+    "repository": {
+      "url": "https://github.com/dangducloc/burp_clone.git",
+      "revision": "37e22a9bb21ff29ad23585a9ffb2e2276c7b5e4a"
+    }
+  },
+  "components": [
+    { "id": "mcp_client", "type": "external", "label": "MCP Client", "sublabel": "Claude / OpenCode", "pos": [30, 40], "size": [132, 60] },
+    { "id": "mcp_server", "type": "backend", "label": "MCP Server", "sublabel": "stdio · bc mcp", "pos": [262, 40], "size": [142, 60], "sources": [{ "path": "engine/api/mcp_server.js", "line": 40, "end_line": 57, "label": "createMcpServer" }] },
+    { "id": "tool_handlers", "type": "backend", "label": "Tool Handlers", "sublabel": "25 tool · schema zod", "pos": [508, 36], "size": [152, 68], "sources": [{ "path": "engine/api/mcp_tools_read.js", "line": 59, "end_line": 377, "label": "tool groups" }] },
+    { "id": "sender", "type": "security", "label": "Shared Sender", "sublabel": "ADR-9 scope hard block", "pos": [768, 36], "size": [148, 68], "sources": [{ "path": "engine/pipeline/sender.js", "line": 9, "end_line": 32, "label": "tier-2 scope" }] },
+    { "id": "http_target", "type": "external", "label": "HTTP Target", "sublabel": "chỉ host in-scope", "pos": [1000, 40], "size": [132, 60] },
+    { "id": "store", "type": "database", "label": "SQLite + BlobStore", "sublabel": "data/proxy.sqlite", "pos": [30, 280], "size": [152, 60] },
+    { "id": "code_mode", "type": "backend", "label": "Code-mode Tools", "sublabel": "run_code · get_code_api", "pos": [262, 280], "size": [152, 66], "sources": [{ "path": "engine/api/code_mode/register.js", "line": 56, "end_line": 64, "label": "registerCodeModeTools" }] },
+    { "id": "mirror", "type": "backend", "label": "Mirror MCP Server", "sublabel": "withCodeMode: false", "pos": [508, 280], "size": [152, 66], "sources": [{ "path": "engine/api/code_mode/mirror.js", "line": 23, "end_line": 35, "label": "createMirrorClient" }] },
+    { "id": "audit", "type": "security", "label": "Audit Log", "sublabel": "bằng chứng mọi call", "pos": [768, 280], "size": [148, 60] },
+    { "id": "sandbox", "type": "security", "label": "Sandbox Child", "sublabel": "node --permission · bc.* qua IPC", "pos": [262, 400], "size": [152, 72], "sources": [{ "path": "engine/api/code_mode/child.js", "line": 1, "end_line": 21, "label": "sandbox process" }] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Engine process (bc mcp)", "wraps": ["mcp_server", "tool_handlers", "sender", "store", "audit", "code_mode", "mirror"], "pad": 12 },
+    { "kind": "security-group", "label": "Sandbox — không engine state", "wraps": ["sandbox"], "pad": 12 }
+  ],
+  "connections": [
+    { "from": "mcp_client", "to": "mcp_server", "label": "tools/call", "variant": "emphasis" },
+    { "from": "mcp_server", "to": "tool_handlers", "label": "gọi handler" },
+    { "from": "tool_handlers", "to": "sender", "label": "active tools" },
+    { "from": "sender", "to": "http_target", "label": "HTTP", "variant": "security" },
+    { "from": "tool_handlers", "to": "store", "label": "đọc/ghi flows", "fromSide": "bottom", "toSide": "top" },
+    { "from": "tool_handlers", "to": "audit", "label": "ghi audit", "variant": "dashed", "fromSide": "bottom", "toSide": "top" },
+    { "from": "mirror", "to": "tool_handlers", "label": "cùng guard", "variant": "dashed" },
+    { "from": "code_mode", "to": "mirror", "label": "sau budget", "variant": "dashed" },
+    { "from": "code_mode", "to": "sandbox", "label": "spawn · IPC hai chiều", "variant": "dashed", "fromSide": "bottom", "toSide": "top", "labelAt": [338, 372] }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Không code mode", "items": ["MCP client gọi tools/call trực tiếp qua stdio", "Mỗi tool là một handler zod đã đăng ký", "Active tools đi qua shared sender ra target in-scope"] },
+    { "dot": "violet", "title": "Code mode", "items": ["run_code chạy script trong sandbox con không giữ engine state", "Mọi bc.* quay về mirror server như một tools/call thật — dùng lại đúng handler đã đăng ký", "Budget chặn ở parent: 30s, 20 sends, 500 tool calls"] },
+    { "dot": "emerald", "title": "Guard dùng chung", "items": ["ADR-9 chặn out-of-scope như một gửi trực tiếp", "Flow ghi vào SQLite + BlobStore ở cả hai chế độ", "Audit log nhận sha256 script + budgets + số call"] }
+  ]
+}
