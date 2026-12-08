@@ -2,6 +2,9 @@
 // RepeaterTab.tsx so the tab file stays under the 400-line rule and the POC
 // hand-off (ADR-24) and the History import share one code path.
 
+import { api } from "./api";
+import type { FlowDetail } from "./types";
+
 export interface SendRecord {
 	flowId: number;
 	status: number | null;
@@ -46,6 +49,9 @@ export interface RepeaterImport {
 	port?: number;
 	/** What the request demonstrates (a parked POC's notes). */
 	notes?: string;
+	/** The source flow's recorded response, when it has one — the tab opens
+	 * showing it instead of "not sent". */
+	res?: RTab["res"];
 }
 
 let nextTabId = 1;
@@ -83,8 +89,33 @@ export function tabFromImport(imported: RepeaterImport): RTab {
 		reqText: imported.text,
 		scheme: imported.scheme,
 		port: imported.port,
+		...(imported.res !== undefined ? { res: imported.res } : {}),
 		...(imported.notes !== undefined && imported.notes !== ""
 			? { notes: imported.notes }
 			: {}),
+	};
+}
+
+/**
+ * Rebuilds a flow's response the way a Repeater send shows it: the raw head
+ * (already ending in its blank-line terminator) followed by the body — no
+ * extra separator, so the pane holds the wire bytes (ADR-2).
+ * @returns null when the flow has no response head (pending, aborted)
+ */
+export async function flowResponse(
+	flow: FlowDetail,
+): Promise<NonNullable<RTab["res"]> | null> {
+	if (flow.res_head_b64 === null) return null;
+	let body: string | null = null;
+	try {
+		body = flow.res_body_len === 0 ? null : await api.getBody(flow.id, "res");
+	} catch {
+		// a failed body fetch still leaves the head to show — never let it
+		// block the tab from opening
+	}
+	return {
+		status: flow.status,
+		text: `${atob(flow.res_head_b64)}${body === null ? "" : body}`,
+		flowId: flow.id,
 	};
 }

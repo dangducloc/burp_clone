@@ -8,6 +8,7 @@ import { Icon } from "../lib/icons";
 import { useRepeaterPocs } from "../lib/repeaterPocs";
 import {
 	ensureTabIds,
+	flowResponse,
 	newTab,
 	type RepeaterImport,
 	type RTab,
@@ -193,18 +194,36 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	/** POCs parked by the MCP server (or the REST API) land as new tabs
 	 * (ADR-24): the engine holds them until the Repeater takes them. */
 	useRepeaterPocs(
-		useCallback((poc) => {
-			const created = tabFromImport({
-				text: atob(poc.request_b64),
-				seq: poc.id,
-				name: poc.name,
-				scheme: poc.scheme === "https" ? "https" : "http",
-				port: poc.port ?? undefined,
-				notes: poc.notes,
-			});
-			setTabs((prev) => [...prev, created]);
-			setActiveId(created.id);
-		}, []),
+		useCallback(
+			(poc) => {
+				// a POC parked with its flow opens with that flow's response
+				// already in the pane — same as a History import (ADR-24). A
+				// failed fetch must never lose the request: the tab opens
+				// without the response instead.
+				run(
+					(async () => {
+						const res =
+							poc.flow_id === null
+								? null
+								: await flowResponse(
+										(await api.getFlow(poc.flow_id)).flow,
+									).catch(() => null);
+						const created = tabFromImport({
+							text: atob(poc.request_b64),
+							seq: poc.id,
+							name: poc.name,
+							scheme: poc.scheme === "https" ? "https" : "http",
+							port: poc.port ?? undefined,
+							notes: poc.notes,
+							...(res === null ? {} : { res }),
+						});
+						setTabs((prev) => [...prev, created]);
+						setActiveId(created.id);
+					})(),
+				);
+			},
+			[run],
+		),
 	);
 
 	const patch = useCallback((id: number, changes: Partial<RTab>) => {
@@ -239,17 +258,9 @@ export function RepeaterTab({ importPayload, run }: Props) {
 			run(
 				(async () => {
 					const { flow } = await api.getFlow(flowId);
-					const resHead =
-						flow.res_head_b64 === null ? "" : atob(flow.res_head_b64);
-					const bodyText =
-						flow.res_body_len === 0 ? null : await api.getBody(flowId, "res");
-					patch(active.id, {
-						res: {
-							status: flow.status,
-							text: `${resHead}${bodyText === null ? "" : `\n\n${bodyText}`}`,
-							flowId,
-						},
-					});
+					const res = await flowResponse(flow);
+					if (res === null) return;
+					patch(active.id, { res });
 				})(),
 			);
 		},
