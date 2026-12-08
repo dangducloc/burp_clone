@@ -1,6 +1,6 @@
 # Code mode for the MCP server
 
-- Status: **Proposal** (2026-12-08) — the ADR is written when the milestone ships, per convention.
+- Status: **Done** (2026-12-08) — shipped as `engine/api/code_mode/`; decision record: [ADR-26](./adr/adr-026-mcp-code-mode-sandbox.md).
 - Depends on: ADR-7 (guards in the engine), ADR-9 (two-tier scope), ADR-14 (MCP is a thin wrapper), ADR-24/25 (MCP tool set).
 
 ## Context
@@ -215,6 +215,7 @@ This paragraph is the seed of the ADR's "known gaps" section.
 | `index.js` | barrel: `registerCodeModeTools` |
 | `register.js` | `run_code` + `get_code_api` registration, busy-reject, audit entry |
 | `runtime.js` | child spawn/kill, ndjson IPC, budgets, stats assembly |
+| `mirror.js` | the per-server mirror client: a second `McpServer` (no code-mode tools) over `InMemoryTransport`, so every `bc.*` call is a real `tools/call` |
 | `facade_doc.js` | generate + cache the API doc from `tools/list` |
 | `child.js` | the vm bootstrap: context globals, the `bc` stub |
 
@@ -234,9 +235,11 @@ the existing guards enforce that all three stay in sync.
 - **Facade parity:** for a sample of tools, direct call and `bc.*` call return
   identical JSON.
 - **Doc guard:** `get_code_api` output mentions every registered tool.
-- **Demo:** `docs/demos/code-mode-verify.mjs` over the real stdio transport —
-  crawl → filter → passive-scan in one `run_code`, plus the budget and
-  sandbox checks above.
+- **Demos:** `docs/demos/code-mode-lab-verify.mjs` — behavior over the real
+  stdio transport against a live lab (crawl → list → scan → aggregate in one
+  script, send budget hit, out-of-scope send refused, sandbox probes fail) —
+  and `docs/demos/code-mode-exploit-labs.mjs` — exploit chains (Juice Shop
+  login SQLi → JWT → decoder → authenticated API), one `run_code` each.
 
 ## Done when
 

@@ -4,9 +4,9 @@
 
 Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reached.
 
-## Status (2026-11-12)
+## Status (2026-12-08)
 
-Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last one, written at M11. Post-MVP backlog items add ADR-15 → ADR-20.
+Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last one, written at M11. Post-MVP work added ADR-15 → ADR-26.
 
 ## Planned ADR index
 
@@ -39,8 +39,9 @@ Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-
 | ADR-23 | Remove scanner; use selectable agent definitions | Done 2026-11-25 — [adr-023](./adr-023-remove-scanner-and-define-agents.md) |
 | ADR-24 | An MCP POC travels to the Repeater through the project database | Done 2026-11-28 — [adr-024](./adr-024-mcp-repeater-poc-handoff.md) |
 | ADR-25 | MCP materializes mutations and reads state — it does not own writes | Done 2026-11-29 — [adr-025](./adr-025-mcp-materialize-and-discover.md) |
+| ADR-26 | MCP code mode: a sandboxed `run_code` facade over the same tools | Done 2026-12-08 — [adr-026](./adr-026-mcp-code-mode-sandbox.md) |
 
-All planned ADRs are written (ADR-1 → ADR-25 + ADR-S1). ADR-15 onward comes
+All planned ADRs are written (ADR-1 → ADR-26 + ADR-S1). ADR-15 onward comes
 from post-MVP work rather than from the original roadmap.
 
 ## Milestone ADR dispositions
