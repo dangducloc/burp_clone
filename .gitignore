@@ -28,3 +28,4 @@ tests/fuzz/corpus/
 .agents/
 
 .claude/
+docs/reports/demo.testfire.net-findings-2026-12-08-burpclone.md
