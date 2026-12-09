@@ -1378,18 +1378,30 @@ textarea {
 }
 
 /* --- repeater --- */
-.rep-tabstrip {
+/* tab bar: [‹] [scrolling strip] [›] [tab list ▾ n] [+] — the strip really
+ * scrolls (tabs never shrink away), arrows appear only while tabs hide */
+.rep-tabbar {
 	height: 38px;
 	flex: 0 0 38px;
 	display: flex;
 	align-items: center;
 	gap: 4px;
-	padding: 0 10px;
+	padding: 0 6px;
 	border-bottom: 1px solid var(--line);
+	background: var(--bg);
+	position: relative;
+}
+.rep-tabstrip {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 8px;
 	overflow-x: auto;
 	overflow-y: hidden;
 	scrollbar-width: none;
-	background: var(--bg);
 	/* fading edges when the tabs overflow (the scrollbar itself is hidden) */
 	-webkit-mask-image: linear-gradient(
 		to right,
@@ -1409,6 +1421,28 @@ textarea {
 .rep-tabstrip::-webkit-scrollbar {
 	height: 0;
 }
+.rep-tab-nav {
+	width: 22px;
+	height: 26px;
+	min-height: 0;
+	padding: 0;
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text2);
+	border-radius: 6px;
+}
+.rep-tab-nav:hover {
+	background: var(--navHover);
+	color: var(--text);
+}
+.rep-tab-nav.is-off {
+	visibility: hidden;
+}
 .rep-tab {
 	display: flex;
 	align-items: center;
@@ -1416,8 +1450,9 @@ textarea {
 	height: 26px;
 	padding: 0 4px 0 10px;
 	max-width: 260px;
-	flex: 0 1 auto;
-	min-width: 0;
+	/* fixed footprint: many tabs scroll instead of shrinking into slivers */
+	flex: 0 0 auto;
+	min-width: 96px;
 	border-radius: 6px;
 	color: var(--text2);
 }
@@ -1445,6 +1480,9 @@ textarea {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	min-width: 0;
+	/* the title fills the tab, so the close button sits at its right edge */
+	flex: 1 1 auto;
+	text-align: left;
 }
 .rep-tab.is-active .rep-tab-title {
 	font-weight: 500;
@@ -1479,27 +1517,108 @@ textarea {
 	color: var(--text);
 }
 .rep-tab-new {
-	width: 32px;
-	height: 24px;
+	width: 30px;
+	height: 26px;
 	min-height: 0;
 	padding: 0;
 	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	border: none;
 	box-shadow: none;
 	color: var(--text2);
 	border-radius: 6px;
-	/* stays pinned at the right edge while the tab strip scrolls */
-	position: sticky;
-	right: 0;
-	/* opaque so tabs scrolling underneath disappear behind it; biased left
-	 * so the icon clears the strip's fading edge mask */
-	justify-content: flex-start;
-	padding-left: 7px;
-	background: var(--bg);
+	background: transparent;
 }
 .rep-tab-new:hover {
 	background: var(--navHover);
 	color: var(--text);
+}
+/* the "all tabs" menu: every tab in one list, with the count on the button */
+.rep-tabs-holder {
+	position: relative;
+	flex: 0 0 auto;
+}
+.rep-tab-list {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	height: 26px;
+	min-height: 0;
+	padding: 0 9px;
+	flex: 0 0 auto;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text2);
+	border-radius: 6px;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11px;
+	font-weight: 600;
+}
+.rep-tab-list:hover {
+	background: var(--navHover);
+	color: var(--text);
+}
+.rep-tab-list[aria-expanded="true"] {
+	background: var(--btn);
+	outline: 1px solid var(--btnLine);
+	color: var(--text);
+}
+.rep-tab-count {
+	font-size: 10.5px;
+}
+.rep-tabs-menu {
+	left: auto;
+	right: 0;
+	transform-origin: top right;
+	min-width: 240px;
+	max-height: 340px;
+	overflow-y: auto;
+}
+.rep-tabs-row {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+.rep-tabs-row > button:first-child {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	text-align: left;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 4px;
+	padding: 5px 8px;
+	font-size: 12px;
+	color: var(--text);
+}
+.rep-tabs-row.is-active > button:first-child {
+	font-weight: 600;
+}
+.rep-tabs-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: transparent;
+	flex: 0 0 auto;
+}
+.rep-tabs-row.is-active .rep-tabs-dot {
+	background: var(--blue);
+}
+.rep-tabs-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.rep-tabs-row .rep-tab-close {
+	margin-right: 4px;
 }
 .rep-targetbar {
 	display: flex;
@@ -1697,6 +1816,89 @@ textarea {
 	margin: 0;
 	padding: 12px;
 	text-align: center;
+}
+/* redirect chain: one chip per hop of the last followed chain (Burp-style
+ * numbered tabs) — selecting a hop swaps both panes to that hop's pair */
+.rep-hopstrip {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 10px;
+	border-bottom: 1px solid var(--line);
+	background: var(--bar);
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+	flex: 0 0 auto;
+}
+.rep-hopstrip::-webkit-scrollbar {
+	height: 0;
+}
+.rep-hop-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text2);
+	flex: 0 0 auto;
+	margin-right: 2px;
+}
+.rep-hop {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 22px;
+	min-height: 0;
+	padding: 0 8px;
+	flex: 0 0 auto;
+	border: none;
+	box-shadow: none;
+	border-radius: 5px;
+	background: transparent;
+	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--text2);
+}
+.rep-hop:hover {
+	background: var(--navHover);
+}
+.rep-hop.is-active {
+	background: var(--btn);
+	box-shadow: var(--shadow);
+	outline: 1px solid var(--btnLine);
+	color: var(--text);
+}
+.rep-hop-status {
+	font-size: 11px;
+	font-weight: 500;
+	color: inherit;
+}
+.rep-hop.is-ok .rep-hop-status {
+	color: var(--green);
+}
+.rep-hop.is-info .rep-hop-status {
+	color: var(--blue);
+}
+.rep-hop.is-warn .rep-hop-status {
+	color: var(--orange);
+}
+.rep-hop.is-err .rep-hop-status {
+	color: var(--red);
+}
+.rep-hop-note {
+	margin-left: auto;
+	flex: 0 0 auto;
+	font-size: 11px;
+	color: var(--text2);
+	white-space: nowrap;
+}
+.rep-readonly {
+	flex: 0 0 auto;
+	font-size: 10.5px;
+	font-weight: 600;
+	padding: 0 5px;
+	border-radius: 4px;
+	background: var(--seg);
+	color: var(--text2);
 }
 
 /* ---- Intruder (M9) ------------------------------------------------- */
@@ -2837,6 +3039,12 @@ fieldset.intr-actions {
 	/* secondary info hides first: the flow number and the History word */
 	.rep-flow,
 	.rep-history-label {
+		display: none;
+	}
+}
+@container rep-root (max-width: 559px) {
+	/* narrow root: the chain note yields, the chips keep scrolling */
+	.rep-hop-note {
 		display: none;
 	}
 }

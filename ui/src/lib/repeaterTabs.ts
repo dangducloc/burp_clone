@@ -17,7 +17,7 @@ export interface RTab {
 	name: string;
 	reqText: string;
 	follow: boolean;
-	/** The captured flow's scheme — sent as a hint so an https flow does not
+	/** The captured flow's scheme - sent as a hint so an https flow does not
 	 * leave as plaintext http. */
 	scheme?: "http" | "https";
 	/** The captured flow's port — used only when the request states none. */
@@ -27,6 +27,12 @@ export interface RTab {
 	updateCL: boolean;
 	res: { status: number | null; text: string; flowId: number } | null;
 	history: SendRecord[];
+	/** The redirect chain of the last send, as flow ids in order — hop 1 is
+	 * the request as sent, each later hop was routed from its Location
+	 * header. One entry even when redirects were not followed. */
+	hops: number[];
+	/** Which hop the panes show (index into `hops`) while a chain is on. */
+	hopSel: number;
 	sending: boolean;
 	/** The request text before the Pretty toggle reformatted it, so the
 	 * toggle can be switched back off. */
@@ -65,6 +71,8 @@ export function newTab(): RTab {
 		updateCL: true,
 		res: null,
 		history: [],
+		hops: [],
+		hopSel: 0,
 		sending: false,
 	};
 }
@@ -118,4 +126,113 @@ export async function flowResponse(
 		text: `${atob(flow.res_head_b64)}${body === null ? "" : body}`,
 		flowId: flow.id,
 	};
+}
+
+/** Tabs survive a page reload via localStorage (best-effort; quota errors
+ * silently fall back to in-memory state). */
+const STORAGE_KEY = "repeater-tabs-v1";
+
+export function loadState(): { tabs: RTab[]; activeId: number } {
+	try {
+		const raw = localStorage.getItem(STORAGE_KEY);
+		if (raw === null) throw new Error("empty");
+		const parsed = JSON.parse(raw) as {
+			tabs: RTab[];
+			activeId: number;
+		};
+		if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0)
+			throw new Error("bad shape");
+		const tabs = parsed.tabs.map((t) => ({
+			...newTab(),
+			...t,
+			sending: false, // a reload always kills in-flight sends
+		}));
+		ensureTabIds(tabs.map((t) => t.id));
+		const activeId = tabs.some((t) => t.id === parsed.activeId)
+			? parsed.activeId
+			: tabs[0].id;
+		return { tabs, activeId };
+	} catch {
+		const tabs = [newTab()];
+		return { tabs, activeId: tabs[0].id };
+	}
+}
+
+export function saveState(tabs: RTab[], activeId: number): void {
+	try {
+		localStorage.setItem(
+			STORAGE_KEY,
+			JSON.stringify({
+				activeId,
+				tabs: tabs.map((t) => ({ ...t, sending: false })),
+			}),
+		);
+	} catch {
+		// quota exceeded (huge responses) — keep working in memory
+	}
+}
+
+/** One hop of a followed redirect chain, rebuilt from its recorded flow:
+ * the request bytes as they went out (Location-rewritten) plus the
+ * response. */
+export interface HopView {
+	flowId: number;
+	status: number | null;
+	req: string;
+	res: RTab["res"] | null;
+}
+
+/** A flow's request as text: raw head followed by the raw body. */
+export async function flowRequest(flow: FlowDetail): Promise<string> {
+	let body = "";
+	if (flow.req_body_len > 0) {
+		try {
+			body = (await api.getBody(flow.id, "req")) ?? "";
+		} catch {
+			// a failed body fetch still leaves the head to show
+		}
+	}
+	return `${atob(flow.req_head_b64)}${body}`;
+}
+
+/** Fetches a hop's recorded request + response; null when the flow is gone
+ * (deleted from History) — the chip just stays without a view. */
+export async function fetchHop(flowId: number): Promise<HopView | null> {
+	let flow: FlowDetail;
+	try {
+		flow = (await api.getFlow(flowId)).flow;
+	} catch {
+		return null;
+	}
+	const [req, res] = await Promise.all([flowRequest(flow), flowResponse(flow)]);
+	return { flowId, status: flow.status, req, res };
+}
+
+/** @param {string} text */
+export function firstLine(text: string): string {
+	return text.split(/\r?\n/, 1)[0] ?? text;
+}
+
+/** The colour band of a status code: 2xx green, 3xx blue, 4xx amber,
+ * 5xx red. The number is always shown next to it. */
+export function statusKindOf(status: number | null): string {
+	if (status === null) return "none";
+	if (status >= 500) return "err";
+	if (status >= 400) return "warn";
+	if (status >= 300) return "info";
+	return "ok";
+}
+
+/** Whether a pasted blob looks like a raw HTTP request (so the paste goes
+ * into the empty tab instead of somewhere else). */
+export function looksLikeRequest(text: string): boolean {
+	const trimmed = text.trim();
+	if (trimmed === "") return false;
+	return (
+		/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s/i.test(
+			trimmed,
+		) ||
+		/^HTTP\/[\d.]+\s/i.test(trimmed) ||
+		/^Host:/im.test(trimmed)
+	);
 }

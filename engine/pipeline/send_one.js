@@ -47,7 +47,8 @@ const DEFAULT_TIMEOUT_MS = 30_000;
  * @param {number} [opts.port] - caller's port hint, used only when the
  *   request does not state a port itself
  * @param {import("./hooks.js").HookRegistry} [opts.hooks] - observe-only hooks
- * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer }>}
+ * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer,
+ *   routed: { scheme: "http" | "https", host: string, port: number, path: string } }>}
  */
 export async function sendOne(opts) {
 	const { db, raw, source } = opts;
@@ -275,7 +276,19 @@ export async function sendOne(opts) {
 			},
 			undefined,
 		);
-		return { flowId, status, resRaw };
+		// `routed` is where the request actually went — redirect hops resolve
+		// their Location against this (origin-form bytes carry no scheme)
+		return {
+			flowId,
+			status,
+			resRaw,
+			routed: {
+				scheme,
+				host: routedTarget.host,
+				port: routedTarget.port,
+				path: routedTarget.path,
+			},
+		};
 	} catch (err) {
 		sock?.destroy();
 		const reason = err instanceof Error ? err.message : String(err);

@@ -218,6 +218,168 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 		expect(result.status).toBe(302);
 		expect(result.hops).toHaveLength(1);
 	});
+
+	it("resolves a relative ../ Location against the current path", async () => {
+		/** @type {string[]} */
+		const seens = [];
+		const port = await origin((seen, res) => {
+			seens.push(seen);
+			if (seen.includes("GET /a/b/c")) {
+				res(
+					"HTTP/1.1 302 Found\r\nLocation: ../up\r\nContent-Length: 0\r\n\r\n",
+				);
+			} else {
+				res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+			}
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			`GET /a/b/c HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		const result = await sendRaw({ db, raw, followRedirects: true });
+		expect(result.status).toBe(200);
+		// ../up climbs one segment from /a/b/c -> /a/up (not the literal /../up)
+		expect(seens[1]).toContain("GET /a/up HTTP/1.1");
+
+		const flows = listFlows(db, { source: "repeater" });
+		expect(flows[0]?.target).toBe("/a/up");
+	});
+
+	it("keeps the path on a query-only Location", async () => {
+		/** @type {string[]} */
+		const seens = [];
+		const port = await origin((seen, res) => {
+			seens.push(seen);
+			if (seen.includes("GET /search?q=1")) {
+				res(
+					"HTTP/1.1 302 Found\r\nLocation: ?q=2\r\nContent-Length: 0\r\n\r\n",
+				);
+			} else {
+				res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+			}
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			`GET /search?q=1 HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		const result = await sendRaw({ db, raw, followRedirects: true });
+		expect(result.status).toBe(200);
+		expect(seens[1]).toContain("GET /search?q=2 HTTP/1.1");
+	});
+
+	it("carries the https scheme into a relative redirect hop", {
+		timeout: 20000,
+	}, async () => {
+		let plainSeen = false;
+		await origin((_seen, _res) => {
+			plainSeen = true;
+		});
+		const tlsPort = await tlsOrigin("127.0.0.1", (seen) =>
+			seen.includes("GET /first")
+				? "HTTP/1.1 302 Found\r\nLocation: /second\r\nContent-Length: 0\r\n\r\n"
+				: "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+		);
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		// a captured https flow (bare Host, scheme hint): the relative Location
+		// must resolve to https — previously hop 2 went plaintext at the TLS port
+		const raw = Buffer.from(
+			"GET /first HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+			"latin1",
+		);
+		const result = await sendRaw({
+			db,
+			raw,
+			scheme: "https",
+			port: tlsPort,
+			followRedirects: true,
+		});
+		expect(result.status).toBe(200);
+		expect(plainSeen).toBe(false); // hop 2 never leaked to plaintext
+
+		const flows = listFlows(db, { source: "repeater" });
+		expect(flows).toHaveLength(2);
+		const [second, first] = [flows[0], flows[1]];
+		expect(first?.scheme).toBe("https");
+		expect(second?.scheme).toBe("https");
+		expect(second?.parent_flow_id).toBe(first?.id);
+	});
+
+	it("keeps the method and body on a 307 (PATCH body survives)", async () => {
+		/** @type {string[]} */
+		const seens = [];
+		const port = await origin((seen, res) => {
+			seens.push(seen);
+			// trailing space keeps /doc!edit from matching the redirect leg
+			if (seen.includes("PATCH /doc ")) {
+				res(
+					"HTTP/1.1 307 Temporary Redirect\r\nLocation: /doc!edit\r\nContent-Length: 0\r\n\r\n",
+				);
+			} else {
+				res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+			}
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			`PATCH /doc HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nContent-Length: 13\r\n\r\n{"edit":true}`,
+			"latin1",
+		);
+		const result = await sendRaw({ db, raw, followRedirects: true });
+		expect(result.status).toBe(200);
+		// method AND body survive the 307 — previously the body was dropped
+		expect(seens[1]).toContain("PATCH /doc!edit HTTP/1.1");
+		expect(seens[1]).toContain('{"edit":true}');
+		expect(seens[1]).toContain("Content-Length: 13");
+	});
+
+	it("stops on a redirect loop instead of burning the hop budget", async () => {
+		let hits = 0;
+		const port = await origin((_seen, res) => {
+			hits++;
+			res("HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n\r\n");
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			`GET /loop HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		const result = await sendRaw({ db, raw, followRedirects: true });
+		expect(result.status).toBe(302);
+		// /loop -> /loop repeats: the second visit to the same target stops the
+		// chain (previously all 9 requests of the budget went out)
+		expect(result.hops).toHaveLength(2);
+		expect(hits).toBe(2);
+	});
+
+	it("an unresolvable Location ends the chain instead of crashing", async () => {
+		const port = await origin((_seen, res) => {
+			res(
+				"HTTP/1.1 302 Found\r\nLocation: http://\r\nContent-Length: 0\r\n\r\n",
+			);
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			`GET /first HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		// previously `new URL("http://")` threw a TypeError out of sendRaw
+		const result = await sendRaw({ db, raw, followRedirects: true });
+		expect(result.status).toBe(302);
+		expect(result.hops).toHaveLength(1);
+	});
 });
 
 describe("repeater + decoder over REST", () => {

@@ -1,73 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CodeView } from "../components/CodeView";
+import { HopStrip } from "../components/HopStrip";
 import { HtmlFrame } from "../components/HtmlView";
+import { RepeaterTabStrip } from "../components/RepeaterTabStrip";
 import { RequestEditor } from "../components/RequestEditor";
 import { api } from "../lib/api";
 import { hostInScope, useScopeRules } from "../lib/hooks";
 import { Icon } from "../lib/icons";
 import { useRepeaterPocs } from "../lib/repeaterPocs";
 import {
-	ensureTabIds,
+	firstLine,
 	flowResponse,
+	loadState,
+	looksLikeRequest,
 	newTab,
 	type RepeaterImport,
 	type RTab,
 	type SendRecord,
+	saveState,
+	statusKindOf,
 	tabFromImport,
 } from "../lib/repeaterTabs";
 import { crlfHead, prettyBody, updateContentLength } from "../lib/text";
-import { responseLines } from "../lib/tokenize";
+import { requestLines, responseLines } from "../lib/tokenize";
 import type { Macro, RepeaterSendResult } from "../lib/types";
+import { useHopViews } from "../lib/useHopViews";
 
 interface Props {
 	/** Set by "Send to Repeater" in History; opens a NEW tab per import. */
 	importPayload: RepeaterImport | null;
 	/** Surfaces async failures to the app-wide error banner. */
 	run: (p: Promise<unknown>) => void;
-}
-
-const STORAGE_KEY = "repeater-tabs-v1";
-
-/** Tabs survive a page reload via localStorage (best-effort; quota errors
- * silently fall back to in-memory state). */
-function loadState(): { tabs: RTab[]; activeId: number } {
-	try {
-		const raw = localStorage.getItem(STORAGE_KEY);
-		if (raw === null) throw new Error("empty");
-		const parsed = JSON.parse(raw) as {
-			tabs: RTab[];
-			activeId: number;
-		};
-		if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0)
-			throw new Error("bad shape");
-		const tabs = parsed.tabs.map((t) => ({
-			...newTab(),
-			...t,
-			sending: false, // a reload always kills in-flight sends
-		}));
-		ensureTabIds(tabs.map((t) => t.id));
-		const activeId = tabs.some((t) => t.id === parsed.activeId)
-			? parsed.activeId
-			: tabs[0].id;
-		return { tabs, activeId };
-	} catch {
-		const tabs = [newTab()];
-		return { tabs, activeId: tabs[0].id };
-	}
-}
-
-function saveState(tabs: RTab[], activeId: number): void {
-	try {
-		localStorage.setItem(
-			STORAGE_KEY,
-			JSON.stringify({
-				activeId,
-				tabs: tabs.map((t) => ({ ...t, sending: false })),
-			}),
-		);
-	} catch {
-		// quota exceeded (huge responses) — keep working in memory
-	}
 }
 
 /** Repeater (M6): edit raw request bytes and fire them at the (in-scope)
@@ -82,6 +45,18 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	const [macroIds, setMacroIds] = useState<number[]>([]);
 	const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
 	const lastSeq = useRef(0);
+	// Redirect-chain view (Burp's numbered Repeater tabs): when the last send
+	// followed redirects, the panes show the selected hop's request and
+	// response.
+	const hopCount = active.hops.length;
+	const chainActive = hopCount > 1;
+	const hopIdx = chainActive ? Math.min(active.hopSel, hopCount - 1) : 0;
+	const hopFlowId = chainActive ? active.hops[hopIdx] : undefined;
+	const { cache: hopCache, ensure: ensureHop } = useHopViews(hopFlowId);
+	const hopView = hopFlowId !== undefined ? hopCache[hopFlowId] : undefined;
+	const shownRes = chainActive
+		? (hopView?.res ?? (hopIdx === hopCount - 1 ? active.res : null))
+		: active.res;
 
 	// ADR-9 mirrored in the UI: the target host comes from the request's
 	// Host header (the engine hard-blocks out-of-scope sends regardless)
@@ -137,21 +112,21 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	// a new response starts in the text view again
 	useEffect(() => {
 		void active.id;
-		void active.res?.flowId;
+		void shownRes?.flowId;
 		setResView("raw");
 		setRenderMeta(null);
 		setDecodedText(null);
 		setHistoryOpen(false);
-	}, [active.id, active.res?.flowId]);
+	}, [active.id, shownRes?.flowId]);
 	// the decoded view: the engine undoes chunked framing + content-encoding
 	// on the recorded flow, so gzip/brotli bodies are readable — always
 	// fetched, shown when it arrives
 	useEffect(() => {
 		setDecodedText(null);
-		if (active.res === null) return;
+		if (shownRes === null) return;
 		let stale = false;
 		api
-			.getBodyDecoded(active.res.flowId, "res")
+			.getBodyDecoded(shownRes.flowId, "res")
 			.then((text) => {
 				if (!stale) setDecodedText(text);
 			})
@@ -161,13 +136,13 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		return () => {
 			stale = true;
 		};
-	}, [active.res]);
+	}, [shownRes]);
 	// what the engine thinks of the response body when the render view opens
 	useEffect(() => {
-		if (resView !== "render" || active.res === null) return;
+		if (resView !== "render" || shownRes === null) return;
 		let stale = false;
 		api
-			.renderMeta(active.res.flowId, "res")
+			.renderMeta(shownRes.flowId, "res")
 			.then((meta) => {
 				if (!stale) setRenderMeta(meta);
 			})
@@ -177,7 +152,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		return () => {
 			stale = true;
 		};
-	}, [resView, active.res]);
+	}, [resView, shownRes]);
 
 	/** Apply an incoming "Send to Repeater" once per seq bump: it opens a NEW
 	 * tab for the flow (named after it) instead of overwriting whatever the
@@ -252,7 +227,9 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	);
 
 	/** Replays a recorded send: the stored response head and body are put
-	 * back into the pane, exactly like a fresh send would show them. */
+	 * back into the pane, exactly like a fresh send would show them. The
+	 * replayed flow owns the panes — any chain from the last send steps
+	 * aside (hops collapses to the replayed flow). */
 	const replay = useCallback(
 		(flowId: number) => {
 			run(
@@ -260,11 +237,19 @@ export function RepeaterTab({ importPayload, run }: Props) {
 					const { flow } = await api.getFlow(flowId);
 					const res = await flowResponse(flow);
 					if (res === null) return;
-					patch(active.id, { res });
+					patch(active.id, { res, hops: [flowId], hopSel: 0 });
 				})(),
 			);
 		},
 		[active.id, patch, run],
+	);
+
+	/** Shows one hop of the last send's redirect chain. */
+	const selectHop = useCallback(
+		(i: number) => {
+			patch(active.id, { hopSel: i });
+		},
+		[active.id, patch],
 	);
 
 	/** Pretty is a toggle: it formats the request body and switching it off
@@ -343,39 +328,47 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							flowId: result.flow_id,
 						},
 						history: [record, ...tab.history].slice(0, 50),
+						// this send's redirect chain — one chip per hop, panes
+						// open on the last one (the final response, as before)
+						hops: result.hops,
+						hopSel: result.hops.length - 1,
 					});
+					// every hop's view is fetched up front, so each chip can
+					// show its status; a failed one just stays without a view
+					for (const hopFlowId of result.hops) ensureHop(hopFlowId);
 				})(),
 			);
 		},
-		[patch, run, macroIds],
+		[patch, run, macroIds, ensureHop],
 	);
 
 	/** An empty tab waits for a raw request: a paste anywhere in the window
 	 * lands here, and History can send one over. */
 	const isEmpty = active.reqText.trim() === "";
-	const reqFirstLine = active.reqText.split(/\r?\n/, 1)[0] ?? "";
+	// while a hop is on, the pane header describes THAT hop's request
+	const shownReqText = hopIdx > 0 ? (hopView?.req ?? "") : active.reqText;
+	const reqFirstLine = shownReqText.split(/\r?\n/, 1)[0] ?? "";
 	const reqMethod = /^([A-Z]+)\s/.exec(reqFirstLine)?.[1] ?? "";
 	const reqPath = /^[A-Z]+\s+(\S+)/.exec(reqFirstLine)?.[1] ?? "";
-	const statusKind =
-		active.res === null ? "none" : statusKindOf(active.res.status);
+	const statusKind = shownRes === null ? "none" : statusKindOf(shownRes.status);
 	const prettyOn =
 		active.prettyApplied !== undefined &&
 		active.reqText === active.prettyApplied;
 	const contentLength = (() => {
-		if (active.res === null) return null;
-		const m = /^content-length:\s*(\d+)/im.exec(active.res.text);
+		if (shownRes === null) return null;
+		const m = /^content-length:\s*(\d+)/im.exec(shownRes.text);
 		return m === null ? null : Number(m[1]);
 	})();
 
 	const resLines = useMemo(
 		() =>
-			active.res === null
+			shownRes === null
 				? []
-				: responseLines(active.res.text, {
+				: responseLines(shownRes.text, {
 						crlf: showCrLf,
 						decodedBody: decodedText,
 					}),
-		[active.res, showCrLf, decodedText],
+		[shownRes, showCrLf, decodedText],
 	);
 
 	useEffect(() => {
@@ -394,52 +387,17 @@ export function RepeaterTab({ importPayload, run }: Props) {
 
 	return (
 		<div className="rep-root">
-			<div className="rep-tabstrip" role="tablist" aria-label="repeater tabs">
-				{tabs.map((t) => (
-					<div
-						key={t.id}
-						className={t.id === activeId ? "rep-tab is-active" : "rep-tab"}
-					>
-						<button
-							type="button"
-							role="tab"
-							aria-selected={t.id === activeId}
-							className="rep-tab-title"
-							title={t.notes ?? t.name}
-							onClick={() => setActiveId(t.id)}
-						>
-							{t.name}
-						</button>
-						{t.scheme !== undefined && (
-							<span className={`rep-tab-scheme is-${t.scheme}`}>
-								{t.scheme}
-							</span>
-						)}
-						<button
-							type="button"
-							className="rep-tab-close"
-							aria-label={`Close tab ${t.name}`}
-							title="close tab"
-							onClick={() => closeTab(t.id)}
-						>
-							<Icon name="x" size={10} />
-						</button>
-					</div>
-				))}
-				<button
-					type="button"
-					className="rep-tab-new"
-					aria-label="New tab"
-					title="new tab"
-					onClick={() => {
-						const t = newTab();
-						setTabs((prev) => [...prev, t]);
-						setActiveId(t.id);
-					}}
-				>
-					<Icon name="plus" size={12} />
-				</button>
-			</div>
+			<RepeaterTabStrip
+				tabs={tabs}
+				activeId={activeId}
+				onSelect={setActiveId}
+				onClose={closeTab}
+				onNew={() => {
+					const t = newTab();
+					setTabs((prev) => [...prev, t]);
+					setActiveId(t.id);
+				}}
+			/>
 
 			<div className="rep-targetbar">
 				<label className="rep-target-label" htmlFor="rep-target">
@@ -491,227 +449,227 @@ export function RepeaterTab({ importPayload, run }: Props) {
 					</div>
 				</div>
 			) : (
-				<div className="rep-panes">
-					<section className="rep-pane" aria-label="request">
-						<header className="rep-pane-head">
-							<span className="rep-pane-title">Request</span>
-							{reqMethod !== "" && (
-								<span className="rep-method">{reqMethod}</span>
+				<>
+					{chainActive && (
+						<HopStrip
+							hops={active.hops}
+							hopSel={hopIdx}
+							cache={hopCache}
+							onSelect={selectHop}
+						/>
+					)}
+					<div className="rep-panes">
+						<section className="rep-pane" aria-label="request">
+							<header className="rep-pane-head">
+								<span className="rep-pane-title">Request</span>
+								{reqMethod !== "" && (
+									<span className="rep-method">{reqMethod}</span>
+								)}
+								<span className="rep-path" title={reqPath}>
+									{reqPath}
+								</span>
+								{hopIdx > 0 && <span className="rep-readonly">read-only</span>}
+							</header>
+							{macros.length > 0 && (
+								<div className="rep-macros">
+									<span className="muted">macros:</span>
+									{macros.map((macro) => (
+										<label key={macro.id} className="muted">
+											<input
+												type="checkbox"
+												checked={macroIds.includes(macro.id)}
+												onChange={(e) =>
+													setMacroIds(
+														e.currentTarget.checked
+															? [...macroIds, macro.id]
+															: macroIds.filter((id) => id !== macro.id),
+													)
+												}
+											/>
+											{macro.name}
+										</label>
+									))}
+								</div>
 							)}
-							<span className="rep-path" title={reqPath}>
-								{reqPath}
-							</span>
-						</header>
-						{macros.length > 0 && (
-							<div className="rep-macros">
-								<span className="muted">macros:</span>
-								{macros.map((macro) => (
-									<label key={macro.id} className="muted">
-										<input
-											type="checkbox"
-											checked={macroIds.includes(macro.id)}
-											onChange={(e) =>
-												setMacroIds(
-													e.currentTarget.checked
-														? [...macroIds, macro.id]
-														: macroIds.filter((id) => id !== macro.id),
-												)
-											}
-										/>
-										{macro.name}
-									</label>
-								))}
+							<div className="rep-pane-body">
+								{hopIdx > 0 ? (
+									hopView !== undefined ? (
+										<div className="rep-code-scroll">
+											<CodeView lines={requestLines(hopView.req)} />
+										</div>
+									) : (
+										<p className="muted rep-placeholder">
+											loading hop request…
+										</p>
+									)
+								) : (
+									<RequestEditor
+										value={active.reqText}
+										onChange={(v) => patch(active.id, { reqText: v })}
+									/>
+								)}
 							</div>
-						)}
-						<div className="rep-pane-body">
-							<RequestEditor
-								value={active.reqText}
-								onChange={(v) => patch(active.id, { reqText: v })}
-							/>
-						</div>
-						<footer className="rep-pane-foot">
-							<label className="rep-check">
-								<input
-									type="checkbox"
-									checked={active.follow}
-									onChange={(e) =>
-										patch(active.id, { follow: e.target.checked })
-									}
-								/>
-								Follow redirects
-							</label>
-							<label
-								className="rep-check"
-								title="recalculate Content-Length from the actual body before each send"
-							>
-								<input
-									type="checkbox"
-									checked={active.updateCL}
-									onChange={(e) =>
-										patch(active.id, { updateCL: e.target.checked })
-									}
-								/>
-								Update Content-Length
-							</label>
-							<span className="rep-spacer" />
-							<button
-								type="button"
-								className="rep-btn"
-								aria-pressed={prettyOn}
-								title="pretty-print the request body (JSON / XML); Content-Length is re-framed on send"
-								onClick={togglePretty}
-							>
-								Pretty
-							</button>
-						</footer>
-					</section>
-
-					<section className="rep-pane" aria-label="response">
-						<header className="rep-pane-head">
-							<span className={`rep-status is-${statusKind}`}>
-								{active.res === null ? "not sent" : active.res.status}
-							</span>
-							{active.res !== null && (
-								<span className="rep-flow">flow #{active.res.flowId}</span>
-							)}
-							<span className="rep-spacer" />
-							<fieldset className="rep-seg" aria-label="response view">
-								<button
-									type="button"
-									className="rep-seg-btn"
-									aria-pressed={resView === "raw"}
-									onClick={() => setResView("raw")}
+							<footer className="rep-pane-foot">
+								<label className="rep-check">
+									<input
+										type="checkbox"
+										checked={active.follow}
+										onChange={(e) =>
+											patch(active.id, { follow: e.target.checked })
+										}
+									/>
+									Follow redirects
+								</label>
+								<label
+									className="rep-check"
+									title="recalculate Content-Length from the actual body before each send"
 								>
-									Raw
-								</button>
-								<button
-									type="button"
-									className="rep-seg-btn"
-									aria-pressed={resView === "render"}
-									onClick={() => setResView("render")}
-									title="render the response in a sandboxed frame (no scripts)"
-								>
-									Render
-								</button>
-							</fieldset>
-							<button
-								type="button"
-								className="rep-btn rep-crlf"
-								aria-pressed={showCrLf}
-								onClick={() => setShowCrLf(!showCrLf)}
-								title="show the CRLF framing of the response head"
-							>
-								\r\n
-							</button>
-							<span className="rep-history">
+									<input
+										type="checkbox"
+										checked={active.updateCL}
+										onChange={(e) =>
+											patch(active.id, { updateCL: e.target.checked })
+										}
+									/>
+									Update Content-Length
+								</label>
+								<span className="rep-spacer" />
 								<button
 									type="button"
 									className="rep-btn"
-									aria-haspopup="menu"
-									aria-expanded={historyOpen}
-									disabled={active.history.length === 0}
-									onClick={() => setHistoryOpen(!historyOpen)}
-									onKeyDown={(e) => {
-										if (e.key === "Escape") setHistoryOpen(false);
-									}}
-									title="replay a previous send"
+									aria-pressed={prettyOn}
+									title="pretty-print the request body (JSON / XML); Content-Length is re-framed on send"
+									onClick={togglePretty}
 								>
-									<span className="rep-history-label">History</span>
-									<span className="rep-history-count">
-										· {active.history.length}
-									</span>
-									<Icon name="chevronsUpDown" size={10} />
+									Pretty
 								</button>
-								{historyOpen && (
-									<div className="menu rep-menu" role="menu">
-										{active.history.map((h) => (
-											<button
-												key={h.flowId}
-												type="button"
-												role="menuitem"
-												className="rep-menu-item"
-												onClick={() => {
-													setHistoryOpen(false);
-													replay(h.flowId);
-												}}
-											>
-												<span className="rep-menu-flow">#{h.flowId}</span>
-												<span
-													className={`rep-menu-status is-${statusKindOf(h.status)}`}
+							</footer>
+						</section>
+
+						<section className="rep-pane" aria-label="response">
+							<header className="rep-pane-head">
+								<span className={`rep-status is-${statusKind}`}>
+									{shownRes === null
+										? chainActive && hopView === undefined
+											? "…"
+											: "not sent"
+										: shownRes.status}
+								</span>
+								{shownRes !== null && (
+									<span className="rep-flow">flow #{shownRes.flowId}</span>
+								)}
+								<span className="rep-spacer" />
+								<fieldset className="rep-seg" aria-label="response view">
+									<button
+										type="button"
+										className="rep-seg-btn"
+										aria-pressed={resView === "raw"}
+										onClick={() => setResView("raw")}
+									>
+										Raw
+									</button>
+									<button
+										type="button"
+										className="rep-seg-btn"
+										aria-pressed={resView === "render"}
+										onClick={() => setResView("render")}
+										title="render the response in a sandboxed frame (no scripts)"
+									>
+										Render
+									</button>
+								</fieldset>
+								<button
+									type="button"
+									className="rep-btn rep-crlf"
+									aria-pressed={showCrLf}
+									onClick={() => setShowCrLf(!showCrLf)}
+									title="show the CRLF framing of the response head"
+								>
+									\r\n
+								</button>
+								<span className="rep-history">
+									<button
+										type="button"
+										className="rep-btn"
+										aria-haspopup="menu"
+										aria-expanded={historyOpen}
+										disabled={active.history.length === 0}
+										onClick={() => setHistoryOpen(!historyOpen)}
+										onKeyDown={(e) => {
+											if (e.key === "Escape") setHistoryOpen(false);
+										}}
+										title="replay a previous send"
+									>
+										<span className="rep-history-label">History</span>
+										<span className="rep-history-count">
+											· {active.history.length}
+										</span>
+										<Icon name="chevronsUpDown" size={10} />
+									</button>
+									{historyOpen && (
+										<div className="menu rep-menu" role="menu">
+											{active.history.map((h) => (
+												<button
+													key={h.flowId}
+													type="button"
+													role="menuitem"
+													className="rep-menu-item"
+													onClick={() => {
+														setHistoryOpen(false);
+														replay(h.flowId);
+													}}
 												>
-													{h.status}
-												</span>
-												<span className="rep-menu-target">{h.target}</span>
-											</button>
-										))}
+													<span className="rep-menu-flow">#{h.flowId}</span>
+													<span
+														className={`rep-menu-status is-${statusKindOf(h.status)}`}
+													>
+														{h.status}
+													</span>
+													<span className="rep-menu-target">{h.target}</span>
+												</button>
+											))}
+										</div>
+									)}
+								</span>
+							</header>
+							<div className="rep-pane-body">
+								{resView === "render" ? (
+									shownRes === null ? (
+										<p className="muted rep-placeholder">
+											no response to render yet
+										</p>
+									) : renderMeta === null ? (
+										<p className="muted rep-placeholder">loading preview…</p>
+									) : renderMeta.renderable ? (
+										<HtmlFrame src={api.renderUrl(shownRes.flowId, "res")} />
+									) : (
+										<p className="muted rep-placeholder">
+											response is not renderable (html and images only)
+										</p>
+									)
+								) : shownRes === null ? (
+									<p className="muted rep-placeholder">
+										{chainActive && hopView === undefined
+											? "loading hop…"
+											: "send a request to see the response here"}
+									</p>
+								) : (
+									<div className="rep-code-scroll">
+										<CodeView lines={resLines} />
 									</div>
 								)}
-							</span>
-						</header>
-						<div className="rep-pane-body">
-							{resView === "render" ? (
-								active.res === null ? (
-									<p className="muted rep-placeholder">
-										no response to render yet
-									</p>
-								) : renderMeta === null ? (
-									<p className="muted rep-placeholder">loading preview…</p>
-								) : renderMeta.renderable ? (
-									<HtmlFrame src={api.renderUrl(active.res.flowId, "res")} />
-								) : (
-									<p className="muted rep-placeholder">
-										response is not renderable (html and images only)
-									</p>
-								)
-							) : active.res === null ? (
-								<p className="muted rep-placeholder">
-									send a request to see the response here
-								</p>
-							) : (
-								<div className="rep-code-scroll">
-									<CodeView lines={resLines} />
-								</div>
-							)}
-						</div>
-						<footer className="rep-pane-foot">
-							<span className="rep-foot-text">
-								{contentLength === null
-									? "Content-Length —"
-									: `Content-Length ${contentLength} B`}
-							</span>
-						</footer>
-					</section>
-				</div>
+							</div>
+							<footer className="rep-pane-foot">
+								<span className="rep-foot-text">
+									{contentLength === null
+										? "Content-Length —"
+										: `Content-Length ${contentLength} B`}
+								</span>
+							</footer>
+						</section>
+					</div>
+				</>
 			)}
 		</div>
-	);
-}
-
-/** @param {string} text */
-function firstLine(text: string): string {
-	return text.split(/\r?\n/, 1)[0] ?? text;
-}
-
-/** The colour band of a status code: 2xx green, 3xx blue, 4xx amber,
- * 5xx red. The number is always shown next to it. */
-function statusKindOf(status: number | null): string {
-	if (status === null) return "none";
-	if (status >= 500) return "err";
-	if (status >= 400) return "warn";
-	if (status >= 300) return "info";
-	return "ok";
-}
-
-/** Whether a pasted blob looks like a raw HTTP request (so the paste goes
- * into the empty tab instead of somewhere else). */
-function looksLikeRequest(text: string): boolean {
-	const trimmed = text.trim();
-	if (trimmed === "") return false;
-	return (
-		/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\s/i.test(
-			trimmed,
-		) ||
-		/^HTTP\/[\d.]+\s/i.test(trimmed) ||
-		/^Host:/im.test(trimmed)
 	);
 }

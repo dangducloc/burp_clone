@@ -32,8 +32,10 @@ export { sendOne } from "./send_one.js";
  * redirect to an out-of-scope host is blocked exactly like a direct send.
  *
  * The caller's scheme/port hints (e.g. a captured flow's https:443) apply to
- * the first hop only; each redirect hop derives its own scheme and port from
- * the Location header.
+ * the first hop; each redirect hop is routed from its Location header —
+ * scheme and port included — and re-checked against scope like a direct
+ * send. A redirect loop (the same method+target visited twice) stops the
+ * chain instead of burning the remaining hop budget.
  * @param {object} opts
  * @param {import("better-sqlite3").Database} opts.db
  * @param {Buffer} opts.raw
@@ -57,8 +59,19 @@ export async function sendRaw(opts) {
 	let parentFlowId = null;
 	/** @type {number[]} */
 	const hops = [];
-	/** @type {{ flowId: number, status: number | null, resRaw: Buffer }} */
-	let last = { flowId: 0, status: null, resRaw: Buffer.alloc(0) };
+	/** @type {Set<string>} */
+	const seenHops = new Set();
+	/** @type {{ scheme: "http" | "https" | undefined, port: number | undefined }} */
+	let hopHints = { scheme: opts.scheme, port: opts.port };
+	/** @type {{ flowId: number, status: number | null, resRaw: Buffer,
+	 *   routed: { scheme: "http" | "https", host: string, port: number, path: string } }} */
+	let last = {
+		flowId: 0,
+		status: null,
+		resRaw: Buffer.alloc(0),
+		// real value lands with the first hop; never read before that
+		routed: { scheme: "http", host: "", port: 0, path: "/" },
+	};
 
 	for (let i = 0; i <= (opts.maxRedirects ?? DEFAULT_MAX_REDIRECTS); i++) {
 		if (opts.signal?.aborted) {
@@ -73,19 +86,21 @@ export async function sendRaw(opts) {
 			signal: opts.signal,
 			timeoutMs: opts.timeoutMs,
 			...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
-			// the hints describe the flow the caller captured — redirect hops
-			// route themselves from the Location header
-			...(parentFlowId === null
-				? { scheme: opts.scheme, port: opts.port }
-				: {}),
+			// hop 1: the caller's hints (a captured flow's scheme/port); later
+			// hops: routed from the Location header by ./redirect.js
+			scheme: hopHints.scheme,
+			port: hopHints.port,
 		});
 		hops.push(last.flowId);
 		if (!(opts.followRedirects ?? false)) break;
-		// the redirect decision (status, Location, next-hop bytes) lives in
-		// ./redirect.js; null means "not a followable redirect"
-		const nextRaw = nextHop(raw, last);
-		if (nextRaw === null) break;
-		raw = nextRaw;
+		// the redirect decision (status, Location, next-hop bytes + routing)
+		// lives in ./redirect.js; null means "not a followable redirect"
+		const next = nextHop(raw, last, last.routed);
+		if (next === null) break;
+		if (seenHops.has(next.key)) break; // loop — stop, don't re-send
+		seenHops.add(next.key);
+		raw = next.raw;
+		hopHints = { scheme: next.scheme, port: next.port };
 		parentFlowId = last.flowId;
 	}
 	return {
