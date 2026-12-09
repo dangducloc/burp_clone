@@ -17,6 +17,10 @@ export interface RTab {
 	name: string;
 	reqText: string;
 	follow: boolean;
+	/** Per-send cookie jar: the engine seeds it from this request's Cookie
+	 * header, merges each redirect hop's Set-Cookie, and rebuilds the
+	 * Cookie header for the next hop. Nothing persists between sends. */
+	jar: boolean;
 	/** The captured flow's scheme - sent as a hint so an https flow does not
 	 * leave as plaintext http. */
 	scheme?: "http" | "https";
@@ -68,6 +72,7 @@ export function newTab(): RTab {
 		name: `Tab ${nextTabId++}`,
 		reqText: "",
 		follow: false,
+		jar: false,
 		updateCL: true,
 		res: null,
 		history: [],
@@ -173,8 +178,8 @@ export function saveState(tabs: RTab[], activeId: number): void {
 }
 
 /** One hop of a followed redirect chain, rebuilt from its recorded flow:
- * the request bytes as they went out (Location-rewritten) plus the
- * response. */
+ * the request bytes as they went out (Location-rewritten, jar cookies
+ * applied) plus the response. */
 export interface HopView {
 	flowId: number;
 	status: number | null;

@@ -101,6 +101,7 @@ export const REPEATER_SEND = z.object({
 		.min(1)
 		.max(4 * 1024 * 1024),
 	follow_redirects: z.boolean().optional(),
+	cookie_jar: z.boolean().optional(),
 	macro_ids: z.array(z.number().int().positive()).max(16).optional(),
 	scheme: z.enum(["http", "https"]).optional(),
 	port: z.number().int().min(1).max(65535).optional(),

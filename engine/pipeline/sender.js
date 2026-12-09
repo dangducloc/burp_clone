@@ -1,3 +1,9 @@
+import {
+	cookieHeaderFor,
+	createCookieJar,
+	storeFromResponse,
+	withCookieHeader,
+} from "./cookies.js";
 import { DEFAULT_MAX_REDIRECTS, nextHop } from "./redirect.js";
 import { AbortedError } from "./send_errors.js";
 import { sendOne } from "./send_one.js";
@@ -36,12 +42,17 @@ export { sendOne } from "./send_one.js";
  * scheme and port included — and re-checked against scope like a direct
  * send. A redirect loop (the same method+target visited twice) stops the
  * chain instead of burning the remaining hop budget.
+ *
+ * With `cookieJar`, a per-send jar seeds from the request's own Cookie
+ * header, absorbs every hop's Set-Cookie, and rebuilds the Cookie header
+ * for each following hop (RFC 6265 match) — hop 1's bytes are never touched.
  * @param {object} opts
  * @param {import("better-sqlite3").Database} opts.db
  * @param {Buffer} opts.raw
  * @param {import("../store/blobs.js").BlobStore | null} [opts.blobStore]
  * @param {string} [opts.source]
  * @param {boolean} [opts.followRedirects]
+ * @param {boolean} [opts.cookieJar]
  * @param {number} [opts.maxRedirects]
  * @param {number} [opts.timeoutMs]
  * @param {AbortSignal} [opts.signal] - aborts the send (and any follow-up hop)
@@ -63,6 +74,8 @@ export async function sendRaw(opts) {
 	const seenHops = new Set();
 	/** @type {{ scheme: "http" | "https" | undefined, port: number | undefined }} */
 	let hopHints = { scheme: opts.scheme, port: opts.port };
+	/** @type {import("./cookies.js").CookieJar | null} */
+	let jar = null;
 	/** @type {{ flowId: number, status: number | null, resRaw: Buffer,
 	 *   routed: { scheme: "http" | "https", host: string, port: number, path: string } }} */
 	let last = {
@@ -93,6 +106,10 @@ export async function sendRaw(opts) {
 		});
 		hops.push(last.flowId);
 		if (!(opts.followRedirects ?? false)) break;
+		// seed the jar from hop 1's own Cookie header before it is replaced
+		if (opts.cookieJar === true && jar === null) {
+			jar = createCookieJar(raw, last.routed);
+		}
 		// the redirect decision (status, Location, next-hop bytes + routing)
 		// lives in ./redirect.js; null means "not a followable redirect"
 		const next = nextHop(raw, last, last.routed);
@@ -100,6 +117,19 @@ export async function sendRaw(opts) {
 		if (seenHops.has(next.key)) break; // loop — stop, don't re-send
 		seenHops.add(next.key);
 		raw = next.raw;
+		if (jar !== null) {
+			// this hop's Set-Cookie applies to the next one; the jar replaces
+			// whatever Cookie header the built request inherited
+			storeFromResponse(jar, last.resRaw, last.routed);
+			raw = withCookieHeader(
+				raw,
+				cookieHeaderFor(jar, {
+					host: next.host,
+					path: next.path,
+					scheme: next.scheme,
+				}),
+			);
+		}
 		hopHints = { scheme: next.scheme, port: next.port };
 		parentFlowId = last.flowId;
 	}

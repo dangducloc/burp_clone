@@ -310,6 +310,7 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							macroIds,
 							tab.scheme,
 							tab.port,
+							tab.jar,
 						);
 					} finally {
 						patch(tab.id, { sending: false });
@@ -519,6 +520,19 @@ export function RepeaterTab({ importPayload, run }: Props) {
 										}
 									/>
 									Follow redirects
+								</label>
+								<label
+									className="rep-check"
+									title="per-send cookie jar: cookies from each redirect hop's Set-Cookie are replayed on the next hop (session cookies survive the chain); nothing persists between sends"
+								>
+									<input
+										type="checkbox"
+										checked={active.jar}
+										onChange={(e) =>
+											patch(active.id, { jar: e.target.checked })
+										}
+									/>
+									Cookie jar
 								</label>
 								<label
 									className="rep-check"

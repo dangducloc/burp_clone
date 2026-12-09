@@ -58,6 +58,7 @@ export function registerRepeaterRoutes(app, deps) {
 				raw: sendBytes,
 				source: "repeater",
 				followRedirects: parsed.data.follow_redirects,
+				cookieJar: parsed.data.cookie_jar,
 				scheme: parsed.data.scheme,
 				port: parsed.data.port,
 				hooks,

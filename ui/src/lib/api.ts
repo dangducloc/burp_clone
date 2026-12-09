@@ -159,6 +159,7 @@ export const api = {
 		macroIds: number[] = [],
 		scheme?: "http" | "https",
 		port?: number,
+		cookieJar = false,
 	) =>
 		send<RepeaterSendResult>("POST", "/v1/repeater/send", {
 			raw_b64: rawB64,
@@ -166,6 +167,7 @@ export const api = {
 			...(macroIds.length > 0 ? { macro_ids: macroIds } : {}),
 			...(scheme !== undefined ? { scheme } : {}),
 			...(port !== undefined ? { port } : {}),
+			...(cookieJar ? { cookie_jar: true } : {}),
 		}),
 	/** Takes the proof-of-concept requests parked for the Repeater (ADR-24):
 	 * the engine marks them handed-off, so a POC lands in exactly one tab. */

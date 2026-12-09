@@ -380,6 +380,85 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 		expect(result.status).toBe(302);
 		expect(result.hops).toHaveLength(1);
 	});
+
+	it("replays Set-Cookie on the next hop only with the cookie jar on", async () => {
+		/** @type {string[]} */
+		const seens = [];
+		const port = await origin((seen, res) => {
+			seens.push(seen);
+			if (seen.includes("GET /login")) {
+				res(
+					"HTTP/1.1 302 Found\r\nLocation: /app\r\nSet-Cookie: SID=abc; Path=/\r\nContent-Length: 0\r\n\r\n",
+				);
+			} else {
+				res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+			}
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			`GET /login HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		await sendRaw({ db, raw, followRedirects: true });
+		// jar off (default): hop 2 goes out without the session cookie
+		expect(seens[1]).not.toContain("Cookie:");
+
+		await sendRaw({ db, raw, followRedirects: true, cookieJar: true });
+		// jar on: the Set-Cookie of hop 1 rides on hop 2
+		expect(seens[3]).toContain("Cookie: SID=abc");
+	});
+
+	it("seeds the jar from the request's own Cookie header", async () => {
+		/** @type {string[]} */
+		const seens = [];
+		const port = await origin((seen, res) => {
+			seens.push(seen);
+			if (seen.includes("GET /login")) {
+				res(
+					"HTTP/1.1 302 Found\r\nLocation: /app\r\nSet-Cookie: SID=x; Path=/\r\nContent-Length: 0\r\n\r\n",
+				);
+			} else {
+				res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+			}
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			`GET /login HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: U=me\r\n\r\n`,
+			"latin1",
+		);
+		await sendRaw({ db, raw, followRedirects: true, cookieJar: true });
+		// the user's own cookie AND the server-issued one, merged
+		expect(seens[1]).toContain("Cookie: U=me; SID=x");
+	});
+
+	it("does not replay a Secure cookie over plaintext http", async () => {
+		/** @type {string[]} */
+		const seens = [];
+		const port = await origin((seen, res) => {
+			seens.push(seen);
+			if (seen.includes("GET /login")) {
+				res(
+					"HTTP/1.1 302 Found\r\nLocation: /app\r\nSet-Cookie: S=1; Secure\r\nContent-Length: 0\r\n\r\n",
+				);
+			} else {
+				res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+			}
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+
+		const raw = Buffer.from(
+			`GET /login HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		await sendRaw({ db, raw, followRedirects: true, cookieJar: true });
+		expect(seens[1]).not.toContain("S=1");
+		expect(seens[1]).not.toContain("Cookie:");
+	});
 });
 
 describe("repeater + decoder over REST", () => {
