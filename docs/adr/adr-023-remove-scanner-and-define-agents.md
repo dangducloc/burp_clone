@@ -1,7 +1,14 @@
 # ADR-23: Remove the scanner and use selectable agent definitions
 
-- Status: Accepted
+- Status: Accepted; partly superseded by the later 2026-11-25 Chat/agent cleanup
 - Date: 2026-11-25
+
+> **Current-state note (2026-12-12):** this record captures the decision at
+> the time it was written: the scanner and autonomous task surfaces were
+> removed while Chat remained. The same day's cleanup then removed the Chat
+> and agent-definition UI as well. The MCP server is now the sole AI
+> integration surface, and the engine-side scope/audit guarantees live on in
+> the MCP path. The historical decision below is otherwise unchanged.
 
 ## Context
 

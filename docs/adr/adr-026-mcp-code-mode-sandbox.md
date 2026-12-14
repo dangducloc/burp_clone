@@ -77,5 +77,5 @@ instead of unwinding.
   that were milliseconds).
 - One sandbox at a time per server: a second `run_code` is refused until the
   first finishes, keeping budgets unambiguous.
-- `bc serve`/`bc mcp` gain `--code-*` flags; the defaults match the chat
-  write budget (20) and the engine's existing 64 KiB body cap.
+- `bc serve`/`bc mcp` gain `--code-*` flags; the defaults match the engine's
+  write budget (20) and the existing 64 KiB body cap.

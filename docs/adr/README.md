@@ -4,9 +4,11 @@
 
 Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reached.
 
-## Status (2026-12-08)
+## Status (2026-12-12)
 
-Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last one, written at M11. Post-MVP work added ADR-15 → ADR-26.
+Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last planned-roadmap ADR, written at M11. Post-MVP work added ADR-15 → ADR-26.
+
+The current product uses the **MCP server as its sole AI integration surface**. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25. ADR-16 and ADR-20 are therefore superseded; ADR-21 through ADR-23 remain important historical records but describe parts of the former Chat/agent architecture. The engine-side scope, shared-sender, and audit guarantees survive unchanged in MCP.
 
 ## Planned ADR index
 
@@ -29,14 +31,14 @@ Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-
 | ADR-13 | Intruder job/result persistence + worker pool over the shared sender | Done at M9 — [adr-013](./adr-013-intruder-job-persistence-and-pool.md) |
 | ADR-S1 | S1 spike outcome (go/no-go on the chatbot) | Done — [adr-s1](./adr-s1-chatbot-go-no-go.md) |
 | ADR-15 | Packaging: portable bundle instead of single-binary SEA | Done at the backlog item — [adr-015](./adr-015-portable-bundle-not-sea.md) |
-| ADR-16 | Active scanner: evidence-based checks + plan confirmation + budget | Superseded by ADR-23 — [adr-016](./adr-016-active-scanner-evidence-and-confirmation.md) |
+| ADR-16 | Active scanner: evidence-based checks + plan confirmation + budget | Superseded by ADR-23 and the later Chat/agent cleanup — [adr-016](./adr-016-active-scanner-evidence-and-confirmation.md) |
 | ADR-17 | OAST: an HTTP listener with tokens (no domain, no DNS) | Done at the backlog item — [adr-017](./adr-017-oast-listener.md) |
 | ADR-18 | Browser bridge: an unpacked MV3 extension the launcher injects | Done at the backlog item — [adr-018](./adr-018-browser-bridge-extension.md) |
 | ADR-19 | HTTP/2 through the MITM (stage 1): Node's stack, reconstructed flows | Done at the backlog item — [adr-019](./adr-019-http2-through-the-mitm.md) — **revises ADR-5** |
-| ADR-20 | Multi-step agent: read-only by construction, task as a first-class object | Superseded by ADR-23 — [adr-020](./adr-020-multi-step-agent.md) |
+| ADR-20 | Multi-step agent: read-only by construction, task as a first-class object | Superseded by ADR-23 and the later Chat/agent cleanup — [adr-020](./adr-020-multi-step-agent.md) |
 | ADR-21 | Remove the Cloudflare provider | Done 2026-11-21 — [adr-021](./adr-021-remove-cloudflare-provider.md) |
 | ADR-22 | Structured flow probing keeps one chat write tool | Done 2026-11-24 — [adr-022](./adr-022-structured-flow-probing.md) |
-| ADR-23 | Remove scanner; use selectable agent definitions | Done 2026-11-25 — [adr-023](./adr-023-remove-scanner-and-define-agents.md) |
+| ADR-23 | Remove scanner and autonomous tasks; select agent definitions | Done 2026-11-25; the Chat/agent UI was removed in the same cleanup and MCP became the sole AI surface — [adr-023](./adr-023-remove-scanner-and-define-agents.md) |
 | ADR-24 | An MCP POC travels to the Repeater through the project database | Done 2026-11-28 — [adr-024](./adr-024-mcp-repeater-poc-handoff.md) |
 | ADR-25 | MCP materializes mutations and reads state — it does not own writes | Done 2026-11-29 — [adr-025](./adr-025-mcp-materialize-and-discover.md) |
 | ADR-26 | MCP code mode: a sandboxed `run_code` facade over the same tools | Done 2026-12-08 — [adr-026](./adr-026-mcp-code-mode-sandbox.md) |

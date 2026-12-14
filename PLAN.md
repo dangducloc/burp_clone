@@ -1,8 +1,19 @@
-# Project Plan: Burp Clone + Integrated Browser + Chatbot (v5)
+# Project Plan: Burp Clone + Integrated Browser + MCP
 
 Oct 21, 2026 · @phuong_linh
 
-v5 keeps the architecture, stack, and data model of v4 and makes **one strategic change: the AI assistant moves to the very end of the roadmap.** The Burp clone core (proxy, tools, UI, browser, Intruder, macros, export) ships and polishes first; the chatbot (S1 spike → read-only → write-capable) is built only after the clone is complete. Gates redefined accordingly: **Gate B is now "clone usable end-to-end without AI"**, and Gate C stays with the agent at the end.
+**Current product state (2026-12-13):** the Burp-style clone is complete and
+the **MCP server is the sole AI integration surface**. The built-in Chat,
+active scanner, and autonomous-agent surfaces were removed on 2026-11-25 after
+they did not justify their product surface; the engine-side scope guards,
+shared sender, and audit trail remain live through MCP. The latest shipped
+work is MCP code mode (ADR-26), a portable bundle (ADR-15), HTTP/2 through the
+MITM (ADR-19), and the Repeater redirect chain with an opt-in per-send cookie
+jar.
+
+The v5 roadmap below is preserved as the implementation history that produced
+the current product. Historical Chat/agent milestones remain in the record,
+but they are **not current UI features**.
 
 ## Changes from v4
 
@@ -13,11 +24,11 @@ v5 keeps the architecture, stack, and data model of v4 and makes **one strategic
 | 3 | Principle 13 amended: HAR import stays early (✅ done), S1 no longer runs before heavy UI | Principles |
 | 4 | Schedule-pressure cut order simplifies: the AI phase is already last — cutting it never touches the clone | Risks |
 
-Progress marks: **M0–M2b are DONE (Gate A PASS, 2026-10-21); M3–M7 are DONE (Gate B PASS, 2026-10-25); M9, M10, M12 are DONE (2026-10-29 → 2026-11-02); M8 is DONE (2026-11-10); M11 is DONE (Gate C PASS, 2026-11-11).**
+Progress marks: **M0–M2b are DONE (Gate A PASS, 2026-10-21); M3–M7 are DONE (Gate B PASS, 2026-10-25); M9, M10, M12 are DONE (2026-10-29 → 2026-11-02); M8 is DONE (2026-11-10); M11 is DONE (Gate C PASS, 2026-11-11).** M8/M11 are historical delivery records; their Chat UI was subsequently removed.
 
 ## 1. Goals and Success Criteria
 
-**Goal:** a locally-run web pentest tool — the Burp clone — that captures, edits, replays, and stores HTTP(S) traffic, with an isolated Chromium browser pre-wired with proxy and CA. An AI assistant is layered on **after** the clone is complete, operating through tools within engine-enforced safety limits.
+**Goal:** a locally-run web pentest tool — the Burp clone — that captures, edits, replays, and stores HTTP(S) traffic, with an isolated Chromium browser pre-wired with proxy and CA. AI integration is optional and lives in the **MCP server**, operating through the same guarded tools and engine-enforced safety limits as the web UI.
 
 **Gate B — the clone is done when all core criteria pass:**
 
@@ -25,88 +36,119 @@ Progress marks: **M0–M2b are DONE (Gate A PASS, 2026-10-21); M3–M7 are DONE 
 2. Intercept, Match & Replace, Repeater, and Decoder all work correctly; malformed requests are sent byte-for-byte intact.
 3. The browser supplies context the proxy cannot see (tab, initiator, resource type) and is blocked when navigating outside scope.
 
-**Gate C — the AI assistant (built last) is done when additionally:**
+**Gate C — the historical Chat assistant was done when additionally:**
 
 4. The read-only chatbot answers History questions correctly (meets the threshold on the eval set, proposed 90%) without stuffing response bodies into context.
 5. Every chatbot action is recorded in the audit log; a tricked agent is still blocked by the engine.
+
+Gate C remains a historical delivery record. The current MCP surface must uphold
+the same engine-side guarantees: scope enforcement, budgets, and audit logging.
 
 **Dual goal (ADR-12):** the project is both for learning (HTTP, TLS, proxies) and for shipping a product. When the two conflict, learning wins: the hand-written parser and TLS MITM were intentional, not plan errors. With the v5 reorder, the product-first path and the learning path agree until the AI phase — the S1 spike runs right before the chatbot is built and keeps the honest exit ramp.
 
 | Group | Contents |
 | --- | --- |
-| Core clone (first) | HTTP/HTTPS MITM proxy (HTTP/1.1) with WebSocket passthrough, History + Scope + search, HAR import, Intercept, Match & Replace, Repeater, Decoder, browser launcher + CDP |
-| Parity expansion (still before AI) | Intruder (conditional, M9), Session/Macros + full Sitemap + Comparer (M10), MCP server + hooks + export (M12) |
-| AI assistant (deferred to last) | S1 spike (go/no-go) → read-only chatbot (M8) → write-capable chatbot + guardrails (M11) |
-| Out of scope | Compatibility with Burp project/extension files, a full active scanner, OAST/Collaborator, mobile cert-pinning bypass, forking Chromium source |
+| Core clone | HTTP/HTTPS MITM proxy with WebSocket passthrough and HTTP/2, History + Scope + search, HAR import, Intercept, Match & Replace, Repeater, Decoder, browser launcher + CDP |
+| Parity expansion | Intruder, Session/Macros + full Sitemap + Comparer, hooks + export, OAST, browser bridge, project storage |
+| Current AI integration | MCP server: read/discovery/materialization tools, guarded sends, Repeater hand-off, and code mode |
+| Historical AI phase | S1 spike → read-only chatbot (M8) → write-capable chatbot + guardrails (M11); delivered and later removed from the product |
+| Out of scope | Compatibility with Burp project/extension files, an unattended active scanner, a domain-based OAST server, mobile cert-pinning bypass, forking Chromium source |
 
 ## 2. Core Principles
 
-1. **Engine is decoupled from UI.** The API is the single contract; UI, chatbot, CLI, and MCP are all clients.
+1. **Engine is decoupled from UI.** The API is the single contract; the UI, CLI, and MCP are clients.
 2. **Raw bytes are the source of truth.** Parsed objects are views only; `parse → serialize` must reproduce the original bytes exactly.
 3. **One pipeline:** `capture → scope → match & replace → intercept → forward → record`. Repeater, Intruder, and the browser all share this path.
 4. **Reuse everything:** Intruder = Repeater × N; Sitemap is a view over History; Comparer serves Intruder too.
 5. **Event-loop native from the start.** CPU-heavy work moves to `worker_threads` once measured. Exception: safety limits (RE2, zlib `maxOutputLength`, size caps) ship on day one.
-6. **Safety lives in the engine, not in prompts:** hard scope, user confirmation, budgets, audit logging.
-7. **Everything from the target is untrusted:** against the UI (XSS), against the LLM (prompt injection), and against the proxy itself (oversized responses, broken chunked encoding, decompression bombs).
-8. **Tools return summaries, not dumps.** The agent can request details when needed.
+6. **Safety lives in the engine, not in prompts:** hard scope, budgets, audit logging, and guarded shared-send paths.
+7. **Everything from the target is untrusted:** against the UI (XSS), against an MCP client/model (prompt injection), and against the proxy itself (oversized responses, broken chunked encoding, decompression bombs).
+8. **Tools return summaries, not dumps.** An MCP client can request details when needed.
 9. **The browser is just one traffic source:** isolated profile and CA; never install the CA into the OS trust store; never fork Chromium.
 10. **Vertical slices:** each milestone runs end-to-end and has a demo script.
-11. **Two-tier scope (ADR-9):** manually browsed traffic is always forwarded, recorded, and flagged `in_scope = false`; tool/agent-initiated traffic is hard-blocked when outside scope.
+11. **Two-tier scope (ADR-9):** manually browsed traffic is always forwarded, recorded, and flagged `in_scope = false`; tool-initiated traffic is hard-blocked when outside scope.
 12. **Record major decisions as ADRs** so future-you knows why.
-13. **Core before AI:** the clone ships and polishes first; the chatbot is built only after it (v5 reorder). HAR import landed early regardless (✅ M2b) so the AI phase — when it starts — has real data waiting.
+13. **Core before AI:** the clone shipped and polished first; MCP was added after it. HAR import landed early (✅ M2b), so the AI integration had real traffic available.
 
 ## 3. Architecture and Stack
 
-Unchanged from v4 — see the v4 sections preserved below. The stack as shipped so far: Node.js 24 LTS (JS ESM + JSDoc, `tsc --checkJs`), hand-written lenient parser over raw sockets, `node:tls` + `@peculiar/x509` (SNICallback MITM), `better-sqlite3` (migrations + blob files + FTS5), Fastify + zod (`POST /v1/import` live), Chrome for Testing pinned via `@puppeteer/browsers`, Vercel AI SDK reserved for the AI phase, vitest + fast-check + jazzer.js, pnpm workspaces + Biome + GitHub Actions.
+The v4 decisions remain the foundation, with the current stack as follows: Node.js 24 LTS (JS ESM + JSDoc, `tsc --checkJs`), a hand-written lenient parser over raw sockets, `node:tls` + `@peculiar/x509` (SNICallback MITM), `node:http2`, `better-sqlite3` (migrations + blob files + FTS5), Fastify + zod, Chrome for Testing pinned via `@puppeteer/browsers`, `@modelcontextprotocol/sdk`, vitest + fast-check + jazzer.js, pnpm workspaces + Biome + GitHub Actions. The former LLM SDK/Chat layer is no longer part of the shipped product.
 
 ```
-   Web UI     Chat panel      CLI      external MCP client
-     │            │            │             │
-     │        Agent layer (LLM provider · tool loop · guard)
-     └────────────┴────────────┴─────────────┘
-                      │
-          Engine API (REST · WebSocket · MCP)
-  ┌───────────────────┴─────────────────────────────┐
-  │ Pipeline: scope → rules → intercept → sender    │
-  │ Proxy: listener · TLS MITM · WS passthrough     │
-  │ Browser controller: launcher · CDP              │
-  │ Import: HAR                                     │
-  │ Tools: repeater · intruder · decoder ·          │
-  │        comparer · passive checks                │
-  │ Store: SQLite + blob files                      │
-  └───────────────────┬─────────────────────────────┘
+       Web UI              CLI              external MCP client
+          │                 │                       │
+          └─────────────────┴───────────────────────┘
+                            │
+                Engine API (REST · WebSocket · MCP)
+   ┌────────────────────────┴─────────────────────────────┐
+   │ Pipeline: scope → rules → intercept → sender         │
+   │ Proxy: listener · TLS MITM · HTTP/2 · WS passthrough │
+   │ Browser controller: launcher · CDP · MV3 bridge      │
+   │ Import: HAR                                         │
+   │ Tools: repeater · intruder · macros · OAST ·        │
+   │        decoder · comparer · passive checks · export │
+   │ Store: SQLite + blob files + project snapshots       │
+   └────────────────────────┬─────────────────────────────┘
         proxy :8080 │ │ CDP (localhost only)
      isolated Chromium
 ```
 
-**ADRs:** ADR-1 Node.js ESM + event loop (✅ recorded); ADR-2 hand-written parser (✅ recorded); ADR-3 better-sqlite3 + blob files (✅ recorded); ADR-4 Fastify + zod single schema source (✅ recorded); ADR-5 force HTTP/1.1 (✅ recorded); ADR-6 stock Chromium + flags + CDP (✅ recorded); ADR-7 guardrails in the engine (record when M11 completes); ADR-8 JS + JSDoc engine / TS UI (✅ recorded); ADR-9 two-tier scope (✅ recorded); ADR-10 raw CDP over Playwright connectOverCDP (✅ recorded); ADR-11 RE2 for untrusted regex (✅ recorded); ADR-12 dual goal, learning first on conflict (✅ recorded); ADR-S1 chatbot go/no-go (start of the AI phase); ADR-21 remove the cloudflare provider (✅ recorded 2026-11-21).
+**ADRs:** ADR-1 Node.js ESM + event loop (✅ recorded); ADR-2 hand-written parser (✅ recorded); ADR-3 better-sqlite3 + blob files (✅ recorded); ADR-4 Fastify + zod single schema source (✅ recorded); ADR-5 force HTTP/1.1 (✅ recorded; revised by ADR-19); ADR-6 stock Chromium + flags + CDP (✅ recorded); ADR-7 guardrails in the engine (✅ recorded); ADR-8 JS + JSDoc engine / TS UI (✅ recorded); ADR-9 two-tier scope (✅ recorded); ADR-10 raw CDP over Playwright connectOverCDP (✅ recorded); ADR-11 RE2 for untrusted regex (✅ recorded); ADR-12 dual goal, learning first on conflict (✅ recorded); ADR-13–ADR-26 (✅ recorded; ADR-16/20/21/22/23 are historical or partly superseded).
 
 ## 4. Data Model
 
-Unchanged from v4: `project`, `scope_rule`, `flow` (append-only, `state`/`error`/`*_body_ref`/`in_scope`/`fidelity`), `conn_event`, `browser_event` (+`confidence`), `ws_message`, `rule`, `audit_log` (+`confirmed_hash`). Data rules: append-only flows via `parent_flow_id`; FTS5 on decoded text ≤ 256 KB with blob files beyond; sensitive headers redact-flagged for cloud LLMs (bodies, DOM, screenshots too from v4).
+Current migrations run through **021**. The active schema covers `scope_rule`,
+`flow` (append-only, with `state`/`error`/`*_body_ref`/`in_scope`/`fidelity`
+and `parent_flow_id`), `flow_text`, `flow_trailer`, `conn_event`,
+`browser_event`, `dom_sink_event`, `ws_message`, `rule`, `audit_log`, `macro`,
+`intruder_job`/`intruder_result`, `passive_finding`, `hook`, and
+`repeater_poc`.
 
-**Not yet in the schema** (planned, no migration written): `macro` (M10), `finding` (M12), `chat_session`/`chat_message` (M8/M11). Migrations 001–004 cover `project`, `scope_rule`, `flow`, `flow_text`, `conn_event`, `audit_log`, `rule`, `browser_event`, `ws_message`, and (M9) `intruder_job`/`intruder_result`. `flow.source` already accepts the future vocabulary (`agent`) — the zod enum in `engine/api/rest.js` validates it. M10 will need migration 005.
+The removed Chat/agent/scanner surfaces left historical migrations 008/009
+and 012, 016–018. Migration **017** dropped the scanner tables, **018** dropped
+the agent definitions/tasks, and **020** dropped `chat_session`,
+`chat_message`, and the empty `project` table. Old databases therefore keep
+their migration history, but current code writes none of those features.
 
-## 5. Engine API and Agent Tools
+Data rules: raw bytes are stored before parsing; FTS5 indexes decoded text up
+to 256 KB and larger bodies live in the content-addressed blob store; project
+snapshots preserve flows, findings, and supporting state without relying on
+the old single-row `project` table.
 
-Unchanged from v4 (section 6 there): read tools return summaries with `max_bytes`/`offset`; write tools require the confirmation screen with hash-matched parameters (`audit_log.confirmed_hash`); the chat UI never renders remote images/links from LLM output. AI tool schemas derive from the same zod definitions when the AI phase starts.
+## 5. Engine API and MCP Tools
 
-**Shipped REST/WS surface** (all under `/v1`, `engine/api/rest.js`):
+The engine is the contract. The web UI, CLI, and MCP server are clients of
+the same REST/WS core and the same shared sender. MCP exposes **27 tools**
+over stdio: 11 read tools, 9 discovery tools, `mutate_flow`,
+`run_passive_scan`, `crawl_target`, `send_request`, `save_poc_to_repeater`,
+and the code-mode pair `run_code` + `get_code_api`. The complete tool
+reference and code-mode threat model live in [docs/mcp.md](./docs/mcp.md) and
+[docs/code-mode.md](./docs/code-mode.md).
+
+**Shipped REST/WS surface** (all under `/v1`, registered from
+`engine/api/routes/`):
 
 | Area | Endpoints |
 | --- | --- |
-| Flows | `GET /v1/flows`, `GET /v1/flows/:id`, `GET /v1/flows/:id/body`, `DELETE /v1/flows` |
-| Scope | `GET/POST /v1/scope`, `DELETE /v1/scope/:id` |
-| Import | `POST /v1/import` (HAR) |
-| Rules | `GET/POST /v1/rules`, `DELETE /v1/rules/:id` |
-| Intercept | `GET /v1/intercept`, `PUT /v1/intercept/enabled`, `GET /v1/intercept/:id`, `POST /v1/intercept/:id/forward`, `POST /v1/intercept/:id/drop` |
-| Repeater | `POST /v1/repeater/send` (shared sender, ADR-9 tier-2 hard block) |
-| Intruder | `POST /v1/intruder/jobs`, `GET /v1/intruder/jobs`, `GET /v1/intruder/jobs/:id`, `GET /v1/intruder/jobs/:id/results`, `POST /v1/intruder/jobs/:id/{pause,resume,cancel}` |
-| Decoder | `POST /v1/decode` |
-| Browser | `POST /v1/browser/open`, `GET /v1/browser/tabs`, `GET /v1/browser/events` |
-| Events / audit | `GET /v1/events` (WebSocket), `GET /v1/audit`, `GET /v1/conn-events` |
+| Flows | list/detail/body/render/WebSocket frames/trailers, patch, bulk delete |
+| Scope | list/create/patch/delete |
+| Import / project | HAR import; snapshot export/import |
+| Rules / intercept | rule CRUD; intercept list/enable/forward/drop |
+| Repeater | send, POC park/list/claim, decoder |
+| Intruder | job create/list/detail/results/pause/resume/cancel |
+| Macros | CRUD, token resolution, run |
+| Sitemap / comparer / passive | sitemap, compare, passive scan/findings |
+| Browser | open, tabs, events, DOM sinks, send-to-Repeater |
+| OAST | payload create/list, interaction list/delete |
+| Hooks | list/create/patch/delete |
+| Export | curl/Python request export |
+| Events / audit | WebSocket `/v1/events`, audit entries, connection events |
 
-Every tool-initiated request goes through the one shared sender (`engine/pipeline/sender.js`) — see §6 M9/M10.
+Every tool-initiated request goes through the one shared sender
+(`engine/pipeline/sender.js`). `send_request` submits caller-supplied raw
+requests, `save_poc_to_repeater` parks them for operator review, and
+`crawl_target` performs bounded same-origin GETs; scope, flow recording, and
+audit behavior are identical to the web UI's.
 
 ## 6. Detailed Roadmap (v5 order)
 
@@ -126,11 +168,13 @@ Gates: **Gate A** after M2 — ✅ **PASS 2026-10-21** · **Gate B** after M7 �
 | M9 Intruder (conditional) | 2 | ✅ done | |
 | M10 Macros + full Sitemap + Comparer | 2 | ✅ done | |
 | M12 MCP, hooks, export, polish | 2.5 | ✅ done (perf tuning deferred until measured) | |
-| **S1 chatbot-on-HAR spike** | 1 | ✅ GO 2026-11-09 | Go/no-go for the AI phase |
-| M8 Read-only chatbot | 2.5 | ✅ done 2026-11-10 | |
-| M11 Write-capable chatbot + guardrails | 2.5 | ✅ done | **Gate C ✅ PASS** |
+| **S1 chatbot-on-HAR spike** | 1 | ✅ GO 2026-11-09; historical | Go/no-go for the former AI phase |
+| M8 Read-only chatbot | 2.5 | ✅ delivered 2026-11-10; UI removed 2026-11-25 | |
+| M11 Write-capable chatbot + guardrails | 2.5 | ✅ delivered; UI removed 2026-11-25 | **Gate C ✅ PASS (historical)** |
 
-Estimates assume 10–15 hours/week. Remaining: core clone ≈ **4.5 weeks (M10/M12)** to full clone parity; the AI phase adds ≈ 6 weeks at the end. M6–M7–M9 are done, so the earlier "3 weeks (M6–M7)" is no longer on the clock.
+All estimates and milestone rows are historical. The current product has no
+built-in Chat, scanner, or autonomous-agent surface; MCP is the AI interface.
+The only roadmap items still open are themes and an extension manager (§11).
 
 ### Phase 1. Proxy Core — ✅ COMPLETE
 
@@ -201,7 +245,14 @@ M0/M1/M2/M2b shipped and verified (Gate A PASS 2026-10-21; see `docs/adr/gate-a-
 - Passive checks (missing security headers, cookies missing HttpOnly/Secure, version disclosure), performance tuning (move measured hot regex/body work to `worker_threads`), docs for installing and removing the CA.
 - *Done when:* an external MCP client can use the same tool set; a newcomer goes from README to running in ~15 minutes.
 
-### Phase 4. AI Assistant (deferred to last)
+### Phase 4. AI Assistant — HISTORICAL (delivered, then removed from the product)
+
+The Chat feature below records the M8/M11 implementation and its Gate C
+evidence. The built-in Chat, active scanner, and autonomous-agent surfaces were
+removed on 2026-11-25; they are **not current UI features**. Their durable
+contributions remain in the engine: the shared sender, two-tier scope,
+confirmation/audit concepts, and the M11 guardrails now protect MCP traffic.
+MCP code mode (ADR-26) is the current AI integration surface.
 
 **S1. Chatbot-on-HAR Spike (1 week, throwaway code)**
 
@@ -228,51 +279,59 @@ M0/M1/M2/M2b shipped and verified (Gate A PASS 2026-10-21; see `docs/adr/gate-a-
 
 ## 7. Threat Model and Guardrails
 
-Unchanged from v4 — same table (XSS vs UI, prompt injection, chat-UI exfiltration, scope escape with ADR-9, ReDoS/RE2, decompression bombs, CA key hygiene, CDP abuse, cloud-LLM redaction, agent budgets, browser updates). All AI-phase rows are enforced when Phase 4 starts; the engine-side rows are already live where the corresponding features shipped.
+The v4 table remains the historical baseline: XSS vs UI, prompt injection,
+chat-UI exfiltration, scope escape with ADR-9, ReDoS/RE2, decompression bombs,
+CA key hygiene, CDP abuse, cloud-LLM redaction, agent budgets, and browser
+updates. In the current product the live AI boundary is MCP: untrusted target
+data remains untrusted, tool-initiated traffic is hard-blocked outside scope,
+sends are audited, and code-mode budgets are enforced in the parent process.
+The known code-mode limitation is explicit in ADR-26: `node:vm` is not a
+security boundary and Node's permission model does not cover raw network
+access.
 
 ## 8. Testing and Lab
 
-Unchanged from v4, plus current state:
+Current test strategy:
 
-- **Unit:** parser (corpus + fast-check), cert generation, rule engine (ReDoS patterns), two-tier scope matcher, HAR import.
-- **Integration:** proxy against local `net` servers (golden byte tests); CDP against test pages.
-- **Real-traffic replay:** HAR replay as regression.
+- **Unit:** parser (corpus + fast-check), certificate generation, RE2 rule
+  engine, two-tier scope matcher, cookie matching, HAR import, and decoders.
+- **Integration:** plaintext and TLS MITM forwarding, HTTP/2 bridging and
+  translation, WebSocket frame history, redirect hops, shared-sender scope
+  blocks, and CDP against local pages.
+- **MCP:** every registered tool has an end-to-end case; the all-tools suite
+  also guards the expected tool list and the documentation table. Code mode
+  covers sandbox restrictions, every budget, mirror parity, and refusal paths.
+- **Storage:** migrations, blobs, FTS, project snapshots, WAL-safe restore,
+  compaction, retention pruning, and blob GC.
 - **Fuzzing:** jazzer.js on the parser in CI (200k+ runs/session clean so far).
-- **Chatbot eval set:** 20–30 questions on a fixed HAR with automated assertions — a Gate C condition (Gate B passed without it, since the AI phase never started).
-- **Labs:** Juice Shop, DVWA, WebGoat per milestone with demo scripts in `docs/demos/`; adversarial servers for UI-XSS, prompt injection, bombs, slowloris, redirect loops.
-- **Performance budget:** p95 added latency < 20 ms loopback; 200 concurrent connections; < 500 MB RAM with 10k flows.
+- **Labs:** Juice Shop and DVWA with re-runnable demo scripts in
+  `docs/demos/`.
+- **Performance budget:** p95 added latency < 20 ms loopback; 200 concurrent
+  connections; < 500 MB RAM with 10k flows.
 
-**Current test inventory (2026-11-13): 465 tests across 44 files, all green.**
+**Current inventory (2026-12-13): 514 tests across 45 files.** The repository
+also enforces the module-barrel and 400-line source limits.
 
-| File | Covers |
-| --- | --- |
-| `parser.test.js` | 10-fixture malformed corpus round-trips, fast-check properties, framing completion |
-| `proxy.test.js`, `proxy-tls.test.js` | plaintext + TLS MITM forwarding, concurrent connections, golden bytes |
-| `tls.test.js` | CA + leaf certificate generation, SANs |
-| `store.test.js`, `har.test.js`, `har-import.test.js` | migrations, blob files, FTS, HAR parse + import |
-| `scope.test.js`, `rules.test.js` | two-tier scope matching, RE2 rule engine, ReDoS patterns |
-| `intercept.test.js` | intercept queue hold/forward/drop/edit, idle-timeout suspension |
-| `repeater.test.js` | shared sender, byte-exact malformed sends, ADR-9 tier-2 block, redirects |
-| `decoder.test.js` | base64/hex/url/html/gzip/JWT |
-| `api.test.js`, `api-events.test.js` | REST endpoints, zod validation, WebSocket bus |
-| `cdp.test.js`, `correlate.test.js`, `browser-launcher.test.js` | raw CDP session, flow↔tab correlation, nav-block, profile cleanup |
-| `index-files.test.js` | every `engine/`+`agent/` module dir has an `index.js` barrel |
-| `agent-loop.test.js` | tool rounds, byte-budget cut + refusal, untrusted wrap, round cap |
-| `chat-tools.test.js` | chat executors: summaries-only, credential redaction, max_bytes truncation |
-| `chat-api.test.js` | chat REST + SSE streaming, flow pinning, audit entries |
-| `chat-eval-set.test.js` | eval-set integrity, `missingTools` groups, pattern normalization |
-| `chat-write.test.js` | M11 guard gate (mode/budget/hash), write flow park→approve→send, denial, abort auto-deny, mode-flip at decision, send-failure audit |
-| `tests/adversarial/injection.test.js` | M11 Gate C injection suite: tricked agent blocked out-of-scope even after approval, denied writes send nothing, every write action audited with the confirmed hash, markdown payload passes the engine untouched |
-| `agent-task.test.js` | ADR-20 multi-step agent: task lifecycle, step journal order, step budget cap, cancel, the read-only boundary (`send_request` never offered), bus stream, REST surface |
+| Area | Files | Covers |
+| --- | --- | --- |
+| HTTP core | `parser.test.js`, `proxy.test.js`, `proxy-tls.test.js`, `tls.test.js` | malformed corpus round-trips, byte-exact forwarding, TLS MITM, concurrent connections |
+| HTTP/2 and WebSocket | `h2.test.js`, `h2-stage2.test.js`, `ws-history.test.js` | h2↔h2, h1.1 translation, M&R/intercept/trailers, frame parsing and storage |
+| Storage and projects | `store.test.js`, `project.test.js`, `maintenance.test.js`, `har.test.js`, `har-import.test.js` | migrations, blobs, FTS, snapshots, restore/compact/prune/GC, HAR |
+| Scope and manipulation | `scope.test.js`, `rules.test.js`, `intercept.test.js`, `repeater.test.js`, `redirect.test.js`, `cookies.test.js`, `repeater-poc.test.js` | two-tier scope, RE2/ReDoS, intercept lifecycle, redirect chains, per-send jar, MCP→Repeater hand-off |
+| Tools | `intruder.test.js`, `macro.test.js`, `sitemap.test.js`, `comparer.test.js`, `passive.test.js`, `oast.test.js`, `export.test.js`, `decoder.test.js` | Intruder modes, token extraction, sitemap/compare, passive findings, OAST callbacks, byte-exact export, decoders |
+| API and browser | `api.test.js`, `api-events.test.js`, `static.test.js`, `render.test.js`, `cdp.test.js`, `correlate.test.js`, `browser-launcher.test.js`, `extension-bridge.test.js` | REST/WS contracts, safe rendering, raw CDP, correlation, nav block, profile cleanup, MV3 bridge |
+| MCP | `mcp.test.js`, `mcp-tools.test.js`, `mcp-all-tools.test.js`, `mcp-stdio.test.js`, `code-mode.test.js` | shared tool behavior, mutation/discovery tools, complete tool/doc guards, stdio EOF shutdown, code-mode sandbox and budgets |
+| Repository guards | `index-files.test.js`, `line-limit.test.js` | module barrels and source-file size ratchet |
 
-`tests/adversarial/` and the fuzz corpus under `tests/fuzz/corpus/` are directories with a README / seed corpus but no dedicated adversarial servers yet — they are listed in the plan as planned work, not as shipped coverage.
+The former Chat/agent test files were removed with those features. The fuzz
+corpus remains under `tests/fuzz/corpus/` and is seeded/rebuilt separately.
 
 ## 9. Risks
 
 | Risk | Handling |
 | --- | --- |
-| Late value discovery (proxy ≠ differentiator) | Largely retired by the v5 reorder: the clone is the product now; the chatbot is an optional tail with a cheap S1 gate before it |
-| TLS complexity (cert pinning, HTTP/2, client certs) | MVP forces HTTP/1.1; no-MITM list; documented |
+| Late value discovery (proxy ≠ differentiator) | Retired by the v5 reorder and the product cleanup: the clone is the product; MCP is the optional integration surface |
+| TLS complexity (cert pinning, HTTP/2, client certs) | HTTP/2 stages 1–2 shipped; no-MITM list retained; client certificates remain out of scope |
 | WebSocket or cert-pinning hosts breaking the demo | WS passthrough + no-MITM shipped in M2; TLS failures logged to `conn_event` |
 | Over-clever parser loses bytes | Round-trip property tests + jazzer fuzzing in CI; raw stored before parsing |
 | better-sqlite3 synchronous — long queries block the loop | WAL, short indexed queries, blob files, batched writes |
@@ -282,14 +341,15 @@ Unchanged from v4, plus current state:
 | QUIC/localhost bypass | `--disable-quic` + `<-loopback>`, verified in M3 |
 | Cache/Service Workers dodging the proxy | CDP cache disable; temp profile |
 | Scope creep | Out-of-scope list + "Done when" per milestone |
-| Schedule slip (part-time) | Cut order: M12 extras → M10 → M9; the AI phase is already last, so cutting it never touches the clone. Never cut Gate A (passed) or Gate B |
+| Schedule slip (part-time) | The core clone and MCP are complete; the remaining menu is intentionally small (themes and extension manager) |
 | Chromium flags change between versions | Pin via `@puppeteer/browsers`; re-verify on upgrade; fresh `--user-data-dir` per run |
 
 ## 10. Working Conventions
 
 - Git trunk-based, short-lived branches per milestone, small commits; CI runs Biome + `tsc --checkJs` + vitest + parser corpus + jazzer fuzzing.
 - Node.js ESM everywhere in the engine: `import` only, never `require`.
-- An ADR for every major architectural decision, written when the milestone that implements it completes; API versioned under `/v1` with a changelog.
+- An ADR for every major architectural decision, written when the milestone that implements it completes; the REST API is versioned under `/v1`.
+- Every module directory under `engine/` has an `index.js` barrel, and non-test source files under `engine/`, `ui/src/`, and `scripts/` stay under 400 lines.
 - Pin library versions (`pnpm-lock.yaml` committed), Node LTS (`engines`), and the Chromium build.
 - Never commit the CA, private keys, browser profiles, DB files, or `node_modules`.
 - Each milestone ends with a re-runnable demo script against the lab.
@@ -302,9 +362,9 @@ Unchanged from v4, plus current state:
 - **Cluster Bomb** (2026-11-12) — the Intruder's third attack type: one payload set per position, every combination fired, last position fastest. Migration 010 widens the `mode` CHECK by rebuilding `intruder_job`; `planRequests` grew the `clusterbomb` branch; REST/zod, the UI segmented control and the M9 demo all cover it.
 - **WebSocket history in the UI** (2026-11-12) — the passthrough tunnel now reads the frames it forwards (`engine/proxy/ws_history.js`: RFC 6455 fragmentation, client masking, permessage-deflate including context takeover, 1 MiB payload cap with a `note`), stores them (`ws_message` + migration 011 for `size`/`note`), serves them at `GET /v1/flows/:id/ws` (+ `ws_count` on the flow detail, a live `ws_message` bus event) and lists them in the History detail. Reading never rewrites a byte: an unparsable frame costs a message row.
 
-- **Portable bundle** (2026-11-12) — the packaging item, delivered as a self-contained directory + zip instead of a single-binary SEA, which native addons make unreachable without a bundler and per-module loading patches ([ADR-15](./docs/adr/adr-015-portable-bundle-not-sea.md)). `pnpm package` builds the UI, deploys the engine+agent production closures with the hoisted linker, patches in the locally built `re2`, ships its own Node runtime and a launcher, zips it, and then **boots the bundle** to verify the API, the UI shell (with CSP), RE2+SQLite and the sitemap. Supporting feature: `bc serve --ui-dir ui/dist` serves the built UI from the API port (`engine/api/static.js`, traversal-guarded, CSP on the shell).
+- **Portable bundle** (2026-11-12) — the packaging item, delivered as a self-contained directory + zip instead of a single-binary SEA, which native addons make unreachable without a bundler and per-module loading patches ([ADR-15](./docs/adr/adr-015-portable-bundle-not-sea.md)). `pnpm package` builds the UI, deploys the engine production closure with the hoisted linker, patches in the locally built `re2`, ships its own Node runtime and a launcher, zips it, and then **boots the bundle** to verify the API, the UI shell (with CSP), RE2+SQLite and the sitemap. Supporting feature: `bc serve --ui-dir ui/dist` serves the built UI from the API port (`engine/api/static.js`, traversal-guarded, CSP on the shell).
 
-- **Active scanner** (2026-11-12) — `engine/tools/scanner/` (four evidence-based, read-only checks: reflection, SQL error, open redirect, path traversal), migration 012 (`scan_job`, `scan_finding`), REST `/v1/scanner/*` with a two-step plan→confirm flow (the plan hash is the confirmation and goes to `audit_log.confirmed_hash`), a request budget, the Intruder's pool over the shared sender (so the ADR-9 tier-2 scope block applies), a Scanner tab in the UI, and `docs/demos/scanner-verify.mjs`. Design and the rejected alternatives: [ADR-16](./docs/adr/adr-016-active-scanner-evidence-and-confirmation.md).
+- **Active scanner** (2026-11-12; removed 2026-11-25) — the first implementation shipped four evidence-based checks behind a confirmed plan and a budget ([ADR-16](./docs/adr/adr-016-active-scanner-evidence-and-confirmation.md)). The scanner UI, routes, tests, and tables were later removed by ADR-23; the read-only **passive checks** remain available as `POST /v1/passive/scan`.
 
 - **OAST** (2026-11-12) — an out-of-band listener with unique payload tokens (`engine/tools/oast/`, migration 013): every callback is recorded even when its token is unknown, the reply is a fixed inert body (never a reflector), bodies/headers are capped, and `BC_OAST_BASE_URL` is the honest knob for docker/remote targets. REST `/v1/oast/*` + an `oast` bus event + an OAST tab; 10 tests and `docs/demos/oast-verify.mjs` (8 checks). Limitations and the rejected alternatives: [ADR-17](./docs/adr/adr-017-oast-listener.md).
 
@@ -314,29 +374,46 @@ Unchanged from v4, plus current state:
 
 - **HTTP/2 (stage 2)** (2026-11-13) — the three stage-1 limits lifted: (1) Match & Replace and Intercept run on the *reconstructed* h1.1-shaped message — the same bytes the flow stores — and the result is parsed back into Node's header objects before dispatch, so the RE2 rule engine and the intercept editor work unchanged and the record keeps the original bytes (ADR-9 scope gate included); (2) upstream h2 sessions are pooled per origin (`engine/proxy/h2_pool.js`, refcounted, GOAWAY-evicted, 10 s idle) so a page load pays one handshake instead of one per subresource — h1.1 origins stay per-request by design; (3) trailers: migration 015 (`flow_trailer`, the `ws_message` pattern), both blocks recorded, response trailers forwarded to the client, request trailers forwarded to h2 origins. The third Node finding (a bodyless client request is auto-ended — no trailer window ever opens) plus the decisions and rejected alternatives are in the stage-2 section of [ADR-19](./docs/adr/adr-019-http2-through-the-mitm.md). 6 integration tests (`tests/h2-stage2.test.js`) and `docs/demos/h2-stage2-verify.mjs` (10/10 PASS).
 
-- **Multi-step autonomous agent** (2026-11-13) — the "beyond M11" item, delivered as a task object decoupled from chat threads: `agent_task` + `agent_step` (migration 016) hold the goal, lifecycle, step budget, report and a replayable journal; `engine/agent/manager.js` reuses `runAgent` and the M8 read tools **read-only by construction** (the model is never offered a write tool, so there is no confirmation card to bypass and ADR-7 carries over unchanged); guarded lifecycle transitions (only `pending → running`, the crash-recovery boundary), fire-and-forget runs streaming on the `agent` bus event, REST `/v1/agent/tasks/*` and an **Agent** tab. 9 tests and `docs/demos/agent-task-verify.mjs` (10/10, scripted provider — no LLM). Decision and rejected alternatives: [ADR-20](./docs/adr/adr-020-multi-step-agent.md).
+- **Multi-step autonomous agent** (2026-11-13; removed 2026-11-25) — the task object, journal, lifecycle, budget, REST surface, and Agent tab described by [ADR-20](./docs/adr/adr-020-multi-step-agent.md) shipped, then were removed with the other agent surfaces. The durable idea is now MCP code mode: bounded multi-step work without an unattended daemon.
+
+- **MCP → Repeater hand-off** (2026-11-28) — `save_poc_to_repeater` parks exact request bytes in the project database; the UI claims pending POCs and opens one Repeater tab per request. Parking sends nothing ([ADR-24](./docs/adr/adr-024-mcp-repeater-poc-handoff.md)).
+- **MCP → materialize + discovery** (2026-11-29) — `mutate_flow` builds exact mutated bytes without sending them, and nine read-only discovery tools expose scope, audit, OAST, DOM-sink, browser-event, macro, and Intruder state ([ADR-25](./docs/adr/adr-025-mcp-materialize-and-discover.md)).
+- **MCP tool coverage** (2026-11-29) — every MCP tool has an end-to-end test; guards fail when a tool is added without a test or omitted from `docs/mcp.md`; the real stdio transport is swept by `docs/demos/mcp-tools-verify.mjs`.
+- **MCP code mode** (2026-12-08) — `run_code` + `get_code_api` expose the tool set as a programmable `bc.<tool>(args)` facade in a short-lived child process. Parent-side budgets cover wall clock, sends, tool calls, output, and logs; every facade call uses the real guarded tools ([ADR-26](./docs/adr/adr-026-mcp-code-mode-sandbox.md)).
+- **Project storage hardening** (2026-11-29) — WAL-safe snapshot restore, blob GC, database compaction, and retention pruning are available through `bc project`.
+- **Repeater redirect chain + cookie jar** (2026-12-10) — each redirect hop is recorded and linked through `parent_flow_id`; the UI shows a hop strip. The opt-in cookie jar seeds from the first request, merges `Set-Cookie` with domain/path/Secure matching, rebuilds the next hop's `Cookie` header, and persists nothing between sends.
 
 **Remaining:** themes and an extension manager. Single-binary SEA stays on the list only as "SEA + sidecar + bundler", with the blockers written down in ADR-15.
 
-## 12. Where We Are (2026-11-13)
+## 12. Where We Are (2026-12-13)
 
-- **Done:** M0–M2b (Gate A **PASS** 2026-10-21), M3 Browser Launcher, M4 API + Basic UI (History/FTS/scope editor/live WS), M5 Intercept + Match & Replace, M6 Repeater + Decoder, M7 Browser CDP, M9 Intruder, M10 Macros + full Sitemap + Comparer, M12 MCP + hooks + export (2026-11-02), **M8 read-only chatbot (2026-11-10)**. **Gate B PASS 2026-10-25** — the clone is usable end-to-end without AI. **465 tests green across 44 files; lint (biome) + typecheck (tsc, engine and ui) clean.**
+- **Product:** the Burp-style clone is complete: HTTP/1.1 + HTTPS MITM, isolated browser/CDP, History/FTS, Scope, Intercept, Match & Replace, Repeater, Decoder, Intruder, Macros, Sitemap, Comparer, passive checks, HAR import, project snapshots, WebSocket history, HTTP/2 stages 1–2, OAST, and the MV3 browser bridge.
+- **AI surface:** MCP only. The server exposes 27 tools, including `mutate_flow`, `send_request`, `save_poc_to_repeater`, and code mode. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25; their engine-side guards survive in the MCP path.
+- **Quality:** current inventory is 514 tests across 45 files; Biome lint and `tsc --noEmit` are clean. The standard parallel and sequential runs pass **514/514**. The MCP stdio lifecycle test now has bounded handshake/exit waits and child-process cleanup; the HTTP/2 intercept test now waits for the flow's terminal `aborted` state instead of racing the batch writer's flush boundary.
+- **Recent delivery:** MCP code mode (ADR-26), portable bundle (ADR-15), HTTP/2 through the MITM (ADR-19), project-storage maintenance, and the Repeater redirect chain + per-send cookie jar.
+- **Historical gates:** Gate A **PASS** 2026-10-21, Gate B **PASS** 2026-10-25, S1 **GO** 2026-11-09, Gate C **PASS** 2026-11-11. Gate C remains a historical record of the Chat guardrails; it does not mean the Chat UI still ships.
+- **Next:** themes and an extension manager are the only open roadmap items.
+
+### Historical milestone detail
+
+The notes below preserve the implementation history of the milestones and the
+product cleanup. They are not a list of current UI features.
 - **M5 highlights:** intercept queue (hold/forward/drop/edit, 30s auto-forward), M&R on RE2 with ordering + size caps, scope-gated rules (ADR-9), REST `/v1/rules` + `/v1/intercept`, migration 002, UI Rules/Intercept tabs with byte-exact latin1 editing. Hardening from live testing: client idle-timeout suspended while held (no more 30s race), WS bus listener cleanup, UI WS auto-reconnect, scope regexes migrated to RE2 (ADR-11). **Lab-testing fixes (2026-10-31):** RE2's `.` matches the CR of a CRLF terminator, so a rule like `User-Agent: .*` used to leave bare LFs behind and strict servers answered 400 — the rule engine now restores the head framing, and the intercept editor re-normalizes the head to CRLF on send (the DOM textarea strips `\r`, exactly like the Repeater).
 - **M6 highlights:** shared sender with the ADR-9 tier-2 hard block (out-of-scope sends refused + audited, redirects re-checked per hop), flows recorded with `source = repeater`, per-hop `parent_flow_id`, follow-redirects, Decoder (base64/hex/url/html/gzip/JWT) via `POST /v1/decode` — JWT decode hand-rolled, no `jose` needed since M6 only decodes. UI: Repeater tabs (per-tab history, follow-redirects, CRLF head normalization on send — the DOM textarea strips `\r`), Decoder tab, Send to Repeater from History.
 - **M7 highlights (2026-10-25):** raw CDP client over Node's global WebSocket — zero new dependencies (ADR-10 written in place of the planned spike). `--remote-debugging-port` on the pinned browser (127.0.0.1-only by Chromium default), tab discovery via `Target.setDiscoverTargets`/`setAutoAttach`, cache disabled per page, flow↔tab correlation by method+host:port+path FIFO with `confidence` (0.9 unique tab, 0.4 ambiguous) recorded in `browser_event` (migration 003 adds `kind`/`url`/`ts_ms`), out-of-scope document navigations blocked via CDP `Fetch` (`BlockedByClient`, fails open, only active when include rules exist — ADR-9 tier 1 untouched), `GET /v1/browser/tabs` + `/v1/browser/events`, UI Browser tab + tab/initiator/confidence line in the flow detail. **Gate B verification:** `docs/demos/m7-cdp-verify.mjs` (re-runnable, headless, built-in origin or any lab URL) — Juice Shop live: 45/45 page flows correlated (100%, all high-confidence), out-of-scope navigation blocked before the proxy; local origin: 28/28. See `docs/adr/gate-b-record.md` (includes the four bugs the live run caught). **Deferred to post-MVP:** screenshots, DOM snapshots, reconnect/backoff.
 - **M9 highlights (2026-10-29):** `engine/tools/intruder/` — `template.js` (§ = 0xA7 latin1, balanced markers, byte-exact render), `payloads.js` (manual/range/file sources, prefix→suffix→encode→hash processors, payload files confined to `data/payloads`), `pool.js` (worker pool + pause gate + rate limiter), `diff.js` (baseline diff, RE2 grep match/extract), `manager.js` (job lifecycle, scope refusal, audit). Migration 004 (`intruder_job`, `intruder_result`), REST `/v1/intruder/*` + `intruder` WS events, UI Intruder tab. The shared sender gained an `AbortSignal`: an aborted request destroys the socket and ends the flow `aborted` — cancel lands in ~60 ms even with a long per-request delay. Rendering re-frames the request (`syncContentLength` in `engine/http/serializer.js`) because a payload changes the body length; without it the origin waits for bytes that never arrive. The grep filter matches the **whole** response (head + body), like Burp — DVWA signals a good login with `Location: index.php` and a bad one with `Location: login.php`, with an empty body either way. Pitchfork zips the sets like Burp: the **longest** set decides the request count and shorter sets are cycled, so one username with a password list tries every password (lab-testing fix 2026-10-31 — the shortest set used to cut the attack short after one request). **Verification:** `docs/demos/m9-intruder-verify.mjs` — pitchfork and sniper both find the correct credential pair against a local origin **and against the real DVWA lab** (`admin`/`password`), 1,000 requests complete with no leaked socket, cancel in 62 ms.
 - **Post-Gate-B polish (2026-10-26 → 2026-10-28):** response viewers show control characters explicitly (`ui/src/text.ts`), API errors surface the engine's error details instead of a generic message, `f0f5234` shipped the raw CDP session, `35c147d` shipped persistent Repeater tabs.
 - **Lab-testing fixes (2026-10-31):** the full UI was exercised against the real Juice Shop and DVWA labs; four bugs came out of it and are fixed with regression tests — (1) the rule engine ate the CR of a CRLF terminator (RE2's `.` matches `\r`), so a rule like `User-Agent: .*` turned every request into a 400; the head framing is restored now; (2) the Intercept editor sent the DOM's LF-only text, so "Forward edited" broke the request — the head goes out with CRLF again, like the Repeater; (3) the Intruder's pitchfork cut the attack at the *shortest* payload set, so one username with a password list only tried one password — the longest set decides the count and shorter sets are cycled, like Burp; (4) deleting flows while traffic was being recorded crashed the engine (the queued `flow_text` row hit a foreign key on a deleted flow) — the write is skipped and a failed batch write no longer takes the process down.
-- **Code structure note:** the shipped Repeater lives in `engine/pipeline/sender.js` + `POST /v1/repeater/send`, **not** in `engine/tools/repeater.js` — that file is still an empty `export {}` stub. Same for `engine/api/ws.js` (WS lives in `rest.js`), `engine/proxy/upstream.js` (inline in `connect.js`), and everything under `agent/`. The stubs exist so the barrels and directory layout are already correct for M10/M12.
-- **ADRs written:** 1–14 (ADR-7 landed with M11) plus ADR-S1 — the full planned set.
+- **Code structure note (historical):** at the M6/M12 gates the Repeater lived in `engine/pipeline/sender.js` + `POST /v1/repeater/send`, while `engine/tools/repeater.js` was a placeholder. The current tree has real implementations for the shipped modules; the former `agent/` workspace and Chat/agent routes are gone.
+- **ADRs written:** ADR-1 through ADR-26 plus ADR-S1 and the gate records. ADR-16/20/21/22/23 are historical or partly superseded by the current MCP-only product.
 - **M12 highlights (2026-11-02):** passive checks (`engine/tools/passive/checks.js`, pure + REST `POST /v1/passive/scan` / `GET /v1/passive/findings`, migration 006), request export to curl / Python (`engine/tools/export/`, `POST /v1/export`), observe-only hooks (`engine/pipeline/hooks.js` — webhook + bus `hook` event, ADR-14), MCP server over stdio (`engine/api/mcp_server.js`, `bc mcp`) sharing the repo/sender logic with the REST API (ADR-14), CA install/remove docs (`docs/ca.md`). Perf tuning (worker_threads) deferred until something is measured hot — per the plan's own "once measured" rule.
 - **M12 hardening (2026-11-02, after the audit pass):** hooks are **DB-backed** (`hook` table, migration 007) so a restart does not drop them, dispatch happens **after Match & Replace and before the request goes on the wire** (the hook sees the bytes that are actually sent), and each exchange carries an `exchange_id` because the flow row is written by the batch writer and may not exist yet at `on_request` time — request/response events join on it. Hook payloads redact credential headers by default. Passive findings sort by real severity (CASE rank, not a string sort), two cookies with the same name no longer collide on the UNIQUE index (the detail carries a per-cookie index), HSTS/Secure checks are scheme-aware, and one broken flow no longer aborts a whole scan. Export is byte-exact: the body travels base64, duplicate headers stay duplicates, chunked requests are de-framed, `Host`/`Content-Length`/`Transfer-Encoding` are dropped, IPv6 and absolute-form targets survive, and the flow's own scheme decides `http` vs `https` (with `-k` for the MITM cert). The Python exporter uses `requests` normally and `http.client` when a header is duplicated — `requests` folds headers into a dict and would lose the duplicate. MCP `send_request` sends with `source = "agent"` and writes an audit entry.
 - **M8 highlights (2026-11-10):** read-only chatbot end-to-end — `agent/loop.js` (SDK-free orchestration over Vercel AI SDK providers: streaming, round cap, `<untrusted_http_data>` wrap, per-question tool-output budget made a hard invariant: results are cut to the remaining bytes with a reserved cut note and loop refusals are uncounted, so `toolOutputBytes ≤ outputBudgetBytes` holds by construction); engine tools `search_history` / `get_response` / `get_sitemap` / `diff_responses` (`engine/chat/tools.js` — summaries only, credential redaction with Set-Cookie keeping cookie names, `max_bytes` clamped to [64, 16384]); chat sessions persisted (migration 008), every tool call audited (`actor = agent`); REST `/v1/chat/*` with SSE streaming; Chat tab UI (threads, day-grouped sessions, markdown with tool chips, flow pinning from History). **Gate: 15/15 (100%) on the original eval set at the 90% threshold** — `docs/demos/m8-chat-eval.mjs` with `z-ai/glm-5.3-flash` on NIM (~9.3k tokens/question, max tool output 13.7 KB ≤ 16 KB budget), plus `docs/demos/m8-smoke.mjs` ALL PASS against the live engine. The first eval run scored 0/15 and exposed two wiring bugs, both fixed: the runner's default DB was the live proxy DB instead of the crawl DB the questions assume (default is now `data/s1-crawl/s1.sqlite`, blob dir derived from the DB path; the fixture moved there when the spike was deleted on 2026-11-12), and ChatManager never passed a tool-output budget (the loop default 32 KB exceeded the eval's 16 KB cap — ChatManager now defaults it to the eval contract). The second run scored 13/15 with **both misses being stale assertions, not wrong answers** — the questions expected the spike's two-tool set, while the model correctly used the purpose-built M8 tools (`get_sitemap` for host/port, `diff_responses` for compare); eval tool expectations now accept any-of groups (`agent/evals/questions.js` + shared `missingTools()` helper). The local-provider eval closed (2026-11-21) on the AMD Lemonade Server already on the dev machine (OpenAI-compatible, `BC_LOCAL_BASE_URL=http://localhost:13305/api/v1`): `Qwen3.5-4B-GGUF` scored **11/15 (73%)** then **10/15 (67%)** on a same-day second run (honest local range 67–73%, 4B sampling variance — run 2 failed a different question mix) — below the 90% gate, but it proves the provider plumbing works end-to-end (real tool calls, tool output held at the 16,384-byte budget, ~12–13k tokens/question; a 4B reasoning model at ~14.6 tok/s on CPU/iGPU). Run-1 misses: 2 genuine search failures (wallet-balance flow, `/api/Feedbacks/1`) and 2 assertion-format borderline (host/port split across table lines, answer factually right without the SPA keyword). `Bonsai-8B-gguf` scores **1/15 (7%)** — it answers without calling tools (most failures are `missing=search_history/get_response`, ~2.3k tokens/question), so it is unusable in the agent loop. glm-5.3-flash on NIM stays the gate model; eval results JSONs live under `data/` (git-ignored). **Eval expansion (2026-11-11):** the set grew 22 → 50 questions (ground truth re-verified against the same crawl; the gate stays the original 15). Expanding it exposed and fixed a real tool gap — `get_response` now returns the request body (credentials POSTed to login forms are half the traffic). `z-ai/glm-5.3-flash` on NIM scores **46/50 (92%)** on the full set (2 genuine budget-exhaustion fails after tool wandering, 2 stale assertions since synced); a new **Cloudflare Workers AI provider** (`--provider cloudflare`, fetch-based — the endpoint rejects AI SDK array-part contents and `tools: []`) scored **34/50 (68%)** with `@cf/openai/gpt-oss-120b`, most extra failures being the endpoint's un-parsed gpt-oss harmony channels - `salvageHarmony()` in the provider now recovers leaked final answers and tool calls (unit-tested against the real leaked samples); **retested 2026-11-21: 14/15 (93%) on the original 15 — GATE PASS** after two more endpoint fixes found by that retest, both unit-tested against its real samples: the provider retries a round once when the endpoint answers 200 with an EMPTY final channel (no content, no markers — nothing to salvage) and throws only after a second consecutive empty final (the eval classifies that as a provider error, not an answer-quality failure), and `salvageHarmony` now also recovers a bare `to=functions NAME` leak with no arguments and no call marker. The one remaining miss is a third artifact: the endpoint truncated the final answer mid-table (candidate follow-up: explicit `max_tokens` / `finish_reason` handling); the 34/50 full-set score has not been re-taken post-fix. glm stays the default model. **Provider + model selection (2026-11-11):** `GET /v1/chat/providers` (per-kind availability), `GET /v1/chat/models?provider=` (catalog per kind), and `PUT /v1/chat/model` `{ provider?, model }` (audited switch, rebuilt instantly) let the chat change provider AND model at runtime without a restart - nim/local/cloudflare all selectable, with a provider+model dropdown pair in the Chat tab (cloudflare was removed from the set on 2026-11-21, ADR-21). Provider scores on the full 50: `deepseek-ai/deepseek-v4.1-flash` **48/50 (96%)** — best so far, at ~12.7k tokens/question (reasoning model); kimi-k2.6 is listed in NIM's catalog but the account cannot invoke it (404 — needs enabling on build.nvidia.com); gpt-oss-20b on NIM hung past 120 s on a trivial call (deployment-side, not code).
 - **Post-MVP backlog (started 2026-11-12, quick-wins first):** (1) Cluster Bomb — Intruder attack type #3, migration 010 (CHECK rebuild), REST/zod + UI segmented control + `planRequests` branch, covered by new planning/manager/migration tests and the M9 demo. (2) WebSocket history — `engine/proxy/ws_history.js` + migration 011 + `GET /v1/flows/:id/ws` + `ws_message` bus event + the History detail panel, covered by parser/reader tests, a tunnel integration test, a REST test, and a live check through a real engine (frames read in both directions, no notes) plus the panel verified in the pinned Chromium. (3) Packaging — `pnpm package` portable bundle (ADR-15), verified by booting the artifact and by the packaged UI in Chromium. (4) Active scanner — four evidence-based checks behind a confirmed plan and a budget (ADR-16), with 18 tests, `docs/demos/scanner-verify.mjs` (9/9 PASS) and a live UI run (the scope block refused the first attempt with 403, then 6 findings with evidence). (5) OAST — listener + tokens + orphan callbacks + caps (ADR-17), 10 tests, `docs/demos/oast-verify.mjs` (8/8 PASS) and a live run (a third callback appeared in the OAST tab without a reload, headers and body rendered). (6) Browser bridge extension — DOM sink hooking + send-to-Repeater, loaded by the launcher (ADR-18), 13 tests, and a live run in the pinned Chromium (a real `innerHTML` sink stored with its flow and shown in the Browser tab; send-to-Repeater switched the UI to `/repeater`). (7) HTTP/2 stage 1 — the ALPN pin came off, h2 streams are bridged through `node:http2` on both sides with translation for h1.1 origins, flows are marked `reconstructed`, and the live run had the pinned browser load an h2 origin (its own `fetch()` included) while Google's h2 endpoints recorded `HTTP/2 complete`; h1.1 traffic is untouched. Limits and the two Node findings: ADR-19 (revising ADR-5). (8) HTTP/2 stage 2 — M&R and Intercept on the reconstructed h2 message (the RE2 engine and the intercept editor untouched, records keep the original bytes), upstream session pooling per origin with GOAWAY eviction and 10 s idle, and trailers recorded both ways + forwarded both ways on h2 (migration 015 `flow_trailer`); 6 tests in `tests/h2-stage2.test.js` and `docs/demos/h2-stage2-verify.mjs` 10/10 PASS; the stage-2 decisions and the third Node finding are in ADR-19.
 - **MCP → Repeater POC hand-off (2026-11-28):** the MCP server runs in its own process, so it cannot push a tab into the UI's Repeater the way the browser extension does over the in-process bus. A proof-of-concept is therefore parked in the project database (`repeater_poc`, migration 021) and the UI picks it up: `save_poc_to_repeater` (MCP) and `POST /v1/repeater/pocs` (REST) share one engine function (`engine/tools/repeater.js`), the Repeater polls `POST /v1/repeater/pocs/claim` and opens one tab per POC (the claim marks the rows handed-off in one transaction), and parking sends nothing — the operator presses Send. The engine refuses an unroutable request and an out-of-scope target, exactly like `send_request`. Design: [ADR-24](./docs/adr/adr-024-mcp-repeater-poc-handoff.md); tests: `tests/repeater-poc.test.js` + the MCP cases in `tests/mcp.test.js`; a cross-process check (MCP process → API process) confirmed byte-identical hand-off.
-- **MCP → materialize + discovery (2026-11-29):** the MCP surface is split in two. `mutate_flow` names a recorded flow and ONE mutation (`set_point` for a query/body/JSON/header value, `set_form` to rebuild a captured form with its real method, action and field names) and returns the exact wire bytes — it opens no connection, records no flow and writes no audit entry, so `send_request` and `save_poc_to_repeater` stay the only two tools that can put bytes on the wire or in the Repeater. This revives the engine half of ADR-22 (`engine/tools/probe/`, dead since the Chat panel was removed) instead of letting models hand-encode base64. Nine read-only discovery tools were added on top: `check_scope`, `list_audit_entries`, `list_oast_payloads`, `list_oast_interactions`, `list_dom_sinks`, `list_browser_events`, `list_macros`, `list_intruder_jobs`, `get_intruder_results` — credential values stay out of the listings (macro request bytes and tokens are names-only, an Intruder template is metadata-only). Design: [ADR-25](./docs/adr/adr-025-mcp-materialize-and-discover.md); tests: `tests/mcp-tools.test.js` (10 cases) + the shared tool set in `tests/mcp.test.js`; the MCP server now exposes 25 tools.
+- **MCP → materialize + discovery (2026-11-29):** the MCP surface is split in two. `mutate_flow` names a recorded flow and ONE mutation (`set_point` for a query/body/JSON/header value, `set_form` to rebuild a captured form with its real method, action and field names) and returns the exact wire bytes — it opens no connection, records no flow and writes no audit entry, so `send_request` and `save_poc_to_repeater` remain the tools for caller-supplied request bytes; `crawl_target` is the separate bounded same-origin GET path. This revives the engine half of ADR-22 (`engine/tools/probe/`, dead since the Chat panel was removed) instead of letting models hand-encode base64. Nine read-only discovery tools were added on top: `check_scope`, `list_audit_entries`, `list_oast_payloads`, `list_oast_interactions`, `list_dom_sinks`, `list_browser_events`, `list_macros`, `list_intruder_jobs`, `get_intruder_results` — credential values stay out of the listings (macro request bytes and tokens are names-only, an Intruder template is metadata-only). Design: [ADR-25](./docs/adr/adr-025-mcp-materialize-and-discover.md); tests: `tests/mcp-tools.test.js` (10 cases) + the shared tool set in `tests/mcp.test.js`; the MCP server now exposes 25 tools.
 - **MCP tool coverage (2026-11-29):** every one of the 25 MCP tools now has a test that calls it end to end (`tests/mcp-all-tools.test.js` — 23 cases, plus a tool-set guard that fails when a tool is added without a test and a docs guard that fails when a tool is missing from `docs/mcp.md`), and the same sweep runs over the real stdio transport against a throw-away local origin (`docs/demos/mcp-tools-verify.mjs`, 26/26 PASS). The live sweep found two defects: the endpoint-context probe hints still pointed at the removed `send_request mode=flow_baseline` shape (they now name `mutate_flow`), and the stdio server never noticed the client hanging up — `StdioServerTransport` does not watch stdin for EOF, so the process exited with Node's "unsettled top-level await" warning and code 13; `runMcpServer` now closes the transport on stdin EOF (`tests/mcp-stdio.test.js` locks the clean exit).
 - **MCP code mode (2026-12-08):** `run_code` + `get_code_api` turn the 25-tool set into a programmable facade — the model writes one small JavaScript program that loops, filters and aggregates through a `bc.<tool>(args)` stub instead of paying a JSON-RPC round trip per step. The script runs in a throwaway child process that owns no engine state: a `node:vm` realm created with `codeGeneration: { strings: false }` (eval/`new Function` throw, closing the `(function(){}).constructor` escape) inside a process spawned with `--permission --disallow-code-generation-from-strings --max-old-space-size=256` and an empty env — even an escaped script has no fs, no child processes, no worker threads. Every `bc.*` call is a real `tools/call` answered by a mirror `McpServer` over an in-memory transport (`engine/api/code_mode/mirror.js`), so the shared sender, the ADR-9 scope block and the audit trail apply by construction, and a tool registered later is automatically scriptable and guarded. Budgets (30 s wall clock with a SIGKILL backstop, 20 sends, 500 tool calls, 64 KiB output, 16 KiB logs — CLI-tightenable via `--code-*` flags on `bc mcp`) are arithmetic in the parent; a refused send costs nothing. Each run writes one `mcp-run-code` audit entry (script sha256, budgets, call/send counts). Known gaps, stated honestly: `node:vm` is not a security boundary and the permission model does not cover raw network — the operator-visible script is the confirmation card and the child holds no secrets. Design: [docs/code-mode.md](./docs/code-mode.md); decision: [ADR-26](./docs/adr/adr-026-mcp-code-mode-sandbox.md); tests: `tests/code-mode.test.js` (17 cases); demos: `docs/demos/code-mode-lab-verify.mjs` (behavior against a live lab) and `docs/demos/code-mode-exploit-labs.mjs` (Juice Shop login SQLi → JWT → decoder → authenticated API chain, one `run_code` each) over the real stdio transport.
-- **Codebase cleanup (2026-11-29):** dead exports removed (`countIntruderResults`, `deleteIntruderJob`, `PASSIVE_CHECK_IDS`, `MARKER`, `EXPORT_FORMATS` — the last one is now the single source for the REST and MCP export-format enums — `splitMessage`), the `engine/tools/probe/` barrel trimmed to its real public API (`runGetEndpointContext`, `previewOf`, `resolveSendRequest`), stale "chatbot"/"Chat" comments corrected, and the UI typecheck is now fully green (`Markdown.tsx`'s `node.remove()` type error fixed; the component stays as the M11 gate-C proof that model output can never fetch anything).
+- **Codebase cleanup (2026-11-29):** dead exports removed (`countIntruderResults`, `deleteIntruderJob`, `PASSIVE_CHECK_IDS`, `MARKER`, `EXPORT_FORMATS` — the last one is now the single source for the REST and MCP export-format enums — `splitMessage`), the `engine/tools/probe/` barrel trimmed to its real public API (`runGetEndpointContext`, `previewOf`, `resolveSendRequest`), stale "chatbot"/"Chat" comments corrected, and the UI typecheck was made fully green. The old Markdown renderer was later removed together with the Chat UI; the relevant safety property now lives in the MCP client boundary and the engine's scope/audit guards.
 - **Spike deleted (2026-11-12):** `spikes/s1_chatbot_har/` is gone — M8's eval superseded it. Its crawl fixture moved to `data/s1-crawl/` (git-ignored) and the two collection scripts were ported to `docs/demos/m8-eval-collect.mjs` / `m8-eval-collect-testfire.mjs`, so the eval's database stays reproducible. `docs/demos/m8-chat-eval.mjs` now defaults to `data/s1-crawl/s1.sqlite` and exits with a rebuild hint when it is missing.
-- **Next up:** the planned roadmap is complete (M0–M12 + S1 + M8 + M11, Gates A/B/C all PASS) and the post-MVP backlog is closed (the multi-step agent idea ended superseded — ADR-23). The provider retest side-quest closed 2026-11-21 (see the M8 highlights: Cloudflare `gpt-oss-120b` now PASSES the original-15 gate at 93% post-fix; Lemonade `Qwen3.5-4B-GGUF` 67–73% across two runs with plumbing verified, `Bonsai-8B-gguf` 7% and unusable; glm on NIM stays the gate model). **Same day, the cloudflare provider was removed from the architecture** ([ADR-21](./docs/adr/adr-021-remove-cloudflare-provider.md)): quota-bound free tier + perpetual gpt-oss harmony salvage patches outweigh one patched-up model; the chat now runs `nim` + `local` only, and a Playwright pass over the real UI found and fixed the chat model pickers hiding after every model switch (a `{provider}`-wrapper shape mismatch in `ChatTab.tsx`). 2026-11-25 the chat, the active scanner and the autonomous agent were removed from the product ([ADR-23](./docs/adr/adr-023-remove-scanner-and-define-agents.md), superseding ADR-16/ADR-20) — model quality did not justify the surface, and the M11 engine-side guardrails live on as the MCP tool guards. The **MCP server is the AI integration surface** now: ADR-24 POC hand-off, ADR-25 materialize + discovery, the all-tools coverage guards, and 2026-12-08 **code mode** ([ADR-26](./docs/adr/adr-026-mcp-code-mode-sandbox.md)). Project storage was hardened along the way (WAL-safe restore, gc, compaction, retention). Themes and an extension manager are the last items on the section 11 menu.
+- **Next up:** the planned roadmap and the shipped post-MVP items are complete. The remaining menu is themes and an extension manager. **Historical cleanup notes:** The provider retest side-quest closed 2026-11-21 (see the M8 highlights: Cloudflare `gpt-oss-120b` now PASSES the original-15 gate at 93% post-fix; Lemonade `Qwen3.5-4B-GGUF` 67–73% across two runs with plumbing verified, `Bonsai-8B-gguf` 7% and unusable; glm on NIM stays the gate model). **Same day, the cloudflare provider was removed from the architecture** ([ADR-21](./docs/adr/adr-021-remove-cloudflare-provider.md)): quota-bound free tier + perpetual gpt-oss harmony salvage patches outweigh one patched-up model; at that point, the chat ran `nim` + `local` only, and a Playwright pass over the real UI found and fixed the chat model pickers hiding after every model switch (a `{provider}`-wrapper shape mismatch in `ChatTab.tsx`). 2026-11-25 the chat, the active scanner and the autonomous agent were removed from the product ([ADR-23](./docs/adr/adr-023-remove-scanner-and-define-agents.md), superseding ADR-16/ADR-20) — model quality did not justify the surface, and the M11 engine-side guardrails live on as the MCP tool guards. The **MCP server is the AI integration surface** now: ADR-24 POC hand-off, ADR-25 materialize + discovery, the all-tools coverage guards, and 2026-12-08 **code mode** ([ADR-26](./docs/adr/adr-026-mcp-code-mode-sandbox.md)). Project storage was hardened along the way (WAL-safe restore, gc, compaction, retention). Themes and an extension manager are the last items on the section 11 menu.

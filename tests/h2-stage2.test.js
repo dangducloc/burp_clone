@@ -462,7 +462,12 @@ describe("HTTP/2 (backlog, stage 2)", () => {
 				const secondRes = await second;
 				expect(secondRes.status).toBe(0);
 				expect(secondRes.rst).toBe(true);
-				await waitFor(() => listFlows(ctx.db).length === 2);
+				await waitFor(() => {
+					const row = listFlows(ctx.db).find((f) => f.target === "/drop-me");
+					return (
+						row?.state === "aborted" && row.error === "dropped-in-intercept"
+					);
+				});
 				const dropped = listFlows(ctx.db).find((f) => f.target === "/drop-me");
 				expect(dropped?.state).toBe("aborted");
 				expect(dropped?.error).toBe("dropped-in-intercept");

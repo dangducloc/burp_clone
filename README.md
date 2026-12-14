@@ -1,17 +1,32 @@
 # burpclone
 
-Local-first web pentest tool: HTTP(S) MITM proxy + isolated Chromium browser + AI assistant operating through engine-guarded tools.
+Local-first HTTP(S) pentest workbench: MITM proxy, isolated Chromium browser,
+web UI, and an MCP server for external AI clients.
 
-Full roadmap and architecture: [PLAN.md](./PLAN.md) (v5 — core clone first, AI assistant last).
+Full architecture and roadmap: [PLAN.md](./PLAN.md). Architecture decisions:
+[docs/adr/](./docs/adr/README.md).
 
-**Status (2026-11-12):** the whole roadmap shipped — M0–M7, M9, M10, M12, M8 (read-only chatbot) and M11 (write-capable chatbot + guardrails). **Gate A PASS** (2026-10-21, trustworthy proxy), **Gate B PASS** (2026-10-25, clone usable end-to-end without AI), **S1 spike: GO** (2026-11-09, [ADR-S1](./docs/adr/adr-s1-chatbot-go-no-go.md)), **Gate C PASS** (2026-11-11, a tricked agent is still blocked by the engine). 401 tests green, lint + typecheck clean. The S1 spike is deleted; work has moved to the [post-MVP backlog](./PLAN.md#11-post-mvp-backlog).
+**Status (2026-12-13):** the core roadmap is complete. The shipped product is
+the Burp-style clone plus an MCP integration; the built-in Chat, active
+scanner, and autonomous-agent surfaces were removed on 2026-11-25 after they
+proved less useful than the MCP server (ADR-23 and the later cleanup).
+Historical Gates A, B, S1, and C all passed. The current test inventory is
+**514 tests across 45 files**; lint and typecheck are clean. The standard
+parallel and sequential runs pass **514/514**. The MCP stdio lifecycle and
+HTTP/2 intercept tests now wait for their terminal states instead of racing
+batch flushes under loaded workers.
+
+The latest product work is MCP code mode (ADR-26), a portable bundle
+(ADR-15), HTTP/2 through the MITM (ADR-19), and the Repeater redirect chain
+with an opt-in per-send cookie jar.
 
 ## Requirements
 
 - Node.js 24 LTS (pinned via `engines`)
 - pnpm 10
 - Docker (for the practice labs)
-- Chrome for Testing — downloaded automatically by the launcher (no system Chrome needed)
+- Chrome for Testing — downloaded automatically by the launcher; no system
+  Chrome installation is required
 
 ## Quickstart
 
@@ -24,234 +39,269 @@ pnpm typecheck    # tsc --noEmit (validates JSDoc types in engine/)
 pnpm fuzz         # jazzer.js coverage-guided fuzzing of the HTTP parser
 ```
 
-DVWA needs a one-time DB init: open http://localhost:4280, log in `admin/password`, click *Create/Reset Database*.
+DVWA needs a one-time database initialization: open
+<http://localhost:4280>, log in with `admin/password`, then click **Create/Reset
+Database**.
 
 ## Run it
 
-Two ways to start the engine — both write to `data/proxy.sqlite` (created on first run, gitignored):
+Both development entry points write to `data/proxy.sqlite` (created on first
+run and git-ignored):
 
 ```bash
-pnpm bc browser open                      # proxy :8080 + isolated Chrome for Testing + CDP
-pnpm bc browser open http://localhost:3000 # same, pointed at the Juice Shop
-pnpm bc serve                             # proxy :8080 + REST/WS API on :8081 (for the UI)
-pnpm bc serve --ui-dir ui/dist            # same, plus the BUILT UI served from :8081
-pnpm bc mcp                               # MCP server (stdio) over the same project DB
+pnpm bc browser open                       # proxy :8080 + isolated Chrome + CDP
+pnpm bc browser open http://localhost:3000  # the same, pointed at Juice Shop
+pnpm bc serve                              # proxy :8080 + REST/WS API on :8081
+pnpm bc serve --ui-dir ui/dist             # also serve the built UI from :8081
+pnpm bc mcp                                # MCP server over stdio
 ```
 
-`bc browser open` prints the CA SPKI pin it launched Chrome with; the browser profile lives in a temp dir and is deleted when the window closes.
-
-For the web UI (React + Vite on :5175, proxying `/v1` to the API on :8081):
+For the development UI (React + Vite on :5175, proxying `/v1` to the API on
+:8081):
 
 ```bash
 pnpm --filter @burpclone/ui dev
 ```
 
-The UI opens with `bc serve` running; the **Open Browser** button then launches an isolated browser from the same process.
+The UI opens with `bc serve` running. Its **Open Browser** action launches an
+isolated browser from the same engine process.
 
-## M12 features
+## Web UI
 
-| Feature | How to use it |
+The current UI has 12 routeable tools:
+
+| Tool | Purpose |
 | --- | --- |
-| Passive checks | `POST /v1/passive/scan` (optional `ids`, else the newest flows) → `GET /v1/passive/findings?severity=high` |
-| Export | `POST /v1/export` with `{ flow_id, format: "curl" \| "python" }` — byte-exact: base64 body, duplicate headers kept, chunked bodies de-framed |
-| Hooks (observe-only, ADR-14) | `GET/POST /v1/hooks`, `PATCH/DELETE /v1/hooks/:id` — webhooks get a JSON snapshot, credential headers are redacted by default; the config survives a restart |
-| MCP server | `pnpm bc mcp` — stdio server with the same tools as the REST API; out-of-scope sends are refused by the engine and audited. Setup and tool reference: [docs/mcp.md](./docs/mcp.md) |
+| History | Searchable, filterable traffic history with raw/pretty/hex views and WebSocket frame history |
+| Scope | Include/exclude rules enforced by the engine |
+| Match & Replace | RE2-backed request/response rules with ordering and size caps |
+| Intercept | Hold, edit, forward, or drop requests and responses |
+| Repeater | Byte-exact manual requests, tabs, redirect chains, macros, and an optional per-send cookie jar |
+| Intruder | Sniper, Pitchfork, and Cluster Bomb payload automation |
+| Decoder | Base64, hex, URL, HTML entities, gzip, and JWT decoding |
+| Browser | CDP tabs, correlation events, DOM sink reports, and page-to-Repeater handoff |
+| Macros | Extract and replay dynamic values such as CSRF tokens |
+| Sitemap | Full request map derived from recorded traffic |
+| Comparer | Byte-aware request/response comparison |
+| OAST | Out-of-band payload tokens and recorded callbacks |
 
-## Post-MVP backlog
+There is deliberately **no built-in Chat tab** in the current product. AI
+clients integrate through MCP instead.
 
-Work after the roadmap, in the order the backlog is being taken (PLAN §11):
+## Core capabilities
 
-| Item | State | Where |
-| --- | --- | --- |
-| **Cluster Bomb** | done (2026-11-12) | Intruder attack type #3 — one payload set per position, every combination fired, last position fastest. UI: Intruder tab → Cluster bomb; API: `POST /v1/intruder/jobs` with `mode: "clusterbomb"` (migration 010 widens the stored vocabulary) |
-| **WebSocket history** | done (2026-11-12) | An upgraded flow's frames are read in the passthrough tunnel and listed in the History detail (`GET /v1/flows/:id/ws`); live frames arrive over the `ws_message` event |
-| **Packaging** | done (2026-11-12) | `pnpm package` → self-contained bundle + zip (own Node runtime, built UI served by the engine, production deps). Delivered as a portable bundle instead of a single-binary SEA — [ADR-15](./docs/adr/adr-015-portable-bundle-not-sea.md) |
-| **OAST** | done (2026-11-12) | An out-of-band listener with unique payload tokens; every callback is recorded, the reply is inert — [ADR-17](./docs/adr/adr-017-oast-listener.md) |
-| **Browser bridge (MV3)** | done (2026-11-12) | DOM XSS sink reporting + "send this page to Repeater", injected into the managed browser by the launcher — [ADR-18](./docs/adr/adr-018-browser-bridge-extension.md) |
-| **HTTP/2 (stage 1)** | done (2026-11-13) | h2 on both sides of the MITM through `node:http2`, one flow per stream (`fidelity = reconstructed`), h1.1 origins translated, h1.1 clients unchanged — [ADR-19](./docs/adr/adr-019-http2-through-the-mitm.md), which revises [ADR-5](./docs/adr/adr-005-force-http11-in-mvp.md) |
+- **HTTP/1.1 MITM proxy** — a lenient hand-written parser over raw sockets;
+  `parse → serialize` is byte-exact and raw bytes are stored before parsing.
+- **HTTPS interception** — per-SNI leaf certificates, an optional no-MITM
+  list, and an isolated CA that is never installed into the OS trust store.
+- **WebSocket passthrough and history** — frames are observed in both
+  directions without changing a byte on the wire.
+- **HTTP/2** — h2 streams are bridged with `node:http2`; each stream becomes a
+  flow marked `fidelity = reconstructed`, while HTTP/1.1 keeps the byte-exact
+  path.
+- **One request pipeline** — capture, scope, rules, intercept, send, and record
+  share the same sender and audit path.
+- **Two-tier scope** — manually browsed traffic is forwarded and recorded but
+  flagged when out of scope; tool-initiated traffic is hard-blocked before a
+  connection is opened (ADR-9).
+- **Safe response rendering** — response content is text or a sandboxed frame,
+  and the UI shell carries a strict CSP.
+- **Passive checks** — read-only checks for missing security headers, unsafe
+  cookies, and version disclosure. They never send traffic.
+- **Export and project storage** — curl/Python export plus project snapshot
+  save/restore, WAL-safe restore, compaction, retention pruning, and blob GC.
 
-WebSocket history notes: frames are read, never rewritten — a frame the reader
-cannot parse costs a message row, not a byte on the wire. Text, binary, close,
-ping and pong are stored with their direction; fragmented messages are
-reassembled and permessage-deflate payloads are inflated (context takeover
-included). A payload is stored up to 1 MiB (`WS_MAX_MESSAGE_BYTES`) and the
-message carries a `note` when it was truncated or could not be inflated.
-Reading starts at the 101 — the handshake itself is the flow, as always.
+## Repeater redirects and cookie jar
+
+The Repeater can follow redirects and records every hop as its own flow,
+linked with `parent_flow_id`. The UI shows the redirect chain as a hop strip.
+
+The cookie jar is **opt-in and per-send**:
+
+- The first request's existing `Cookie` header seeds the jar.
+- `Set-Cookie` responses are merged with domain/path/Secure matching.
+- The next hop receives the rebuilt `Cookie` header.
+- The first hop's bytes are never rewritten.
+- Nothing persists between sends.
+
+This models a login redirect without turning the tool into a persistent
+credential store.
+
+## MCP integration
+
+`bc mcp` exposes **27 tools** over stdio:
+
+- 11 tools to read stored flows, bodies, sitemap entries, scopes, and passive
+  findings.
+- 9 discovery tools for scope verdicts, audit entries, OAST interactions, DOM
+  sinks, browser events, macros, and Intruder jobs.
+- `mutate_flow` to materialize an exact mutated request without sending it.
+- `send_request` to submit caller-supplied raw requests and
+  `save_poc_to_repeater` to park them for operator review; `crawl_target`
+  separately performs bounded same-origin GETs.
+- `run_passive_scan` and `crawl_target` for bounded traffic analysis.
+- `run_code` and `get_code_api` for code mode.
+
+Every send uses the shared engine sender, so scope enforcement, flow recording,
+and audit logging are identical to the web UI's behavior.
+
+Setup, client configuration, the complete tool reference, and troubleshooting:
+[docs/mcp.md](./docs/mcp.md).
+
+### Code mode
+
+`run_code` lets an MCP client write one small JavaScript program that loops,
+filters, and aggregates through the same tools via a `bc.<tool>(args)` facade.
+The script runs in a short-lived child process that owns no database, browser,
+or engine state. The parent enforces wall-clock, send, tool-call, output, and
+log budgets and writes an audit entry for the run.
+
+Code mode is a risk-reduction and ergonomics feature, not a perfect security
+boundary: `node:vm` is not a sandbox boundary, and Node's permission model
+does not cover raw network access. The script is therefore visible to the
+operator before approval, the child receives no secrets, and every tool call
+and send is audited. See [docs/code-mode.md](./docs/code-mode.md) and
+[ADR-26](./docs/adr/adr-026-mcp-code-mode-sandbox.md).
+
+## HTTP/2
+
+The MITM offers `h2, http/1.1` to the client and negotiates with the origin.
+An h2 stream becomes a flow in History with its request line, decoded headers,
+body, and status. HTTP/1.1 traffic keeps the byte-exact path unchanged.
+
+Important properties:
+
+- **h2 flows are `fidelity = reconstructed`.** Byte-exactness is an HTTP/1.1
+  property; h2 uses frames and HPACK, so the flow records what a reader needs
+  and labels the reconstruction explicitly.
+- **An HTTP/1.1-only origin is translated in place**, so the browser does not
+  fall back to HTTP/1.1.
+- **Match & Replace and Intercept run on the reconstructed HTTP/1.1-shaped
+  message**, while the original bytes remain the source of truth.
+- **Upstream h2 sessions are pooled per origin**, with GOAWAY eviction and an
+  idle timeout.
+- **Request and response trailers are recorded and forwarded.**
+
+The design, stage limits, and live verification are recorded in
+[ADR-19](./docs/adr/adr-019-http2-through-the-mitm.md).
+
+## Browser bridge extension
+
+The browser opened by the launcher loads one unpacked MV3 extension from
+`browser-extension/`. It reports DOM XSS sink assignments and provides
+“send this page to Repeater”. The launcher copies the extension to a
+per-engine-port directory and injects the engine URL, so no extension setup
+is required.
+
+The extension never changes the proxy's traffic path. See
+[ADR-18](./docs/adr/adr-018-browser-bridge-extension.md).
+
+## OAST
+
+The OAST listener hands out URLs with unique payload tokens and records
+callbacks even when their token is unknown. Its response is a fixed inert
+body: it never reflects input, redirects, or executes anything.
+
+```bash
+pnpm bc serve --oast-port 8085
+BC_OAST_BASE_URL=http://host.docker.internal:8085 pnpm bc serve  # Docker lab -> host
+```
+
+The OAST tab manages payloads and callbacks:
+
+```
+POST   /v1/oast/payloads
+GET    /v1/oast/payloads
+GET    /v1/oast/interactions
+DELETE /v1/oast/interactions
+```
+
+This is an HTTP listener, not a DNS server. See
+[ADR-17](./docs/adr/adr-017-oast-listener.md).
 
 ## Packaging
 
 ```bash
-pnpm package                 # build + zip + verify (the script boots the bundle)
+pnpm package                 # build + zip + boot verification
 pnpm package --skip-build    # reuse the existing ui/dist
 pnpm package --no-zip        # folder only
 ```
 
-Output: `dist/burpclone-<version>-<platform>/` plus a zip — its own Node
-runtime, the app sources, the production dependency closure and the built UI,
-which the engine serves itself (`bc serve --ui-dir ui/dist`, traversal-guarded,
-CSP on the shell). Nothing to install: `burpclone.cmd` (or `./burpclone.sh`)
-starts the proxy on :8080 and the API+UI on :8081. The verifier at the end of
-the run checks the API, the UI shell, RE2+SQLite (a scope rule) and the
-sitemap before declaring success.
+Output: `dist/burpclone-<version>-<platform>/` plus a zip. The bundle contains
+its own Node runtime, the application sources, production dependencies, and
+the built UI, which the engine serves with a strict CSP. The verifier boots
+the artifact and checks the API, UI shell, RE2, SQLite, and sitemap before the
+build succeeds.
 
-Measured on win32-x64: 182.8 MB on disk, 65.2 MB zipped. Why not a
-single-binary SEA — `better-sqlite3` and `re2` are native addons, and a SEA
-blob has no module resolution from disk: the details, the two rejected
-alternatives and the size evidence are in
-[ADR-15](./docs/adr/adr-015-portable-bundle-not-sea.md). Consequences worth
-knowing: the bundle is platform-specific by construction, `re2` is the
-locally compiled build patched in, and Chrome for Testing is not bundled (the
-launcher downloads the pinned build on first use).
+Measured on win32-x64: about 183 MB on disk and 65 MB zipped. A single-binary
+SEA is not used because `better-sqlite3` and `re2` are native addons and a SEA
+blob cannot resolve modules from disk. See
+[ADR-15](./docs/adr/adr-015-portable-bundle-not-sea.md).
 
-## HTTP/2
-
-The MITM offers `h2, http/1.1` to the client and negotiates the same choice
-with the origin. An h2 stream becomes a flow in History like any other — one
-row per request, with the request line, the decoded headers, the body and the
-status — and h1.1 traffic keeps the byte-exact path it always had (the ALPN pin
-from ADR-5 is gone; see ADR-19).
-
-Two things worth knowing:
-
-- **h2 flows are `fidelity = reconstructed`.** ADR-2's byte-exactness is an
-  HTTP/1.1 property: h2 has frames and HPACK, not a byte-exact message. The
-  flow stores what a reader needs and says so in the column, instead of
-  pretending. The stack is Node's `http2` (a hand-written HPACK decoder is a
-  parser project of its own, and a wrong one corrupts every header).
-- **An h1.1-only origin is translated in place**, so the browser never has to
-  fall back: pseudo-headers become a request line, hop-by-hop headers are
-  dropped, `:status` becomes a status line.
-
-Stage 1 does **not** apply Match & Replace or Intercept to h2 traffic (they
-rewrite HTTP/1.x bytes), uses one upstream connection per request, and disables
-server push. A browser through the proxy gets h2 for h2 origins — verified live
-against a local h2 origin (its own `fetch()` over h2) and against real ones
-(`www.google.com`, `update.googleapis.com`, `accounts.google.com`).
-
-## Browser bridge (extension)
-
-The browser the launcher opens loads one unpacked MV3 extension
-(`browser-extension/`, `--load-extension` + `--disable-extensions-except`, so
-nothing else rides along). It does the two things the proxy cannot:
-
-- **DOM XSS sinks.** A MAIN-world hook wraps `innerHTML`/`outerHTML`,
-  `insertAdjacentHTML`, `document.write`, indirect `eval` and the
-  `setAttribute` shapes that reach script; hits are batched to
-  `POST /v1/browser/dom-sinks` and listed in **Project → Browser** next to the
-  flow the page most likely belongs to (matched by URL). Values are stored
-  capped at 2048 characters with their true length, 200 reports per frame.
-  Not hooked, on purpose: a *direct* `eval("…")` call, `new Function(…)`,
-  script-element injection and parser-created inline handlers — see
-  [browser-extension/README.md](./browser-extension/README.md).
-- **Send this page to Repeater.** Right-click → *burpclone: send this page to
-  Repeater*, or the popup button: the engine resolves the newest flow the proxy
-  recorded for that URL (`POST /v1/browser/send-to-repeater`) and the UI opens
-  Repeater with it.
-
-The extension reports to the engine that launched the browser: `bc` copies it
-to `data/extension-<api-port>/` and writes `config.json`. Precedence is options
-page → that config → `http://127.0.0.1:8081`. Everything is best-effort — with
-no engine running the reports queue in the worker and a badge shows the
-backlog, and the page behaves exactly as it would without the extension.
-
-## OAST (out-of-band interactions)
-
-Some bugs never show up in the response — blind SSRF, blind command injection,
-XXE, out-of-band deserialization. The OAST tab hands out a URL carrying a
-unique token; if the target ever fetches that URL, the callback lands in the
-tab with its method, path, headers and body.
+## Project maintenance
 
 ```bash
-pnpm bc serve --oast-port 8085                  # listener on 127.0.0.1:8085
-BC_OAST_BASE_URL=http://host.docker.internal:8085 pnpm bc serve   # docker lab -> host
+pnpm bc project save -o project.burpclone
+pnpm bc project restore project.burpclone
+pnpm bc project compact
+pnpm bc project gc
+pnpm bc project prune
 ```
 
-The listener answers every callback with the same inert `text/plain` body: it
-never reflects, redirects or executes anything, so it cannot be turned into a
-reflector or an open redirect by whoever can reach the port. Callbacks whose
-token matches nothing are recorded as well and marked **unknown token** — an
-unexplained callback is still evidence. Bodies are stored up to 64 KiB (1 MiB
-is read, the true length and a truncated flag ride along) and headers are kept
-as pairs, so a repeated header keeps both values.
-
-```
-POST   /v1/oast/payloads            # -> { token, url } to plant
-GET    /v1/oast/payloads            # the generated URLs + the base URL in use
-GET    /v1/oast/interactions        # callbacks, filterable by ?token=
-DELETE /v1/oast/interactions        # clear callbacks (payloads survive)
-```
-
-Two limits worth stating plainly: this is an **HTTP listener, not a DNS
-server** (a payload that only triggers a name lookup will not be seen), and on
-a local setup only targets that can reach the listener call back. The engine
-prints the base URL it hands out — that is the value to change. Details and the
-rejected alternatives: [ADR-17](./docs/adr/adr-017-oast-listener.md).
-
-## Chat (M8, read-only)
-
-The Chat tab asks questions about recorded traffic. Read-only tools only
-(`search_history`, `get_response`, `get_sitemap`, `diff_responses`), every
-tool call audited (`actor = agent`), outputs size-capped and wrapped as
-`<untrusted_http_data>`; credential headers are redacted (Set-Cookie keeps
-its cookie names). Pin flows from History ("+ Chat") as question context.
-
-| Setting (`.env`, loaded by `bc`) | Meaning |
-| --- | --- |
-| `BC_LLM_PROVIDER` | `nim` (default), `local`, or `cloudflare` — all OpenAI-compatible; the chat can switch provider+model at runtime (`GET /v1/chat/providers`, `PUT /v1/chat/model`) |
-| `NVIDIA_API_KEY` | NIM key (the misspelled `NVDIA_NIM_API_KEY` is tolerated) |
-| `BC_NIM_MODEL` | default `z-ai/glm-5.3-flash` (S1's best) |
-| `BC_LOCAL_BASE_URL` / `BC_LOCAL_MODEL` | Ollama/LM Studio endpoint + model (e.g. `qwen3:8b`) |
-| `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` | Workers AI (`/ai/v1`); `BC_CF_MODEL` default `@cf/openai/gpt-oss-120b` |
-| `BC_LLM_TIMEOUT_MS` | default 120000 |
+Project databases, blobs, browser profiles, CA/private keys, and export
+scratch files are git-ignored.
 
 ## Structure
 
-```
+```text
 burpclone/
-  package.json            workspace root, "type": "module"
-  pnpm-workspace.yaml     packages: engine, ui
-  engine/                 @burpclone/engine (JS ESM + JSDoc)
-    bin/         bc.js — CLI: serve, browser open
-    proxy/       listener, connect, tls (ca.js, certs.js), ws_passthrough, upstream
-    http/        parser, model, serializer, decode
-    pipeline/    scope, rules (match & replace), intercept, sender (shared sender)
-    browser/     launcher, cdp, correlate, recorder
-    import/      har
-    store/       migrations/, repo, blobs, batch_writer, bus
-    tools/       decoder, repeater, intruder/, comparer, passive/, export/
-    api/         rest, ws, mcp_server
-  ui/           @burpclone/ui (React + Vite + TypeScript)
-  labs/         docker-compose.yml, tls-terminator.mjs
-  tests/        malformed corpus, golden files, har/, adversarial servers
-  docs/         adr/, demos/
+  package.json              workspace root, "type": "module"
+  pnpm-workspace.yaml       packages: engine, ui
+  engine/                   @burpclone/engine (JS ESM + JSDoc)
+    api/                    REST/WS routes, MCP tools, code mode
+    bin/                    bc CLI
+    browser/                launcher, CDP, correlation, recorder
+    http/                   parser, model, serializer, decoder
+    import/                 HAR import
+    pipeline/               scope, rules, intercept, redirect, cookies, sender
+    project/                snapshot import/export and storage maintenance
+    proxy/                  listener, TLS, HTTP/2 bridge, WebSocket history
+    render/                 safe response rendering
+    store/                  migrations, repository, blobs, batch writer, bus
+    tools/                  Repeater, Intruder, macros, OAST, passive, export
+  ui/                       @burpclone/ui (React + Vite + TypeScript)
+  browser-extension/        unpacked MV3 bridge extension
+  labs/                     Juice Shop, DVWA, local TLS origin
+  scripts/                  packaging and maintenance scripts
+  tests/                    unit, integration, MCP, HTTP/2, and UI tests
+  docs/                     ADRs, demos, MCP and code-mode guides
 ```
-
-Not everything in that tree is implemented yet. These files are still empty `export {}` placeholders, kept in place so the module barrels and directory layout are already correct:
-
-| Placeholder | Real implementation today | Planned |
-| --- | --- | --- |
-| `engine/tools/repeater.js` | `engine/pipeline/sender.js` + `POST /v1/repeater/send` | — (shipped in M6) |
-| `engine/api/ws.js` | `GET /v1/events` in `engine/api/rest.js` | — (shipped in M4) |
-| `engine/proxy/upstream.js` | inline in `engine/proxy/connect.js` | — |
-
-The S1 spike (`spikes/s1_chatbot_har`) has been deleted; its crawl fixture
-lives at `data/s1-crawl/` with rebuild scripts in `docs/demos/`.
-
-CA install/remove (only needed for tools outside the pinned browser): [docs/ca.md](./docs/ca.md).
 
 ## Conventions
 
 - Node.js ESM only: `import`, never `require`; `"type": "module"` everywhere.
-- The engine is plain JS + JSDoc (checked by `tsc --checkJs` in CI); TypeScript is for the UI only (ADR-8).
-- Raw bytes are the source of truth: `parse → serialize` must be byte-exact (ADR-2).
-- Safety lives in the engine, not in prompts (ADR-7): hard scope, confirmation, budgets, audit log.
-- Every module directory under `engine/` has an `index.js` barrel, enforced by `tests/index-files.test.js` (`pnpm test`).
-- Major decisions get an ADR in `docs/adr/`, written when the milestone that implements the decision completes (not upfront); gate outcomes (A, S1, B, C) are recorded there too.
-- Never commit: CA, private keys, browser profiles, DB files, `node_modules` (see `.gitignore`).
-- Dependencies are added per milestone with `pnpm add`.
+- The engine is plain JS + JSDoc, checked by `tsc --checkJs`; TypeScript is
+  for the UI only (ADR-8).
+- Raw bytes are the source of truth: HTTP/1.1 `parse → serialize` is
+  byte-exact (ADR-2).
+- Safety lives in the engine, not in prompts or clients: hard scope, budgets,
+  audit logging, and guarded shared-send paths (ADR-7, ADR-9).
+- Every module directory under `engine/` has an `index.js` barrel, enforced by
+  `tests/index-files.test.js`.
+- Non-test source files under `engine/`, `ui/src/`, and `scripts/` stay under
+  400 lines.
+- Major decisions get an ADR in `docs/adr/`, written when the implementing
+  milestone completes.
+- Never commit the CA, private keys, browser profiles, databases, blobs, or
+  `node_modules`.
 
-## Roadmap
+## Roadmap and remaining backlog
 
-See [PLAN.md](./PLAN.md) for the full detail. Gates: **A** after M2 (proxy: byte-exact + TLS — PASS 2026-10-21), **B** after M7 (clone usable end-to-end without AI — PASS 2026-10-25), **S1 go/no-go** after M12 (chatbot value check — GO 2026-11-09, [ADR-S1](./docs/adr/adr-s1-chatbot-go-no-go.md)), **C** after M11 (agent safety).
+The original roadmap (M0–M12 plus S1/M8/M11) is complete. The post-MVP work
+is also largely complete: cluster bomb, WebSocket history, portable packaging,
+OAST, browser bridge, HTTP/2 stages 1 and 2, MCP discovery/materialization,
+MCP Repeater hand-off, and MCP code mode have shipped.
 
-Architecture decisions and their rationale: [docs/adr/](./docs/adr/README.md).
+The remaining menu is themes and an extension manager. See
+[PLAN.md](./PLAN.md#11-post-mvp-backlog) for the detailed history and
+[PLAN.md](./PLAN.md#12-where-we-are-2026-12-13) for the current state.

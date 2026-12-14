@@ -82,6 +82,9 @@ of scope (ADR-9).
 
 ## Available tools
 
+The server exposes **27 tools** in total: the read and discovery tools below,
+the traffic/state tools, and the two code-mode tools.
+
 ### Read stored data
 
 | Tool | Purpose |
@@ -152,12 +155,19 @@ top-level `return` value (plus `console` output and run statistics) is the
 `run_code` result.
 
 The script runs in a throwaway sandbox child process with no filesystem
-access, no network of its own and no engine state. Budgets are arithmetic,
+access and no engine state. Budgets are arithmetic,
 enforced in the parent: a wall clock (default 30 s, max 120 s), a
 `send_request` budget (default 20, `0` disables sends), a tool-call budget
 (500), and output/log caps. A budget cut returns the partial result with
 `stats.cut` and the reason. Every run writes an `mcp-run-code` audit entry
 with the script's sha256; each send keeps its own `mcp-send` entry.
+
+**Security boundary:** code mode is deliberately treated as hostile code.
+`node:vm` is not a security boundary, and Node's permission model does not
+cover raw network access. The script is therefore visible to the operator
+before approval, the child receives no secrets or engine state, and the
+parent enforces every budget and records the run. See
+[ADR-26](./adr/adr-026-mcp-code-mode-sandbox.md) for the full threat model.
 
 ```json
 {

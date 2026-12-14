@@ -39,7 +39,8 @@ audited as one unit.
 - No general scripting surface for users (no Burp Jython equivalent).
 - No npm/node module access in the sandbox — the facade is the whole world.
 - No streaming/progress notifications in v1; the result comes back at the end.
-- No change to the REST API, chat pipeline, or the existing 28 tools.
+- No change to the REST API or the existing 25 MCP tools; code mode adds two
+  tools, for 27 in total.
 
 ## Decision (summary)
 
@@ -114,10 +115,10 @@ appears in the generated doc.
 | Budget | Default | CLI flag | Rationale |
 | --- | --- | --- | --- |
 | Wall clock per run | 30 s, hard max 120 s | `--code-timeout-ms` | runaway `while(true)` is killed by the parent (`SIGKILL`), never blocks the event loop (ADR-1) |
-| `send_request` calls per run | 20, `0` disables sends | `--code-max-sends` | mirrors the chat session `write_limit` default (ADR-7) |
+| `send_request` calls per run | 20, `0` disables sends | `--code-max-sends` | matches the engine's default write budget (ADR-7) |
 | Tool calls per run | 500 | `--code-max-tool-calls` | bounds loops that only read |
 | Returned result | 64 KiB | `--code-max-output-bytes` | same cap as `get_flow_body` |
-| Console logs | 16 KiB | `--code-max-log-bytes` | same cap as the chat tool-output budget (M8) |
+| Console logs | 16 KiB | `--code-max-log-bytes` | keeps diagnostic output bounded independently of the result |
 
 Exceeded budgets do not kill the run silently: the parent stops executing
 further facade calls (the stub rejects), returns the partial result with

@@ -3,6 +3,11 @@
 - Status: Accepted
 - Date: 2026-11-12 (post-MVP backlog)
 
+> **Current-state note (2026-12-12):** the original bundle included the
+> then-existing `engine/` and `agent/` workspaces. The Chat/agent workspace was
+> later removed, so the packaging script now deploys and copies `engine/` only.
+> The portable-bundle decision and native-addon constraints are unchanged.
+
 ## Context
 
 PLAN §11 listed *single-binary packaging (Node SEA)*. Two properties of this

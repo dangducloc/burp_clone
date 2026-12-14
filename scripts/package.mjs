@@ -14,7 +14,7 @@
 //
 // What lands in dist/burpclone-<version>-<platform>/:
 //   node.exe            this machine's Node (runtime, no install needed)
-//   engine/  agent/     the app sources (plain JS ESM — nothing to compile)
+//   engine/              the app sources (plain JS ESM — nothing to compile)
 //   ui/dist             the built UI, served by the engine (--ui-dir)
 //   node_modules        production dependency closure, symlinks materialized
 //   burpclone.cmd/.sh   launchers
@@ -159,7 +159,7 @@ if (!existsSync(join(uiDist, "index.html"))) {
 step("resolve the production dependency closure (pnpm deploy)");
 rmSync(stagingDir, { recursive: true, force: true });
 mkdirSync(stagingDir, { recursive: true });
-for (const pkg of ["engine", "agent"]) {
+for (const pkg of ["engine"]) {
 	// --ignore-scripts: this machine's toolchain is not assumed. The native
 	// binaries are patched in below instead of being rebuilt.
 	pnpm(
@@ -189,7 +189,7 @@ mkdirSync(bundleDir, { recursive: true });
 const skipNodeModules = (/** @type {string} */ source) =>
 	!source.includes("node_modules");
 
-for (const pkg of ["engine", "agent"]) {
+for (const pkg of ["engine"]) {
 	cpSync(join(ROOT, pkg), join(bundleDir, pkg), {
 		recursive: true,
 		filter: skipNodeModules,
@@ -256,8 +256,9 @@ writeLauncher(
 		"Contains its own Node runtime; nothing to install. State (the project",
 		"database, the CA, downloaded browsers) lands in ./data next to this file.",
 		"",
-		"LLM keys for the chat: copy a .env next to burpclone.cmd (the engine",
-		"loads .env from its working directory) — see README.md.",
+		"MCP: run <bundle-node> engine/bin/bc.js mcp --db data/proxy.sqlite from",
+		"this directory (node.exe on Windows, ./node elsewhere); see the bundled",
+		"README for the MCP entry point.",
 		"",
 		"Data overrides: --proxy-port, --api-port, --db <path>.",
 		"",

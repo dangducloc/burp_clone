@@ -5,8 +5,9 @@
 
 ## Context
 
-The Chat write path was removed (ADR-23), but the engine half of ADR-22's
-structured probing survived in `engine/tools/probe/`: insertion-point
+The Chat write path was removed in the 2026-11-25 Chat/agent cleanup, but
+the engine half of ADR-22's structured probing survived in
+`engine/tools/probe/`: insertion-point
 extraction, form parsing, baseline loading and byte materialization. Nothing
 called it any more — the code was dead, and the only way for an MCP client to
 build a probe was to hand-encode base64.
@@ -28,9 +29,10 @@ read-only discovery tools over stored state.**
 - `mutate_flow` names a recorded flow and ONE mutation (`set_point` or
   `set_form`) and returns the exact wire bytes. It opens no connection,
   records no flow and writes no audit entry — it is not a write tool.
-- `send_request` and `save_poc_to_repeater` stay the only two tools that can
-  put bytes on the wire or in the operator's Repeater. Both enforce the
-  ADR-9 scope block in the engine.
+- `send_request` and `save_poc_to_repeater` are the tools for caller-supplied
+  request bytes: one sends them, and the other parks them in the operator's
+  Repeater. Both enforce the ADR-9 scope block in the engine.
+  `crawl_target` remains a separate bounded same-origin GET path.
 - The discovery tools (`check_scope`, `list_audit_entries`,
   `list_oast_payloads`, `list_oast_interactions`, `list_dom_sinks`,
   `list_browser_events`, `list_macros`, `list_intruder_jobs`,

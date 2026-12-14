@@ -228,7 +228,10 @@ async function request(path, opts = {}) {
 	const dropHold = intercept.list().find((i) => i.kind === "request");
 	intercept.drop(dropHold?.id ?? 0);
 	const res2 = await second;
-	await waitFor(() => listFlows(db).some((f) => f.target === "/dropped"));
+	await waitFor(() => {
+		const row = listFlows(db).find((f) => f.target === "/dropped");
+		return row?.state === "aborted" && row.error === "dropped-in-intercept";
+	});
 	const dropped = listFlows(db).find((f) => f.target === "/dropped");
 	check(
 		"a dropped request RSTs the stream and is recorded aborted",
