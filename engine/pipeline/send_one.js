@@ -22,6 +22,11 @@ import {
 	listScopeRules,
 	recordFlowText,
 } from "../store/repo.js";
+import {
+	auditNetworkRequest,
+	consumeNetworkRequest,
+	resolveExecutionContext,
+} from "./execution.js";
 import { matchScope } from "./scope.js";
 import {
 	AbortedError,
@@ -42,6 +47,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
  * @param {number | null} [opts.parentFlowId] - redirect chain linking
  * @param {number} [opts.timeoutMs]
  * @param {AbortSignal} [opts.signal] - aborts the send; the flow ends `aborted`
+ * @param {import("./execution.js").ExecutionContext} [opts.execution]
  * @param {"http" | "https"} [opts.scheme] - caller's scheme hint (e.g. from a
  *   captured flow); the request's own bytes always win when they state one
  * @param {number} [opts.port] - caller's port hint, used only when the
@@ -53,7 +59,8 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 export async function sendOne(opts) {
 	const { db, raw, source } = opts;
 	const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-	const signal = opts.signal;
+	const execution = resolveExecutionContext(opts.execution, source);
+	const signal = opts.signal ?? execution.signal;
 
 	if (findHeadEnd(raw) === -1) {
 		throw new InvalidRequestError(
@@ -111,10 +118,14 @@ export async function sendOne(opts) {
 		throw new OutOfScopeError(routedTarget);
 	}
 
-	// already aborted before anything was opened — no flow, no connection
+	// already aborted before anything was opened — no flow, no budget spent
 	if (signal?.aborted) {
 		throw new AbortedError();
 	}
+
+	// Budget is charged only after scope succeeds and before a socket exists.
+	// Every redirect hop comes through this same gate.
+	consumeNetworkRequest(db, execution, routedTarget);
 
 	const startedAt = Date.now();
 	const wire = serializeForwardedRequest(req);
@@ -236,6 +247,7 @@ export async function sendOne(opts) {
 					? null
 					: findHeader(resHeadParsed.headers, "content-type"),
 		});
+		auditNetworkRequest(db, execution, flowId, { status });
 		recordFlowText(db, flowId, {
 			host: routedTarget.host,
 			target: routedTarget.path,
@@ -297,6 +309,10 @@ export async function sendOne(opts) {
 			state: aborted ? "aborted" : "error",
 			error: reason,
 			durationMs: Date.now() - startedAt,
+		});
+		auditNetworkRequest(db, execution, flowId, {
+			status: null,
+			error: reason,
 		});
 		emitFlowEvent({
 			kind: "done",

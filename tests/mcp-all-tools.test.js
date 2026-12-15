@@ -126,6 +126,34 @@ async function origin() {
 	return /** @type {import("node:net").AddressInfo} */ (server.address()).port;
 }
 
+/** A page whose two links both reset the connection. */
+async function deadLinkOrigin() {
+	const server = http.createServer((req, res) => {
+		if (req.url === "/") {
+			const body = "<a href='/dead1'>one</a><a href='/dead2'>two</a>";
+			res.socket?.end(
+				Buffer.from(
+					`HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+					"latin1",
+				),
+			);
+			return;
+		}
+		req.socket.resetAndDestroy();
+	});
+	await new Promise((resolve) =>
+		server.listen(0, "127.0.0.1", () => resolve(undefined)),
+	);
+	cleanups.push(
+		() =>
+			new Promise((resolve) => {
+				server.closeAllConnections?.();
+				server.close(() => resolve(undefined));
+			}),
+	);
+	return /** @type {import("node:net").AddressInfo} */ (server.address()).port;
+}
+
 /**
  * @param {{ hostRegex?: string }} [opts]
  */
@@ -439,6 +467,24 @@ describe("traffic tools", () => {
 		expect(parsed.results.some((row) => row.url.endsWith("/page2"))).toBe(true);
 		// the crawl is recorded like any other traffic
 		expect(listFlows(db).length).toBe(parsed.crawled);
+		await client.close();
+	});
+
+	it("crawl_target counts failed attempts toward max_pages", async () => {
+		const port = await deadLinkOrigin();
+		const { client, db } = await makeClient();
+		const out = await call(client, "crawl_target", {
+			target_url: `http://127.0.0.1:${port}/`,
+			max_depth: 2,
+			max_pages: 2,
+		});
+		expect(out.isError).toBe(false);
+		expect(out.json.attempted).toBe(2);
+		expect(out.json.crawled).toBe(1);
+		expect(out.json.errors).toHaveLength(1);
+		const targets = listFlows(db).map((flow) => flow.target);
+		expect(targets).toContain("/dead1");
+		expect(targets).not.toContain("/dead2");
 		await client.close();
 	});
 

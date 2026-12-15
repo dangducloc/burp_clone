@@ -5,7 +5,11 @@ import { decodeContent, unchunk } from "../http/decode.js";
 import { findHeader } from "../http/model.js";
 import { findHeadEnd, parseRequest, parseResponse } from "../http/parser.js";
 import { isValidHookUrl } from "../pipeline/hooks.js";
-import { InvalidRequestError, OutOfScopeError } from "../pipeline/sender.js";
+import {
+	InvalidRequestError,
+	NetworkBudgetError,
+	OutOfScopeError,
+} from "../pipeline/sender.js";
 import { getFlow, getFlowBody } from "../store/repo.js";
 import { MacroError } from "../tools/macro/manager.js";
 import { WS_OPCODE_NAMES } from "./rest_schemas.js";
@@ -154,6 +158,12 @@ export function sendFailure(reply, err) {
 			path: err.target.path,
 		});
 	}
+	if (err instanceof NetworkBudgetError) {
+		return reply.code(429).send({
+			error: "network-budget-exceeded",
+			message: err.message,
+		});
+	}
 	if (err instanceof InvalidRequestError) {
 		return reply
 			.code(400)
@@ -172,6 +182,7 @@ export function sendFailure(reply, err) {
  * @property {string} [tempDir] - directory for temporary project export/import
  *   files; when absent the blob directory is used (older embedders)
  * @property {number} [bodyLimit]
+ * @property {import("./auth.js").ApiAuthOptions} auth - per-run local API credentials
  * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string, debugPort?: number | null }>, tabs?: () => Array<{ targetId: string, url: string, title: string }> }} [browser]
  *   provided by embedders (bc serve) so the UI's Open Browser button works;
  *   without it the endpoint answers 501; `tabs` exposes the live M7 CDP

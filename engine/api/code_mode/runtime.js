@@ -30,7 +30,7 @@ const FRAME_LIMIT = 1024 * 1024;
  * --code-timeout-ms …`).
  * @typedef {Object} CodeModeCaps
  * @property {number} timeoutMs wall clock for a run
- * @property {number} maxSends send_request calls per run (0 disables sends)
+ * @property {number} maxSends actual network requests per run (0 disables sends)
  * @property {number} maxToolCalls total bc.* calls per run
  * @property {number} maxOutputBytes returned result cap
  * @property {number} maxLogBytes console log cap
@@ -49,7 +49,8 @@ export const CODE_MODE_DEFAULTS = {
  * @typedef {Object} RunScriptOptions
  * @property {string} code
  * @property {number} timeoutMs
- * @property {number} maxSends
+ * @property {import("../../pipeline/execution.js").ExecutionContext} execution
+ * @property {() => void} [abort]
  * @property {number} maxToolCalls
  * @property {number} maxOutputBytes
  * @property {number} maxLogBytes
@@ -91,7 +92,8 @@ export async function runScript(opts) {
 		let logBytes = 0;
 		let logsCut = false;
 		let toolCalls = 0;
-		let sendCalls = 0;
+		/** @type {Set<Promise<unknown>>} */
+		const pending = new Set();
 		/** @type {string | undefined} */
 		let cutReason;
 		let stderrTail = "";
@@ -123,26 +125,34 @@ export async function runScript(opts) {
 			if (finished) return;
 			finished = true;
 			clearTimeout(timer);
+			// Stop accepting new work, abort network already dispatched through
+			// the mirror, then wait for its terminal cleanup before returning.
+			opts.abort?.();
 			try {
 				child.kill("SIGKILL");
 			} catch {
 				// already gone — the exit handler only cleans up now
 			}
-			resolve({
-				ok: outcome.ok,
-				...(outcome.spawn_failed ? { spawn_failed: true } : {}),
-				...(outcome.error !== undefined ? { error: outcome.error } : {}),
-				...(outcome.value !== undefined ? { value: outcome.value } : {}),
-				logs,
-				stats: {
-					duration_ms: Date.now() - started,
-					tool_calls: toolCalls,
-					send_calls: sendCalls,
-					cut: cutReason !== undefined || logsCut,
-					...(cutReason !== undefined ? { cut_reason: cutReason } : {}),
-					...(logsCut ? { logs_cut: true } : {}),
-					...(stderrTail !== "" ? { stderr: stderrTail } : {}),
-				},
+			void Promise.allSettled([...pending]).then(() => {
+				const finalCutReason = cutReason ?? opts.execution.cutReason;
+				resolve({
+					ok: outcome.ok,
+					...(outcome.spawn_failed ? { spawn_failed: true } : {}),
+					...(outcome.error !== undefined ? { error: outcome.error } : {}),
+					...(outcome.value !== undefined ? { value: outcome.value } : {}),
+					logs,
+					stats: {
+						duration_ms: Date.now() - started,
+						tool_calls: toolCalls,
+						send_calls: opts.execution.networkRequests,
+						cut: finalCutReason !== undefined || logsCut,
+						...(finalCutReason !== undefined
+							? { cut_reason: finalCutReason }
+							: {}),
+						...(logsCut ? { logs_cut: true } : {}),
+						...(stderrTail !== "" ? { stderr: stderrTail } : {}),
+					},
+				});
 			});
 		}
 
@@ -260,19 +270,14 @@ export async function runScript(opts) {
 				return;
 			}
 			toolCalls++;
-			if (msg.tool === "send_request" && sendCalls >= opts.maxSends) {
-				markCut(`send budget exhausted (${opts.maxSends})`);
-				reject(cutReason ?? "send budget exhausted");
-				return;
-			}
-			if (msg.tool === "send_request") sendCalls++;
 			/** @type {Record<string, unknown>} */
 			const args =
 				typeof msg.args === "object" && msg.args !== null
 					? /** @type {Record<string, unknown>} */ (msg.args)
 					: {};
-			opts
-				.callTool(msg.tool, args)
+			const call = opts.callTool(msg.tool, args);
+			pending.add(call);
+			call
 				.then((res) => {
 					if (res.isError) {
 						reply({ ok: false, error: res.text });
@@ -289,7 +294,8 @@ export async function runScript(opts) {
 						ok: false,
 						error: err instanceof Error ? err.message : String(err),
 					});
-				});
+				})
+				.finally(() => pending.delete(call));
 		}
 
 		/**

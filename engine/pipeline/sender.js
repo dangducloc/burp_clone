@@ -4,6 +4,7 @@ import {
 	storeFromResponse,
 	withCookieHeader,
 } from "./cookies.js";
+import { resolveExecutionContext } from "./execution.js";
 import { DEFAULT_MAX_REDIRECTS, nextHop } from "./redirect.js";
 import { AbortedError } from "./send_errors.js";
 import { sendOne } from "./send_one.js";
@@ -56,6 +57,8 @@ export { sendOne } from "./send_one.js";
  * @param {number} [opts.maxRedirects]
  * @param {number} [opts.timeoutMs]
  * @param {AbortSignal} [opts.signal] - aborts the send (and any follow-up hop)
+ * @param {import("./execution.js").ExecutionContext} [opts.execution] -
+ *   engine-owned actor/run/budget/cancellation context
  * @param {"http" | "https"} [opts.scheme] - first-hop scheme hint; the
  *   request's own bytes win when they state a scheme
  * @param {number} [opts.port] - first-hop port hint, used only when the
@@ -66,6 +69,8 @@ export { sendOne } from "./send_one.js";
  */
 export async function sendRaw(opts) {
 	const source = opts.source ?? "repeater";
+	const execution = resolveExecutionContext(opts.execution, source);
+	const signal = opts.signal ?? execution.signal;
 	let raw = opts.raw;
 	let parentFlowId = null;
 	/** @type {number[]} */
@@ -87,7 +92,7 @@ export async function sendRaw(opts) {
 	};
 
 	for (let i = 0; i <= (opts.maxRedirects ?? DEFAULT_MAX_REDIRECTS); i++) {
-		if (opts.signal?.aborted) {
+		if (signal?.aborted) {
 			throw new AbortedError();
 		}
 		last = await sendOne({
@@ -96,7 +101,8 @@ export async function sendRaw(opts) {
 			raw,
 			source,
 			parentFlowId,
-			signal: opts.signal,
+			signal,
+			execution,
 			timeoutMs: opts.timeoutMs,
 			...(opts.hooks !== undefined ? { hooks: opts.hooks } : {}),
 			// hop 1: the caller's hints (a captured flow's scheme/port); later

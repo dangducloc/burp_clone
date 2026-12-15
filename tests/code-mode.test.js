@@ -21,16 +21,20 @@ afterEach(async () => {
 
 /**
  * A minimal local origin to send against.
+ * @param {number} [delayMs] optional response delay for cancellation tests
  * @returns {Promise<number>} the port
  */
-async function origin() {
+async function origin(delayMs = 0) {
 	const server = http.createServer((_req, res) => {
-		res.socket?.end(
-			Buffer.from(
-				"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok",
-				"latin1",
-			),
-		);
+		const answer = () =>
+			res.socket?.end(
+				Buffer.from(
+					"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok",
+					"latin1",
+				),
+			);
+		if (delayMs > 0) setTimeout(answer, delayMs);
+		else answer();
 	});
 	await new Promise((resolve) =>
 		server.listen(0, "127.0.0.1", () => resolve(undefined)),
@@ -163,6 +167,10 @@ describe("code mode", () => {
 		const audit = listAuditEntries(db);
 		expect(audit.some((e) => e.action === "mcp-send")).toBe(true);
 		expect(audit.some((e) => e.action === "mcp-run-code")).toBe(true);
+		const requestAudit = audit.find((e) => e.action === "network-request");
+		expect(requestAudit).toBeDefined();
+		expect(requestAudit?.flow_id).toBe(listFlows(db)[0]?.id);
+		expect(requestAudit?.params).toContain('"run_id"');
 		await client.close();
 	});
 
@@ -225,6 +233,27 @@ describe("code mode", () => {
 		await client.close();
 	});
 
+	it("max_sends: 0 also disables crawl network traffic", async () => {
+		const port = await origin();
+		const { client, db } = await makeClient();
+		const payload = await runCode(
+			client,
+			`const r = await bc.crawl_target({
+				 target_url: "http://127.0.0.1:${port}/",
+				 max_pages: 1,
+			 });
+			 return { ok: r.ok, cut: r.data.cut, attempted: r.data.attempted };`,
+			{ max_sends: 0 },
+		);
+		expect(payload.result).toEqual({ ok: true, cut: true, attempted: 1 });
+		expect(payload.stats.send_calls).toBe(0);
+		expect(listFlows(db)).toHaveLength(0);
+		expect(
+			listAuditEntries(db).some((e) => e.action === "network-budget-exceeded"),
+		).toBe(true);
+		await client.close();
+	});
+
 	it("the tool-call budget caps loops that only read", async () => {
 		const { client } = await makeClient({ codeMode: { maxToolCalls: 3 } });
 		const payload = await runCode(
@@ -250,6 +279,35 @@ describe("code mode", () => {
 		expect(payload.ok).toBe(false);
 		expect(payload.error).toContain("timeout after 1000ms");
 		expect(payload.stats.cut).toBe(true);
+		await client.close();
+	});
+
+	it("timeout aborts in-flight sends and waits for terminal flow state", {
+		timeout: 10000,
+	}, async () => {
+		const port = await origin(5000);
+		const { client, db } = await makeClient();
+		const payload = await runCode(
+			client,
+			`const r = await bc.send_request({
+				 request_b64: Buffer.from("GET /slow HTTP/1.1\\r\\nHost: 127.0.0.1:${port}\\r\\n\\r\\n", "latin1").toString("base64"),
+				 port: ${port},
+				 timeout_ms: 10000,
+			 });
+			 return r;`,
+			{ timeout_ms: 1000 },
+		);
+		expect(payload.ok).toBe(false);
+		expect(payload.error).toContain("timeout after 1000ms");
+		const flows = listFlows(db);
+		expect(flows).toHaveLength(1);
+		expect(flows[0]?.state).toBe("aborted");
+		expect(flows[0]?.target).toBe("/slow");
+		expect(
+			listAuditEntries(db).some((e) => e.action === "network-request"),
+		).toBe(true);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(listFlows(db)).toHaveLength(1);
 		await client.close();
 	});
 

@@ -13,6 +13,16 @@ export class OutOfScopeError extends Error {
 	}
 }
 
+/** Thrown when the execution context has no network requests left. */
+export class NetworkBudgetError extends Error {
+	/** @param {number} maxRequests */
+	constructor(maxRequests) {
+		super(`network request budget exhausted (${maxRequests})`);
+		this.name = "NetworkBudgetError";
+		this.maxRequests = maxRequests;
+	}
+}
+
 /** Thrown when a request cannot be routed at all. */
 export class InvalidRequestError extends Error {
 	/**

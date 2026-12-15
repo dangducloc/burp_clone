@@ -15,6 +15,10 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import {
+	createExecutionContext,
+	runWithExecutionContext,
+} from "../../pipeline/execution.js";
 import { addAuditEntry } from "../../store/repo.js";
 import { errorResult, jsonResult } from "../mcp_result.js";
 import { buildFacadeDoc } from "./facade_doc.js";
@@ -135,6 +139,13 @@ export function registerCodeModeTools(server, { db, blobStore, codeMode }) {
 				);
 				const maxSends = Math.min(max_sends ?? caps.maxSends, caps.maxSends);
 				const sha256 = createHash("sha256").update(code).digest("hex");
+				const controller = new AbortController();
+				const execution = createExecutionContext({
+					actor: "agent",
+					source: "code-mode",
+					maxRequests: maxSends,
+					signal: controller.signal,
+				});
 
 				const client = await mirror;
 				/** @type {import("./runtime.js").RunResult} */
@@ -143,13 +154,16 @@ export function registerCodeModeTools(server, { db, blobStore, codeMode }) {
 					out = await runScript({
 						code,
 						timeoutMs,
-						maxSends,
+						execution,
+						abort: () => controller.abort(),
 						maxToolCalls: caps.maxToolCalls,
 						maxOutputBytes: caps.maxOutputBytes,
 						maxLogBytes: caps.maxLogBytes,
 						callTool: async (name, args) => {
 							try {
-								const res = await client.callTool({ name, arguments: args });
+								const res = await runWithExecutionContext(execution, () =>
+									client.callTool({ name, arguments: args }),
+								);
 								const text =
 									/** @type {{ content?: Array<{ text?: string }> }} */ (res)
 										.content?.[0]?.text ?? "";

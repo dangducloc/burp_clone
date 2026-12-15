@@ -7,6 +7,7 @@ import { findHeader } from "../http/model.js";
 import { parseResponse } from "../http/parser.js";
 import {
 	InvalidRequestError,
+	NetworkBudgetError,
 	OutOfScopeError,
 	sendRaw,
 } from "../pipeline/sender.js";
@@ -270,8 +271,11 @@ export function registerActiveTools(server, { db, blobStore }) {
 			const queue = [{ url: target_url, depth: 0 }];
 			const crawled = [];
 			const failed = [];
+			let attempts = 0;
+			let budgetCut = false;
 
-			while (queue.length > 0 && crawled.length < max_pages) {
+			// max_pages bounds every network attempt, not just successful pages.
+			while (queue.length > 0 && attempts < max_pages) {
 				const item = queue.shift();
 				if (item === undefined) continue;
 				const { url, depth } = item;
@@ -280,6 +284,7 @@ export function registerActiveTools(server, { db, blobStore }) {
 
 				const parsed = new URL(url);
 				if (parsed.origin !== start.origin) continue;
+				attempts += 1;
 
 				try {
 					const scheme = parsed.protocol === "https:" ? "https" : "http";
@@ -321,6 +326,10 @@ export function registerActiveTools(server, { db, blobStore }) {
 						url,
 						error: err instanceof Error ? err.message : String(err),
 					});
+					if (err instanceof NetworkBudgetError) {
+						budgetCut = true;
+						break;
+					}
 				}
 			}
 
@@ -331,9 +340,16 @@ export function registerActiveTools(server, { db, blobStore }) {
 						text: JSON.stringify(
 							{
 								target: target_url,
+								attempted: attempts,
 								crawled: crawled.length,
 								results: crawled,
 								...(failed.length > 0 ? { errors: failed } : {}),
+								...(budgetCut
+									? {
+											cut: true,
+											cut_reason: "network request budget exhausted",
+										}
+									: {}),
 							},
 							null,
 							2,
