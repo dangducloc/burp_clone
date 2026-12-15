@@ -9,7 +9,10 @@ function subDirs(dir) {
 	return readdirSync(dir, { withFileTypes: true })
 		.filter(
 			(e) =>
-				e.isDirectory() && e.name !== "node_modules" && !e.name.startsWith("."),
+				e.isDirectory() &&
+				e.name !== "node_modules" &&
+				e.name !== "dist" &&
+				!e.name.startsWith("."),
 		)
 		.map((e) => join(dir, e.name));
 }
