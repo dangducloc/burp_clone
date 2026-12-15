@@ -1,9 +1,12 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApiApp } from "../../engine/api/rest.js";
 import { BlobStore } from "../../engine/store/blobs.js";
 import { listFlows, openDb, searchFlows } from "../../engine/store/repo.js";
+import {
+	createApiTestApp,
+	TEST_API_CREDENTIAL,
+} from "../../tests/helpers/api.js";
 
 // M2b demo: HAR import end-to-end. Starts the engine API with POST /v1/import
 // on a random localhost port, imports a HAR over real HTTP (default: the
@@ -21,7 +24,7 @@ const db = openDb(join(dir, "project.db"));
 const blobs = new BlobStore(join(dir, "blobs"));
 
 // 2. the API app, listening like the real engine will
-const app = createApiApp({ db, blobStore: blobs });
+const app = createApiTestApp({ db, blobStore: blobs });
 await app.listen({ port: 0, host: "127.0.0.1" });
 const addr = /** @type {{ port: number }} */ (app.server.address());
 console.log(`api listening on http://127.0.0.1:${addr.port}`);
@@ -30,7 +33,10 @@ console.log(`api listening on http://127.0.0.1:${addr.port}`);
 const har = readFileSync(harPath, "utf8");
 const res = await fetch(`http://127.0.0.1:${addr.port}/v1/import`, {
 	method: "POST",
-	headers: { "content-type": "application/json" },
+	headers: {
+		"content-type": "application/json",
+		authorization: `Bearer ${TEST_API_CREDENTIAL}`,
+	},
 	body: har,
 });
 console.log(`POST /v1/import (${harPath}) -> ${res.statusCode}`);

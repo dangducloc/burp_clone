@@ -1,7 +1,7 @@
 # Burpclone Phase 2 — Trustworthy Investigation Workbench
 
 **Date:** 2026-12-14  
-**Status:** Proposed  
+**Status:** Stage 0 complete (Gate A PASS); Stage 1 proposed
 **Supersedes:** no historical document; `PLAN.md` remains the delivery history  
 **Product direction:** finish the safety and correctness contract first, then
 differentiate burpclone through evidence, retest, and hand-off workflows
@@ -247,16 +247,22 @@ For crawl:
 - Out-of-scope refusal opens no socket and does not consume network budget.
 - Redirect hops consume their own request budget and are audited individually.
 
-## Gate A — Safety PASS
+## Gate A — Safety **PASS (2026-12-15)**
 
-Gate A requires all Stage 0 regression tests, the full existing suite, lint,
-and typecheck to pass. A demonstration against a **local lab only** must show:
+All Stage 0 regression tests, the full suite (**509 tests across 45 files**),
+lint, and typecheck pass. `docs/demos/stage0-verify.mjs` passes all 12 checks
+against **local origins only**, proving:
 
 1. one macro execution per Repeater Send;
 2. no credentials at a second in-scope redirect origin;
 3. rejected hostile REST/WS origins;
 4. zero network requests from read-only code mode, including crawl;
 5. no in-flight side effects after code-mode cancellation.
+
+Design records: [ADR-27](./docs/adr/adr-027-local-api-trust-boundary.md) and
+[ADR-28](./docs/adr/adr-028-shared-network-execution-context.md). The portable
+bundle also passes `pnpm package --skip-build --no-zip`, including authenticated
+API/UI, RE2, SQLite, and sitemap verification.
 
 ---
 

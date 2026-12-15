@@ -8,17 +8,35 @@
 //
 // It needs a configured provider (GET /v1/chat/provider). When it reports
 // the stale-code error below, restart the engine (Ctrl+C, pnpm start).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const base = process.env.BC_API_BASE ?? "http://127.0.0.1:8081";
+const apiPort = Number(new URL(base).port || 8081);
+let credential = process.env.BC_API_TOKEN;
+if (credential === undefined) {
+	try {
+		const runtime = JSON.parse(
+			readFileSync(join("data", "runtime", `api-${apiPort}.json`), "utf8"),
+		);
+		credential = runtime.credential;
+	} catch {
+		credential = undefined;
+	}
+}
+const authorization =
+	credential === undefined ? {} : { authorization: `Bearer ${credential}` };
 
 /** @param {string} path @param {{ method?: string, body?: unknown }} [opts] */
 async function call(path, opts = {}) {
 	const res = await fetch(`${base}${path}`, {
 		method: opts.method ?? "GET",
-		headers:
-			opts.body === undefined
-				? undefined
-				: { "content-type": "application/json" },
+		headers: {
+			...authorization,
+			...(opts.body === undefined
+				? {}
+				: { "content-type": "application/json" }),
+		},
 		body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
 	});
 	const text = await res.text();

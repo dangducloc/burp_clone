@@ -6,19 +6,16 @@ web UI, and an MCP server for external AI clients.
 Full architecture and roadmap: [PLAN.md](./PLAN.md). Architecture decisions:
 [docs/adr/](./docs/adr/README.md).
 
-**Status (2026-12-13):** the core roadmap is complete. The shipped product is
-the Burp-style clone plus an MCP integration; the built-in Chat, active
-scanner, and autonomous-agent surfaces were removed on 2026-11-25 after they
-proved less useful than the MCP server (ADR-23 and the later cleanup).
-Historical Gates A, B, S1, and C all passed. The current test inventory is
-**514 tests across 45 files**; lint and typecheck are clean. The standard
-parallel and sequential runs pass **514/514**. The MCP stdio lifecycle and
-HTTP/2 intercept tests now wait for their terminal states instead of racing
-batch flushes under loaded workers.
+**Status (2026-12-15):** the core roadmap is complete and Phase 2 Stage 0 has
+passed Gate A. The shipped product is the Burp-style clone plus an MCP
+integration; the built-in Chat, active scanner, and autonomous-agent surfaces
+remain removed. Historical Gates A, B, S1, and C all passed. The current test
+inventory is **509 tests across 45 files**; lint and typecheck are clean.
 
-The latest product work is MCP code mode (ADR-26), a portable bundle
-(ADR-15), HTTP/2 through the MITM (ADR-19), and the Repeater redirect chain
-with an opt-in per-send cookie jar.
+The latest work closes the local REST/WS trust boundary (ADR-27), centralizes
+actual network budgets/audit/cancellation in the shared sender (ADR-28), runs
+macros exactly once per Repeater Send, and strips credentials on cross-origin
+redirects. See [PLAN.phase2.md](./PLAN.phase2.md) for the next stages.
 
 ## Requirements
 
@@ -52,7 +49,7 @@ run and git-ignored):
 pnpm bc browser open                       # proxy :8080 + isolated Chrome + CDP
 pnpm bc browser open http://localhost:3000  # the same, pointed at Juice Shop
 pnpm bc serve                              # proxy :8080 + REST/WS API on :8081
-pnpm bc serve --ui-dir ui/dist             # also serve the built UI from :8081
+pnpm bc serve --ui-dir ui/dist --open-ui   # serve + open the authenticated UI
 pnpm bc mcp                                # MCP server over stdio
 ```
 
@@ -65,6 +62,18 @@ pnpm --filter @burpclone/ui dev
 
 The UI opens with `bc serve` running. Its **Open Browser** action launches an
 isolated browser from the same engine process.
+
+### Local API authentication
+
+Every `/v1` REST and WebSocket request requires the per-run credential. `bc serve`
+writes runtime discovery state to `data/runtime/api-<port>.json` (git-ignored;
+never print or commit it). Vite and the managed browser extension read this
+state automatically; set `BC_API_TOKEN` to override it for a custom Vite setup.
+
+The packaged launcher uses `--open-ui`: a one-time fragment is exchanged for an
+`HttpOnly; SameSite=Strict; Path=/v1` session cookie, so response previews,
+project downloads, and the event WebSocket need no token in their URLs. Static
+UI files stay credential-free, while Host and Origin checks apply throughout.
 
 ## Web UI
 
@@ -122,10 +131,14 @@ The cookie jar is **opt-in and per-send**:
 - `Set-Cookie` responses are merged with domain/path/Secure matching.
 - The next hop receives the rebuilt `Cookie` header.
 - The first hop's bytes are never rewritten.
+- Cross-origin redirects strip `Authorization`, `Proxy-Authorization`, and the
+  previous request's `Cookie`; same-origin hops preserve them.
 - Nothing persists between sends.
 
 This models a login redirect without turning the tool into a persistent
-credential store.
+credential store. Macros are resolved once in the send route; the returned
+`req_b64` lets the UI show the exact first-hop request without running them a
+second time.
 
 ## MCP integration
 
@@ -153,8 +166,10 @@ Setup, client configuration, the complete tool reference, and troubleshooting:
 `run_code` lets an MCP client write one small JavaScript program that loops,
 filters, and aggregates through the same tools via a `bc.<tool>(args)` facade.
 The script runs in a short-lived child process that owns no database, browser,
-or engine state. The parent enforces wall-clock, send, tool-call, output, and
-log budgets and writes an audit entry for the run.
+or engine state. The parent enforces wall-clock, actual-network-request,
+tool-call, output, and log budgets and writes an audit entry for the run.
+Crawls and redirect hops consume the same budget as direct sends; timeout also
+aborts in-flight engine work and waits for terminal flow state.
 
 Code mode is a risk-reduction and ergonomics feature, not a perfect security
 boundary: `node:vm` is not a sandbox boundary, and Node's permission model

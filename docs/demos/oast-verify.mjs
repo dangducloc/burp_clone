@@ -13,13 +13,13 @@
 //
 // Usage: node docs/demos/oast-verify.mjs
 
-import { createApiApp } from "../../engine/api/rest.js";
 import { openDb } from "../../engine/store/repo.js";
 import { OastManager } from "../../engine/tools/oast/manager.js";
 import {
 	OAST_RESPONSE_BODY,
 	startOastServer,
 } from "../../engine/tools/oast/server.js";
+import { createApiTestApp } from "../../tests/helpers/api.js";
 
 /** @type {Array<[string, boolean, string]>} */
 const results = [];
@@ -102,7 +102,7 @@ check(
 );
 
 // 6. REST surface
-const app = createApiApp({ db, oast: manager });
+const app = createApiTestApp({ db, oast: manager });
 await app.ready();
 const created = await app.inject({
 	method: "POST",

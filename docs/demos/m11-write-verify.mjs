@@ -18,7 +18,7 @@
 // Parts A/B are engine-only (no browser). Part C needs the UI dev server
 // (`pnpm start` brings the whole stack up) and the pinned Chrome for Testing.
 import { createHash } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +32,19 @@ import {
 import { loadOrCreateCa } from "../../engine/proxy/tls/ca.js";
 
 const apiBase = process.env.BC_API_BASE ?? "http://127.0.0.1:8081";
+const apiPort = Number(new URL(apiBase).port || 8081);
+let credential = process.env.BC_API_TOKEN;
+if (credential === undefined) {
+	try {
+		credential = JSON.parse(
+			readFileSync(join("data", "runtime", `api-${apiPort}.json`), "utf8"),
+		).credential;
+	} catch {
+		credential = undefined;
+	}
+}
+const authorization =
+	credential === undefined ? {} : { authorization: `Bearer ${credential}` };
 // resolved in part C: an explicit BC_UI_BASE wins; otherwise the demo
 // spawns its own vite dev server (BC_API_PORT) so the UI talks to the SAME
 // engine as parts A/B — the default :5175 instance proxies to :8081 and
@@ -54,10 +67,12 @@ function check(name, ok, detail = "") {
 async function call(path, opts = {}) {
 	const res = await fetch(`${apiBase}${path}`, {
 		method: opts.method ?? "GET",
-		headers:
-			opts.body === undefined
-				? undefined
-				: { "content-type": "application/json" },
+		headers: {
+			...authorization,
+			...(opts.body === undefined
+				? {}
+				: { "content-type": "application/json" }),
+		},
 		body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
 	});
 	const text = await res.text();
@@ -81,7 +96,7 @@ async function call(path, opts = {}) {
 async function streamSse(path, body, onEvent) {
 	const res = await fetch(`${apiBase}${path}`, {
 		method: "POST",
-		headers: { "content-type": "application/json" },
+		headers: { ...authorization, "content-type": "application/json" },
 		body: JSON.stringify(body),
 	});
 	if (!res.ok || res.body === null) {

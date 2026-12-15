@@ -42,8 +42,10 @@ The current product uses the **MCP server as its sole AI integration surface**. 
 | ADR-24 | An MCP POC travels to the Repeater through the project database | Done 2026-11-28 — [adr-024](./adr-024-mcp-repeater-poc-handoff.md) |
 | ADR-25 | MCP materializes mutations and reads state — it does not own writes | Done 2026-11-29 — [adr-025](./adr-025-mcp-materialize-and-discover.md) |
 | ADR-26 | MCP code mode: a sandboxed `run_code` facade over the same tools | Done 2026-12-08 — [adr-026](./adr-026-mcp-code-mode-sandbox.md) |
+| ADR-27 | Local REST/WS requires per-run credentials and browser origin checks | Done at Phase 2 Stage 0 — [adr-027](./adr-027-local-api-trust-boundary.md) |
+| ADR-28 | Shared execution context owns network budget, audit, and cancellation | Done at Phase 2 Stage 0 — [adr-028](./adr-028-shared-network-execution-context.md) |
 
-All planned ADRs are written (ADR-1 → ADR-26 + ADR-S1). ADR-15 onward comes
+All planned ADRs are written (ADR-1 → ADR-28 + ADR-S1). ADR-15 onward comes
 from post-MVP work rather than from the original roadmap.
 
 ## Milestone ADR dispositions

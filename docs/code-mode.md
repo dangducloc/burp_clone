@@ -115,16 +115,18 @@ appears in the generated doc.
 | Budget | Default | CLI flag | Rationale |
 | --- | --- | --- | --- |
 | Wall clock per run | 30 s, hard max 120 s | `--code-timeout-ms` | runaway `while(true)` is killed by the parent (`SIGKILL`), never blocks the event loop (ADR-1) |
-| `send_request` calls per run | 20, `0` disables sends | `--code-max-sends` | matches the engine's default write budget (ADR-7) |
+| Actual network requests per run | 20, `0` disables all sends, including crawl | `--code-max-sends` | charged in the shared sender; every redirect hop counts separately |
 | Tool calls per run | 500 | `--code-max-tool-calls` | bounds loops that only read |
 | Returned result | 64 KiB | `--code-max-output-bytes` | same cap as `get_flow_body` |
 | Console logs | 16 KiB | `--code-max-log-bytes` | keeps diagnostic output bounded independently of the result |
 
 Exceeded budgets do not kill the run silently: the parent stops executing
-further facade calls (the stub rejects), returns the partial result with
-`stats.cut: true` and the reason. Wire-level volume inside one call is already
-bounded by each tool's own caps (`crawl_target` ≤ 100 pages, `list_flows`
-limits, 4 MiB request bodies) — code mode counts *calls*, not packets.
+further network sends, returns the partial result with `stats.cut: true` and
+the reason. The shared sender charges every actual request, including crawl
+attempts and each redirect hop. Wire-level volume is additionally bounded by
+each tool's own caps (`crawl_target` ≤ 100 attempts, `list_flows` limits,
+4 MiB request bodies). Timeout aborts in-flight engine work and waits for its
+terminal cleanup before the run returns.
 
 ## The child process
 
@@ -164,6 +166,11 @@ strongest property in this design with zero refactoring:
 > Code mode gets exactly the registered tool set with exactly the registered
 > guards, by construction. A new tool (or a guard added inside a handler)
 > is automatically available — and automatically enforced — in code mode.
+
+Each run also carries an engine-owned execution context through the mirror:
+run ID, actual-request budget, actor and `AbortSignal`. It travels out of band,
+so script arguments cannot raise it. Every network-capable tool uses that same
+context; there is no crawl or redirect side channel around `max_sends`.
 
 Cost: one extra registration at startup and JSON round trips per call
 (µs over an in-memory pipe, against network round trips that were milliseconds

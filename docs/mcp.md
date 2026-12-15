@@ -135,7 +135,8 @@ needed.
 
 `crawl_target` accepts `target_url`, `max_depth` (1-5), and `max_pages`
 (1-100). It discovers links and form actions in HTML and never leaves the
-starting origin. Requests outside configured scope are not sent.
+starting origin. `max_pages` bounds successful and failed attempts. Requests
+outside configured scope are not sent.
 
 ### Code mode
 
@@ -156,11 +157,13 @@ top-level `return` value (plus `console` output and run statistics) is the
 
 The script runs in a throwaway sandbox child process with no filesystem
 access and no engine state. Budgets are arithmetic,
-enforced in the parent: a wall clock (default 30 s, max 120 s), a
-`send_request` budget (default 20, `0` disables sends), a tool-call budget
-(500), and output/log caps. A budget cut returns the partial result with
-`stats.cut` and the reason. Every run writes an `mcp-run-code` audit entry
-with the script's sha256; each send keeps its own `mcp-send` entry.
+enforced in the parent: a wall clock (default 30 s, max 120 s), an
+actual-network-request budget (default 20, `0` disables direct sends and crawl),
+a tool-call budget (500), and output/log caps. Redirect hops count individually.
+A budget cut returns the partial result with `stats.cut` and the reason. Every
+run writes an `mcp-run-code` audit entry with the script's sha256; each send
+keeps its own `mcp-send` entry, and every actual request also gets a uniform
+`network-request` audit entry with its run ID.
 
 **Security boundary:** code mode is deliberately treated as hostile code.
 `node:vm` is not a security boundary, and Node's permission model does not
@@ -361,7 +364,9 @@ request path:
 - `send_request` records the exchange with source `agent`.
 - Successful `send_request` calls create an `mcp-send` audit entry; a blocked
   out-of-scope send is also audited.
-- `crawl_target` uses the same scope-enforced sender and records its flows.
+- `crawl_target` uses the same scope-enforced sender and records its flows;
+  every attempt consumes the run's network budget and produces a
+  `network-request` audit entry.
 
 These guarantees do not replace engagement authorization. Scope defines the
 technical boundary; the operator must still ensure that testing the selected
