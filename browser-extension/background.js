@@ -25,13 +25,21 @@ let flushTimer = null;
  * dynamic import at all ("import() is disallowed on ServiceWorkerGlobalScope
  * by the HTML specification") — learned the hard way, from the worker's own
  * error.
- * @returns {Promise<string>}
+ * @returns {Promise<{ engineUrl: string, credential: string }>}
  */
-async function engineUrl() {
+async function engineConfig() {
 	try {
-		const stored = await chrome.storage.local.get({ engineUrl: null });
+		const stored = await chrome.storage.local.get({
+			engineUrl: null,
+			credential: "",
+		});
 		if (stored.engineUrl !== null && String(stored.engineUrl).trim() !== "") {
-			return String(stored.engineUrl).replace(/\/+$/, "");
+			// URL and credential are one setting: never combine a custom URL with
+			// the launcher's credential for a different engine.
+			return {
+				engineUrl: String(stored.engineUrl).replace(/\/+$/, ""),
+				credential: String(stored.credential ?? ""),
+			};
 		}
 	} catch {
 		// storage unavailable (should not happen): fall through to the config
@@ -44,13 +52,32 @@ async function engineUrl() {
 				typeof injected.engineUrl === "string" &&
 				injected.engineUrl.trim() !== ""
 			) {
-				return injected.engineUrl.replace(/\/+$/, "");
+				return {
+					engineUrl: injected.engineUrl.replace(/\/+$/, ""),
+					credential: String(injected.credential ?? ""),
+				};
 			}
 		}
 	} catch {
 		// the source directory has no config.json: launched by hand
 	}
-	return DEFAULT_ENGINE;
+	return { engineUrl: DEFAULT_ENGINE, credential: "" };
+}
+
+/** Authenticated, cookie-free engine request. Extension pages never use the UI cookie. */
+async function engineFetch(path, init = {}) {
+	const config = await engineConfig();
+	const headers = {
+		...(init.headers ?? {}),
+		...(config.credential === ""
+			? {}
+			: { authorization: `Bearer ${config.credential}` }),
+	};
+	return fetch(`${config.engineUrl}${path}`, {
+		...init,
+		headers,
+		credentials: "omit",
+	});
 }
 
 /** @param {string} text */
@@ -69,7 +96,7 @@ async function flush() {
 	const batch = queue.slice(0, MAX_BATCH);
 	const rest = queue.slice(MAX_BATCH);
 	try {
-		const res = await fetch(`${await engineUrl()}/v1/browser/dom-sinks`, {
+		const res = await engineFetch("/v1/browser/dom-sinks", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ events: batch }),
@@ -94,7 +121,7 @@ async function flush() {
 // batch. Failures are expected when no engine is running.
 void (async () => {
 	try {
-		await fetch(`${await engineUrl()}/v1/browser/dom-sinks?limit=1`);
+		await engineFetch("/v1/browser/dom-sinks?limit=1");
 	} catch {
 		// no engine yet; the batch queue will retry
 	}
@@ -133,13 +160,13 @@ chrome.runtime.onMessage.addListener((message, _sender, respond) => {
 		void (async () => {
 			let reachable = false;
 			try {
-				const res = await fetch(`${await engineUrl()}/v1/flows?limit=1`);
+				const res = await engineFetch("/v1/flows?limit=1");
 				reachable = res.ok;
 			} catch {
 				reachable = false;
 			}
 			respond({
-				engineUrl: await engineUrl(),
+				engineUrl: (await engineConfig()).engineUrl,
 				queued: queue.length,
 				sinks: await sinkCount(),
 				reachable,
@@ -152,7 +179,7 @@ chrome.runtime.onMessage.addListener((message, _sender, respond) => {
 
 /** @param {string} url @returns {Promise<string>} */
 async function sendToRepeater(url) {
-	const res = await fetch(`${await engineUrl()}/v1/browser/send-to-repeater`, {
+	const res = await engineFetch("/v1/browser/send-to-repeater", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ url }),

@@ -4,6 +4,7 @@ import { HookRegistry } from "../pipeline/hooks.js";
 import { IntruderManager } from "../tools/intruder/manager.js";
 import { MacroManager } from "../tools/macro/manager.js";
 import { OastManager } from "../tools/oast/manager.js";
+import { registerApiAuth } from "./auth.js";
 import { DEFAULT_BODY_LIMIT } from "./rest_schemas.js";
 import {
 	registerBrowserRoutes,
@@ -38,6 +39,33 @@ export function createApiApp(opts) {
 		// a graceful shutdown must not wait for idle keep-alive connections
 		forceCloseConnections: true,
 	});
+	/** @type {Set<import("node:net").Socket>} */
+	const serverSockets = new Set();
+	app.server.on("connection", (socket) => {
+		serverSockets.add(socket);
+		socket.on("close", () => serverSockets.delete(socket));
+	});
+	// @ts-expect-error Fastify also exposes a callback close overload; this
+	// wrapper deliberately provides the promise form used by engine shutdown.
+	app.close = async () => {
+		// Track and destroy upgraded TCP connections as well as ordinary HTTP.
+		// Closing Fastify first can otherwise leave the process alive forever.
+		for (const socket of serverSockets) socket.destroy();
+		serverSockets.clear();
+		const ws = app.websocketServer;
+		if (ws !== undefined) {
+			for (const client of ws.clients) {
+				client.terminate();
+				ws.clients.delete(client);
+			}
+			ws.close();
+		}
+		app.server.closeAllConnections();
+		if (app.server.listening) app.server.close();
+		await new Promise((resolve) => setImmediate(resolve));
+		return undefined;
+	};
+	registerApiAuth(app, opts.auth);
 	// binary uploads (the project snapshot import) arrive as raw bodies
 	app.addContentTypeParser(
 		["application/octet-stream", "application/x-sqlite3"],

@@ -1,8 +1,10 @@
 // Shared helpers for the `bc` command line (extracted from bc.js so the
 // entry file stays under the 400-line rule). Pure argument/path helpers plus
 // the usage text — no side effects on import.
+import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { readApiRuntimeState } from "../api/runtime.js";
 
 /**
  * @param {string[]} argv
@@ -58,11 +60,16 @@ export function extensionDirFor() {
  * options page still overrides it). The copy lives in `data/extension`
  * (git-ignored scratch), never in the source tree.
  * @param {number} apiPort
+ * @param {string} [credential] - current process credential; browser open reads
+ *   the matching runtime file instead
  * @returns {string | undefined}
  */
-export function prepareExtensionDir(apiPort) {
+export function prepareExtensionDir(apiPort, credential) {
 	const source = extensionDirFor();
 	if (source === undefined) return undefined;
+	const runtime =
+		credential === undefined ? readApiRuntimeState(apiPort) : null;
+	const pairedCredential = credential ?? runtime?.credential;
 	// one copy per API port: two bc processes (a serve and a browser open)
 	// would otherwise overwrite each other's engine URL in the same file
 	const target = resolve("data", `extension-${apiPort}`);
@@ -72,10 +79,34 @@ export function prepareExtensionDir(apiPort) {
 	// extension-internal file is the supported way to read it)
 	writeFileSync(
 		join(target, "config.json"),
-		`${JSON.stringify({ engineUrl: `http://127.0.0.1:${apiPort}` }, null, "\t")}\n`,
-		"utf8",
+		`${JSON.stringify(
+			{
+				engineUrl: `http://127.0.0.1:${apiPort}`,
+				...(pairedCredential === undefined
+					? {}
+					: { credential: pairedCredential }),
+			},
+			null,
+			"\t",
+		)}\n`,
+		{ encoding: "utf8", mode: 0o600 },
 	);
 	return target;
+}
+
+/** Opens the UI bootstrap URL without logging its one-time fragment.
+ * @param {string} url
+ */
+export function openUi(url) {
+	const command =
+		process.platform === "win32"
+			? "cmd"
+			: process.platform === "darwin"
+				? "open"
+				: "xdg-open";
+	const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+	const child = spawn(command, args, { detached: true, stdio: "ignore" });
+	child.unref();
 }
 
 /** @param {string[]} argv @returns {string | undefined} */
@@ -112,6 +143,7 @@ commands:
       [--proxy-port 8080] [--api-port 8081] [--db data/proxy.sqlite]
       [--ui-dir ui/dist]    also serve a built UI from the API port
                             (the packaged bundle does this; dev uses Vite)
+      [--open-ui]           open the packaged UI with its one-time bootstrap
       [--oast-port 8085] [--oast-host 127.0.0.1] [--oast-base-url URL]
                             out-of-band listener for OAST callbacks; the base
                             URL is what payloads carry (env BC_OAST_BASE_URL)

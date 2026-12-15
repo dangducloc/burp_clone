@@ -22,7 +22,7 @@ cannot do for itself:
 | `bridge.js` | ISOLATED | forwards those messages to the service worker |
 | `background.js` | worker | batches reports to `<engine>/v1/browser/dom-sinks`, context menu + popup for send-to-Repeater |
 | `popup.html/js` | — | engine status, sink counter, send-to-Repeater button |
-| `options.html/js` | — | the engine API URL (default `http://127.0.0.1:8081`) |
+| `options.html/js` | — | the engine API URL + per-run credential (default `http://127.0.0.1:8081`) |
 
 ## Rules it follows
 
@@ -35,6 +35,10 @@ cannot do for itself:
   reports per frame.
 - **Nothing is taken from the profile.** The launcher loads *only* this
   directory (`--load-extension` + `--disable-extensions-except`).
+- **Engine calls use the per-run bearer.** Launcher copies receive the paired
+  engine URL and credential in `config.json`; manual custom endpoints need the
+  credential from `data/runtime/api-<port>.json`. Worker requests omit browser
+  cookies and never mix one engine's URL with another engine's credential.
 
 ## What is not hooked (stated, not hidden)
 

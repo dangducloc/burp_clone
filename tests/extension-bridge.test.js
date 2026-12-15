@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { bus } from "../engine/store/bus.js";
 import { createFlow, openDb } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @returns {import("better-sqlite3").Database} */
 function dbWithFlow() {
@@ -26,7 +26,7 @@ function dbWithFlow() {
 
 /** @param {import("better-sqlite3").Database} db */
 async function app(db) {
-	const a = createApiApp({ db });
+	const a = createApiTestApp({ db });
 	await a.ready();
 	return a;
 }
@@ -293,11 +293,13 @@ function runHook() {
  * worker may not `import()`, so the launcher's engine URL is read as JSON — and
  * an explicit choice in the options page must still win.
  * @param {{ storage?: Record<string, unknown>, config?: unknown, configFails?: boolean }} [opts]
- * @returns {Promise<string[]>}
+ * @returns {Promise<{ fetched: string[], requests: Array<{ url: string, init: Record<string, any> }> }>}
  */
 async function runServiceWorker(opts = {}) {
 	/** @type {string[]} */
 	const fetched = [];
+	/** @type {Array<{ url: string, init: Record<string, any> }>} */
+	const requests = [];
 	const sandbox = {
 		chrome: {
 			storage: {
@@ -324,9 +326,10 @@ async function runServiceWorker(opts = {}) {
 				setBadgeBackgroundColor: async () => undefined,
 			},
 		},
-		/** @param {string} url */
-		fetch: async (url) => {
+		/** @param {string} url @param {Record<string, any>} init */
+		fetch: async (url, init = {}) => {
 			fetched.push(String(url));
+			requests.push({ url: String(url), init });
 			if (String(url).includes("config.json")) {
 				if (opts.configFails === true) throw new Error("no config");
 				return {
@@ -352,12 +355,12 @@ async function runServiceWorker(opts = {}) {
 	for (let i = 0; i < 20 && fetched.length === 0; i++) {
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	}
-	return fetched;
+	return { fetched, requests };
 }
 
 describe("extension service worker: which engine it talks to", () => {
 	it("uses the launcher's config.json (a service worker cannot import a module)", async () => {
-		const fetched = await runServiceWorker({
+		const { fetched } = await runServiceWorker({
 			config: { engineUrl: "http://127.0.0.1:9999" },
 		});
 		expect(fetched[0]).toBe("chrome-extension://test-extension/config.json");
@@ -367,7 +370,7 @@ describe("extension service worker: which engine it talks to", () => {
 	});
 
 	it("lets an explicit choice in the options page win over the config", async () => {
-		const fetched = await runServiceWorker({
+		const { fetched } = await runServiceWorker({
 			storage: { engineUrl: "http://127.0.0.1:7777/" },
 			config: { engineUrl: "http://127.0.0.1:9999" },
 		});
@@ -378,8 +381,39 @@ describe("extension service worker: which engine it talks to", () => {
 		expect(fetched.some((u) => u.includes("config.json"))).toBe(false);
 	});
 
+	it("pairs the launcher URL with its credential and omits browser cookies", async () => {
+		const { requests } = await runServiceWorker({
+			config: {
+				engineUrl: "http://127.0.0.1:9999",
+				credential: "launcher-secret",
+			},
+		});
+		expect(requests[1]?.init.credentials).toBe("omit");
+		expect(requests[1]?.init.headers.authorization).toBe(
+			"Bearer launcher-secret",
+		);
+	});
+
+	it("never combines a custom URL with the launcher credential", async () => {
+		const { fetched, requests } = await runServiceWorker({
+			storage: {
+				engineUrl: "http://127.0.0.1:7777",
+				credential: "custom-secret",
+			},
+			config: {
+				engineUrl: "http://127.0.0.1:9999",
+				credential: "launcher-secret",
+			},
+		});
+		expect(fetched.some((url) => url.includes("config.json"))).toBe(false);
+		expect(requests[0]?.init.headers.authorization).toBe(
+			"Bearer custom-secret",
+		);
+		expect(requests[0]?.init.credentials).toBe("omit");
+	});
+
 	it("falls back to the default port when there is no config at all", async () => {
-		const fetched = await runServiceWorker({ configFails: true });
+		const { fetched } = await runServiceWorker({ configFails: true });
 		expect(fetched[1]).toBe(
 			"http://127.0.0.1:8081/v1/browser/dom-sinks?limit=1",
 		);

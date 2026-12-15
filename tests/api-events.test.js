@@ -1,10 +1,13 @@
-﻿import { once } from "node:events";
-import { readFileSync } from "node:fs";
+﻿import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { importHar } from "../engine/import/har.js";
 import { openDb } from "../engine/store/repo.js";
+import {
+	createApiTestApp,
+	openTestWebSocket,
+	TEST_API_CREDENTIAL,
+} from "./helpers/api.js";
 
 const FIXTURE = readFileSync(
 	join(import.meta.dirname, "har", "juice-shop-sample.har"),
@@ -21,11 +24,11 @@ afterEach(async () => {
 
 /**
  * Starts the API on an ephemeral port and registers shutdown.
- * @param {Parameters<typeof createApiApp>[0]} opts
- * @returns {Promise<{ app: ReturnType<typeof createApiApp>, db: import("better-sqlite3").Database, port: number }>}
+ * @param {Parameters<typeof createApiTestApp>[0]} opts
+ * @returns {Promise<{ app: ReturnType<typeof createApiTestApp>, db: import("better-sqlite3").Database, port: number }>}
  */
 async function listen(opts) {
-	const a = createApiApp(opts);
+	const a = createApiTestApp(opts);
 	await a.listen({ port: 0, host: "127.0.0.1" });
 	const address = a.server.address();
 	const port =
@@ -37,7 +40,7 @@ async function listen(opts) {
 /**
  * Queue-based message reader: listeners attach once, events buffer, so
  * synchronous bursts (import emits both events in one tick) are never lost.
- * @param {WebSocket} ws
+ * @param {Awaited<ReturnType<typeof openTestWebSocket>>} ws
  * @returns {() => Promise<any>}
  */
 function reader(ws) {
@@ -61,8 +64,9 @@ function reader(ws) {
 describe("WebSocket /events", () => {
 	it("sends hello, then flow new/done events when a HAR is imported", async () => {
 		const { db, port } = await listen({ db: openDb(":memory:") });
-		const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/events`);
-		await once(ws, "open");
+		const ws = await openTestWebSocket(port, {
+			authorization: `Bearer ${TEST_API_CREDENTIAL}`,
+		});
 		const next = reader(ws);
 
 		const hello = await next();
@@ -94,8 +98,9 @@ describe("WebSocket /events", () => {
 
 	it("forwards conn_event emissions", async () => {
 		const { port } = await listen({ db: openDb(":memory:") });
-		const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/events`);
-		await once(ws, "open");
+		const ws = await openTestWebSocket(port, {
+			authorization: `Bearer ${TEST_API_CREDENTIAL}`,
+		});
 		const next = reader(ws);
 		await next(); // hello
 
@@ -117,12 +122,11 @@ describe("WebSocket /events", () => {
 
 	it("multiple clients each receive the same events", async () => {
 		const { db, port } = await listen({ db: openDb(":memory:") });
-		const ws1 = new WebSocket(`ws://127.0.0.1:${port}/v1/events`);
-		const ws2 = new WebSocket(`ws://127.0.0.1:${port}/v1/events`);
+		const auth = { authorization: `Bearer ${TEST_API_CREDENTIAL}` };
+		const ws1 = await openTestWebSocket(port, auth);
+		const ws2 = await openTestWebSocket(port, auth);
 		const next1 = reader(ws1);
 		const next2 = reader(ws2);
-		await once(ws1, "open");
-		await once(ws2, "open");
 		await next1(); // hello
 		await next2(); // hello
 

@@ -43,6 +43,17 @@
 			<code>&lt;engine&gt;/v1/browser/dom-sinks</code> and asks the engine for
 			a flow when you send a page to Repeater.
 		</p>
+		<label for="credential">API credential</label>
+		<input
+			id="credential"
+			type="password"
+			autocomplete="off"
+			placeholder="credential from data/runtime/api-&lt;port&gt;.json"
+		/>
+		<p class="hint">
+			Required for a custom engine URL. The URL and credential are saved as a
+			pair; launcher-managed browsers configure both automatically.
+		</p>
 		<button id="save" type="button">Save</button>
 		<span id="saved" class="hint"></span>
 		<script src="options.js" type="module"></script>

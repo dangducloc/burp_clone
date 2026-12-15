@@ -1,5 +1,7 @@
 // `bc serve` — proxy + REST/WS API in one process (extracted from bc.js).
+import { generateApiAuth } from "../../api/auth.js";
 import { createApiApp } from "../../api/rest.js";
+import { writeApiRuntimeState } from "../../api/runtime.js";
 import {
 	computeSpkiPin,
 	ensureChromeExecutable,
@@ -21,6 +23,7 @@ import { startOastServer } from "../../tools/oast/server.js";
 import {
 	blobDirFor,
 	flagValue,
+	openUi,
 	prepareExtensionDir,
 	tempDirFor,
 } from "../cli.js";
@@ -40,6 +43,8 @@ export async function serve(argv) {
 	// the packaged bundle ships a built UI and serves it from the API port;
 	// in development Vite serves it instead and this stays unset
 	const uiDir = flagValue(argv, "--ui-dir");
+	const shouldOpenUi = argv.includes("--open-ui");
+	const auth = generateApiAuth();
 	// the OAST listener: where a target's out-of-band callbacks land
 	const oastPort = Number(flagValue(argv, "--oast-port") ?? 8085);
 	const oastHost = flagValue(argv, "--oast-host") ?? "127.0.0.1";
@@ -60,7 +65,7 @@ export async function serve(argv) {
 		payloadDir: "data/payloads",
 	});
 	// the extension copy the browser loads points at this process's API port
-	const extensionDir = prepareExtensionDir(apiPort);
+	const extensionDir = prepareExtensionDir(apiPort, auth.credential);
 	// the OAST listener is its own server: a target has to reach it directly,
 	// so it gets its own port (and optionally its own public base URL)
 	const oast = new OastManager({
@@ -98,6 +103,7 @@ export async function serve(argv) {
 	let activeBrowser = null;
 	const api = createApiApp({
 		db,
+		auth,
 		blobStore,
 		tempDir: tempDirFor(dbPath),
 		intercept,
@@ -150,6 +156,12 @@ export async function serve(argv) {
 	const apiAddr = api.server.address();
 	const apiBound =
 		typeof apiAddr === "object" && apiAddr !== null ? apiAddr.port : apiPort;
+	const runtime = writeApiRuntimeState(apiBound, auth);
+	if (shouldOpenUi && uiDir !== undefined) {
+		openUi(
+			`${runtime.engineUrl}/#bootstrap=${encodeURIComponent(auth.bootstrapSecret)}`,
+		);
+	}
 
 	console.log(`proxy : 127.0.0.1:${proxy.port}`);
 	console.log(`api   : http://127.0.0.1:${apiBound} (REST + /v1/events)`);

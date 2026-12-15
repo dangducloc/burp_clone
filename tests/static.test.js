@@ -2,13 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import {
 	registerStaticUi,
 	resolveStaticPath,
 	UI_MIME,
 } from "../engine/api/static.js";
 import { openDb } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -67,7 +67,7 @@ describe("static UI serving", () => {
 
 	it("serves the shell with a policy and 404s everything else", async () => {
 		const dir = uiDir();
-		const app = createApiApp({ db: openDb(":memory:") });
+		const app = createApiTestApp({ db: openDb(":memory:") });
 		expect(registerStaticUi(app, { dir })).toBe(true);
 		await app.ready();
 
@@ -77,6 +77,12 @@ describe("static UI serving", () => {
 		expect(shell.headers["content-security-policy"]).toContain(
 			"default-src 'self'",
 		);
+		const badHost = await app.inject({
+			method: "GET",
+			url: "/",
+			headers: { host: "attacker.test" },
+		});
+		expect(badHost.statusCode).toBe(403);
 		const asset = await app.inject({ method: "GET", url: "/assets.js" });
 		expect(asset.statusCode).toBe(200);
 		expect(asset.headers["content-type"]).toContain("text/javascript");
@@ -94,12 +100,12 @@ describe("static UI serving", () => {
 	});
 
 	it("reports a missing ui directory instead of serving nothing", () => {
-		const app = createApiApp({ db: openDb(":memory:") });
+		const app = createApiTestApp({ db: openDb(":memory:") });
 		expect(registerStaticUi(app, { dir: join(tmpdir(), "bc-none") })).toBe(
 			false,
 		);
 		expect(() =>
-			createApiApp({
+			createApiTestApp({
 				db: openDb(":memory:"),
 				uiDir: join(tmpdir(), "bc-none"),
 			}),

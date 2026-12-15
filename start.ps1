@@ -119,8 +119,26 @@ try {
 		-RedirectStandardOutput $engineLog -RedirectStandardError $engineErr
 	$started += $engine
 
+	# Vite reads this file when it starts. Wait for the record owned by this
+	# process so an old runtime file cannot pair the UI with stale credentials.
+	$runtimePath = Join-Path $root "data/runtime/api-$ApiPort.json"
+	$runtime = $null
+	$runtimeDeadline = (Get-Date).AddSeconds(30)
+	while ((Get-Date) -lt $runtimeDeadline -and $null -eq $runtime) {
+		try {
+			$candidate = Get-Content $runtimePath -Raw -ErrorAction Stop | ConvertFrom-Json
+			if ($candidate.pid -eq $engine.Id) { $runtime = $candidate }
+		} catch {
+			# not written yet (or an atomic rename is in progress)
+		}
+		if ($null -eq $runtime) {
+			if ($engine.HasExited) { break }
+			Start-Sleep -Milliseconds 250
+		}
+	}
+
 	# 2. UI: vite dev server (via cmd so taskkill /T can take the tree down)
-	if (-not $NoUI) {
+	if (-not $NoUI -and $null -ne $runtime) {
 		Write-Host "[start] ui: vite dev (waiting for the port)..." -ForegroundColor Cyan
 		$ui = Start-Process -FilePath "cmd.exe" `
 			-ArgumentList "/c", "pnpm -C ui dev > `"$uiLog`" 2>&1" `
@@ -132,9 +150,14 @@ try {
 	# 3. wait for the API to answer (engine warm-up: CA + DB migrations)
 	$deadline = (Get-Date).AddSeconds(30)
 	$apiUp = $false
-	while ((Get-Date) -lt $deadline) {
+	$apiHeaders = if ($null -ne $runtime) {
+		@{ Authorization = "Bearer $($runtime.credential)" }
+	} else {
+		@{}
+	}
+	while ((Get-Date) -lt $deadline -and $null -ne $runtime) {
 		try {
-			$null = Invoke-WebRequest -UseBasicParsing `
+			$null = Invoke-WebRequest -UseBasicParsing -Headers $apiHeaders `
 				-Uri "http://127.0.0.1:$ApiPort/v1/flows?limit=1" -TimeoutSec 2
 			$apiUp = $true
 			break
@@ -160,7 +183,7 @@ try {
 	#    silently moves to 5176/5177 when the configured port is taken
 	$uiUp = $false
 	$uiActual = $UiPort
-	if (-not $NoUI) {
+	if (-not $NoUI -and $null -ne $runtime) {
 		$deadline = (Get-Date).AddSeconds(30)
 		while ((Get-Date) -lt $deadline) {
 			# vite prints "Local:   http://localhost:5175/"
@@ -188,7 +211,8 @@ try {
 		# navigations (ADR-9), so a missing lab host here IS the "is blocked"
 		# page users see - surface it instead of letting them guess
 		try {
-			$scope = Invoke-RestMethod -Uri "http://127.0.0.1:$ApiPort/v1/scope" -TimeoutSec 3
+			$scope = Invoke-RestMethod -Headers $apiHeaders `
+				-Uri "http://127.0.0.1:$ApiPort/v1/scope" -TimeoutSec 3
 			$includes = @($scope.rules | Where-Object { $_.kind -eq "include" -and $_.enabled -eq 1 })
 			if ($includes.Count -eq 0) {
 				Write-Host "  scope   : (empty - the browser can navigate anywhere, traffic is just flagged)" -ForegroundColor DarkCyan
@@ -205,7 +229,8 @@ try {
 	}
 
 	if ($apiUp -and $uiUp -and -not $NoOpen) {
-		Start-Process "http://localhost:$uiActual"
+		$bootstrap = [uri]::EscapeDataString($runtime.bootstrapSecret)
+		Start-Process "http://localhost:$uiActual/#bootstrap=$bootstrap"
 	}
 
 	Write-Host ""
