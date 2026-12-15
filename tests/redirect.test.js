@@ -203,6 +203,31 @@ describe("nextHop", () => {
 		expect(next?.port).toBe(8080);
 	});
 
+	it("strips credential headers when the next hop changes origin", () => {
+		const raw = rawReq(
+			"GET /a/b HTTP/1.1\r\nHost: origin.test:8080\r\nAuthorization: Bearer secret\r\nProxy-Authorization: Basic secret\r\nCookie: sid=secret\r\nX-Keep: yes\r\n\r\n",
+		);
+		const next = nextHop(
+			raw,
+			redirectRes(302, "https://other.test/private"),
+			routed,
+		);
+		const text = next?.raw.toString("latin1") ?? "";
+		expect(text).not.toContain("Authorization:");
+		expect(text).not.toContain("Cookie:");
+		expect(text).toContain("X-Keep: yes");
+	});
+
+	it("keeps credential headers on a same-origin redirect", () => {
+		const raw = rawReq(
+			"GET /a/b HTTP/1.1\r\nHost: origin.test:8080\r\nAuthorization: Bearer secret\r\nCookie: sid=secret\r\n\r\n",
+		);
+		const next = nextHop(raw, redirectRes(302, "/next"), routed);
+		const text = next?.raw.toString("latin1") ?? "";
+		expect(text).toContain("Authorization: Bearer secret");
+		expect(text).toContain("Cookie: sid=secret");
+	});
+
 	it("returns null (not a crash) when the Location cannot be resolved", () => {
 		const raw = rawReq("GET /a/b HTTP/1.1\r\nHost: origin.test:8080\r\n\r\n");
 		expect(nextHop(raw, redirectRes(302, "http://"), routed)).toBeNull();

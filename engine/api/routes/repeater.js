@@ -2,6 +2,7 @@
 // 400-line rule. Registered by createApiApp with the shared deps object.
 import {
 	InvalidRequestError,
+	NetworkBudgetError,
 	OutOfScopeError,
 	sendRaw,
 } from "../../pipeline/sender.js";
@@ -66,6 +67,9 @@ export function registerRepeaterRoutes(app, deps) {
 			return {
 				flow_id: result.flowId,
 				status: result.status,
+				// The first-hop bytes after macro resolution. Returning them lets
+				// the UI show what went out without resolving the macros again.
+				req_b64: sendBytes.toString("base64"),
 				res_b64: result.resRaw.toString("base64"),
 				hops: result.hops,
 			};
@@ -77,6 +81,11 @@ export function registerRepeaterRoutes(app, deps) {
 					port: err.target.port,
 					path: err.target.path,
 				});
+			}
+			if (err instanceof NetworkBudgetError) {
+				return reply
+					.code(429)
+					.send({ error: "network-budget-exceeded", message: err.message });
 			}
 			if (err instanceof InvalidRequestError) {
 				return reply

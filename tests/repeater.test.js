@@ -4,8 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
-import { OutOfScopeError, sendRaw } from "../engine/pipeline/sender.js";
+import { createExecutionContext } from "../engine/pipeline/execution.js";
+import {
+	NetworkBudgetError,
+	OutOfScopeError,
+	sendRaw,
+} from "../engine/pipeline/sender.js";
 import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
 import { LeafCertCache } from "../engine/proxy/tls/certs.js";
 import {
@@ -14,6 +18,7 @@ import {
 	listFlows,
 	openDb,
 } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -178,6 +183,62 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 		expect(first?.status).toBe(302);
 		expect(second?.target).toBe("/second");
 		expect(second?.parent_flow_id).toBe(first?.id);
+	});
+
+	it("charges the execution budget once per redirect hop", async () => {
+		const port = await origin((seen, res) => {
+			if (seen.includes("GET /first")) {
+				res(
+					"HTTP/1.1 302 Found\r\nLocation: /second\r\nContent-Length: 0\r\n\r\n",
+				);
+			} else {
+				res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+			}
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		const execution = createExecutionContext({
+			source: "repeater",
+			maxRequests: 1,
+		});
+		const raw = Buffer.from(
+			`GET /first HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		await expect(
+			sendRaw({ db, raw, followRedirects: true, execution }),
+		).rejects.toThrow(NetworkBudgetError);
+		expect(listFlows(db, { source: "repeater" })).toHaveLength(1);
+		expect(execution.networkRequests).toBe(1);
+		expect(
+			listAuditEntries(db).some(
+				(entry) => entry.action === "network-budget-exceeded",
+			),
+		).toBe(true);
+	});
+
+	it("strips credentials when a redirect changes the in-scope origin", async () => {
+		/** @type {string | undefined} */
+		let secondSeen;
+		const secondPort = await origin((seen, res) => {
+			secondSeen = seen;
+			res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+		});
+		const firstPort = await origin((_seen, res) => {
+			res(
+				`HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:${secondPort}/second\r\nContent-Length: 0\r\n\r\n`,
+			);
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		const raw = Buffer.from(
+			`GET /first HTTP/1.1\r\nHost: 127.0.0.1:${firstPort}\r\nAuthorization: Bearer secret\r\nProxy-Authorization: Basic secret\r\nCookie: sid=secret\r\n\r\n`,
+			"latin1",
+		);
+		const result = await sendRaw({ db, raw, followRedirects: true });
+		expect(result.status).toBe(200);
+		expect(secondSeen).not.toContain("Authorization:");
+		expect(secondSeen).not.toContain("Cookie:");
 	});
 
 	it("blocks a redirect hop that leaves scope", async () => {
@@ -468,7 +529,7 @@ describe("repeater + decoder over REST", () => {
 		});
 		const db = openDb(":memory:");
 		scopeAll(db);
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		const ok = await app.inject({
@@ -520,7 +581,7 @@ describe("repeater + decoder over REST", () => {
 
 	it("POST /v1/decode transforms and reports failures as 422", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		const out = await app.inject({

@@ -24,9 +24,10 @@ function bracketIpv6(host) {
  * start line are rewritten; other header bytes are preserved verbatim.
  * @param {import("../http/model.js").HttpHead} req - the previous request
  * @param {{ method: string, host: string, port: number, scheme: "http" | "https", path: string }} next
+ * @param {{ stripCredentials?: boolean }} [opts]
  * @returns {Buffer}
  */
-export function buildRedirectRequest(req, next) {
+export function buildRedirectRequest(req, next, opts = {}) {
 	const hostHeader =
 		(next.scheme === "https" && next.port === 443) ||
 		(next.scheme === "http" && next.port === 80)
@@ -44,6 +45,14 @@ export function buildRedirectRequest(req, next) {
 	for (const h of req.headers) {
 		const lower = h.name.toLowerCase();
 		if (lower === "host") continue;
+		if (
+			opts.stripCredentials === true &&
+			(lower === "authorization" ||
+				lower === "proxy-authorization" ||
+				lower === "cookie")
+		) {
+			continue;
+		}
 		if (
 			!keepBody &&
 			(lower === "content-length" || lower === "transfer-encoding")
@@ -124,8 +133,16 @@ export function nextHop(raw, last, routed) {
 			: req.method === "GET" || req.method === "HEAD"
 				? req.method
 				: "GET";
+	const crossOrigin =
+		routed.scheme !== next.scheme ||
+		routed.port !== next.port ||
+		routed.host.toLowerCase() !== next.host.toLowerCase();
 	return {
-		raw: buildRedirectRequest(req, { ...next, method }),
+		raw: buildRedirectRequest(
+			req,
+			{ ...next, method },
+			{ stripCredentials: crossOrigin },
+		),
 		scheme: next.scheme,
 		host: next.host,
 		port: next.port,

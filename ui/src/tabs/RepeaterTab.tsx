@@ -284,28 +284,10 @@ export function RepeaterTab({ importPayload, run }: Props) {
 					try {
 						let rawText = crlfHead(tab.reqText);
 						if (tab.updateCL) rawText = updateContentLength(rawText);
-						let rawB64 = btoa(rawText);
-						if (macroIds.length > 0) {
-							// the macros run in the engine and their tokens are
-							// substituted before the request is sent — the editor
-							// shows the bytes that actually went out
-							const resolved = await api.resolveMacros(rawB64, macroIds);
-							if (resolved.missing.length > 0) {
-								throw new Error(
-									`unresolved macro tokens: ${resolved.missing.join(", ")}`,
-								);
-							}
-							let resolvedText = atob(resolved.raw_b64);
-							// tokens in the body can change its length — re-frame
-							if (tab.updateCL)
-								resolvedText = updateContentLength(resolvedText);
-							rawB64 = btoa(resolvedText);
-							patch(tab.id, {
-								reqText: crlfHead(resolvedText),
-							});
-						}
+						// Macro resolution belongs to the send route. Resolving here as
+						// well would execute every macro twice for one operator action.
 						result = await api.repeaterSend(
-							rawB64,
+							btoa(rawText),
 							tab.follow,
 							macroIds,
 							tab.scheme,
@@ -315,14 +297,16 @@ export function RepeaterTab({ importPayload, run }: Props) {
 					} finally {
 						patch(tab.id, { sending: false });
 					}
+					const sentText = crlfHead(atob(result.req_b64));
 					const record: SendRecord = {
 						flowId: result.flow_id,
 						status: result.status,
-						target: firstLine(tab.reqText),
+						target: firstLine(sentText),
 						ts: Date.now(),
 					};
 					patch(tab.id, {
 						sending: false,
+						reqText: sentText,
 						res: {
 							status: result.status,
 							text: atob(result.res_b64),

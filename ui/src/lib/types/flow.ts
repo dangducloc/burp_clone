@@ -118,6 +118,8 @@ export interface InterceptItemDetail {
 export interface RepeaterSendResult {
 	flow_id: number;
 	status: number | null;
+	/** First-hop request bytes after macro resolution, if macros were used. */
+	req_b64: string;
 	res_b64: string;
 	hops: number[];
 }

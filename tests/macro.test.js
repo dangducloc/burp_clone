@@ -1,6 +1,5 @@
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { OutOfScopeError } from "../engine/pipeline/sender.js";
 import {
 	addScopeRule,
@@ -14,6 +13,7 @@ import {
 	substituteTokens,
 } from "../engine/tools/macro/extract.js";
 import { MacroManager } from "../engine/tools/macro/manager.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -261,7 +261,7 @@ describe("macros over REST (M10)", () => {
 		});
 		const db = openDb(":memory:");
 		scopeAll(db);
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		const created = await app.inject({
@@ -322,7 +322,7 @@ describe("macros over REST (M10)", () => {
 		});
 		const db = openDb(":memory:");
 		scopeAll(db);
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		const created = await app.inject({
@@ -354,6 +354,13 @@ describe("macros over REST (M10)", () => {
 		expect(sent.json().status).toBe(200);
 		expect(seen).toContain("csrf=tok123");
 		expect(seen).not.toContain("{{csrf}}");
+		expect(Buffer.from(sent.json().req_b64, "base64").toString("latin1")).toBe(
+			seen,
+		);
+		// One Repeater Send resolves the macro once and sends the final
+		// request once. The UI must use req_b64 instead of resolving again.
+		expect(listFlows(db, { source: "macro" })).toHaveLength(1);
+		expect(listFlows(db, { source: "repeater" })).toHaveLength(1);
 	});
 
 	it("refuses to send a request whose macro did not produce the token", async () => {
@@ -362,7 +369,7 @@ describe("macros over REST (M10)", () => {
 		});
 		const db = openDb(":memory:");
 		scopeAll(db);
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		// the macro runs fine, but its extraction does not match
