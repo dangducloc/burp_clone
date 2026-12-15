@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { createFlow, finishFlow, openDb } from "../engine/store/repo.js";
 import { compareMessages, splitLines } from "../engine/tools/comparer.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -120,7 +120,7 @@ describe("comparer over REST (M10)", () => {
 			resBody: "world",
 			resHead: "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n",
 		});
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		const res = await app.inject({

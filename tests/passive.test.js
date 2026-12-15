@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { parseResponse } from "../engine/http/parser.js";
 import { storeBody } from "../engine/store/blobs.js";
 import {
@@ -9,6 +8,7 @@ import {
 	savePassiveFindings,
 } from "../engine/store/repo.js";
 import { runPassiveChecks } from "../engine/tools/passive/index.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /**
  * Builds a raw HTTP response wire buffer.
@@ -154,7 +154,7 @@ describe("REST /v1/passive", () => {
 
 	it("scans flows, stores findings and lists them", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		const flowId = seedVulnerableFlow(db);
 
 		const scan = await app.inject({
@@ -200,7 +200,7 @@ describe("REST /v1/passive", () => {
 
 	it("auto-scans the newest flows when no ids are given", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		seedVulnerableFlow(db);
 		const scan = await app.inject({
 			method: "POST",
@@ -212,7 +212,7 @@ describe("REST /v1/passive", () => {
 
 	it("rejects invalid input", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		const bad = await app.inject({
 			method: "POST",
 			url: "/v1/passive/scan",

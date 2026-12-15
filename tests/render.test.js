@@ -1,6 +1,5 @@
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import {
 	buildPreview,
 	decodeBytes,
@@ -13,6 +12,7 @@ import {
 	stripMetaPolicies,
 } from "../engine/render/index.js";
 import { createFlow, finishFlow, openDb } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /**
  * Records a finished flow with a fixed response.
@@ -201,7 +201,7 @@ describe("REST /v1/flows/:id/render", () => {
 			resBody: "<html><head></head><body>hello</body></html>",
 			resContentType: "text/html",
 		});
-		const a = createApiApp({ db });
+		const a = createApiTestApp({ db });
 		const res = await a.inject({
 			method: "GET",
 			url: `/v1/flows/${id}/render?side=res`,
@@ -231,7 +231,7 @@ describe("REST /v1/flows/:id/render", () => {
 			resBody: chunked,
 			resContentType: "text/html",
 		});
-		const a = createApiApp({ db });
+		const a = createApiTestApp({ db });
 		const res = await a.inject({
 			method: "GET",
 			url: `/v1/flows/${id}/render?side=res`,
@@ -248,7 +248,7 @@ describe("REST /v1/flows/:id/render", () => {
 			resBody: png,
 			resContentType: "image/png",
 		});
-		const a = createApiApp({ db });
+		const a = createApiTestApp({ db });
 		const res = await a.inject({
 			method: "GET",
 			url: `/v1/flows/${id}/render?side=res`,
@@ -264,7 +264,7 @@ describe("REST /v1/flows/:id/render", () => {
 			resBody: '{"a":1}',
 			resContentType: "application/json",
 		});
-		const a = createApiApp({ db });
+		const a = createApiTestApp({ db });
 		const res = await a.inject({
 			method: "GET",
 			url: `/v1/flows/${id}/render?side=res`,
@@ -286,7 +286,7 @@ describe("REST /v1/flows/:id/render", () => {
 			resBody: png,
 			resContentType: null,
 		});
-		const a = createApiApp({ db });
+		const a = createApiTestApp({ db });
 		const meta = await a.inject({
 			method: "GET",
 			url: `/v1/flows/${id}/render?side=res&meta=1`,
@@ -314,7 +314,7 @@ describe("REST /v1/flows/:id/render", () => {
 			resBody: '{"a":1}',
 			resContentType: "application/json",
 		});
-		const a = createApiApp({ db });
+		const a = createApiTestApp({ db });
 		const htmlMeta = await (
 			await a.inject({
 				method: "GET",

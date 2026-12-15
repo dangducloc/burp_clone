@@ -1,7 +1,6 @@
 // The Repeater POC queue (ADR-24): parking a proof-of-concept sends nothing,
 // the target must be in scope, and the UI takes every POC exactly once.
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { OutOfScopeError } from "../engine/pipeline/sender.js";
 import {
 	addScopeRule,
@@ -11,6 +10,7 @@ import {
 	openDb,
 } from "../engine/store/repo.js";
 import { parkRepeaterPoc } from "../engine/tools/repeater.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -96,7 +96,7 @@ describe("parking a Repeater POC", () => {
 describe("the POC queue over REST", () => {
 	it("parks, lists and hands a POC to the UI exactly once", async () => {
 		const db = dbWithScope();
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 		const raw = requestBytes("lab.test");
 
@@ -141,7 +141,7 @@ describe("the POC queue over REST", () => {
 
 	it("reports out-of-scope and unroutable requests as errors", async () => {
 		const db = dbWithScope("other");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		const blocked = await app.inject({
@@ -168,7 +168,7 @@ describe("the POC queue over REST", () => {
 
 	it("leaves an audit entry for a parked POC", async () => {
 		const db = dbWithScope();
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 		await app.inject({
 			method: "POST",

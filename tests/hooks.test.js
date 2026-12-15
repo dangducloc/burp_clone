@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import {
 	HookRegistry,
 	isValidHookUrl,
@@ -7,6 +6,7 @@ import {
 } from "../engine/pipeline/hooks.js";
 import { bus } from "../engine/store/bus.js";
 import { openDb } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @returns {HookRegistry} */
 function registry() {
@@ -204,7 +204,7 @@ describe("hook registry", () => {
 describe("REST /v1/hooks", () => {
 	it("CRUD round-trip with validation", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		const created = await app.inject({
 			method: "POST",
 			url: "/v1/hooks",

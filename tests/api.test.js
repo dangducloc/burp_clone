@@ -1,10 +1,10 @@
 ﻿import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { parseResponse } from "../engine/http/parser.js";
 import { importHar } from "../engine/import/har.js";
 import { addWsMessage, openDb } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 const FIXTURE = readFileSync(
 	join(import.meta.dirname, "har", "juice-shop-sample.har"),
@@ -12,11 +12,11 @@ const FIXTURE = readFileSync(
 );
 
 /**
- * @returns {{ a: ReturnType<typeof createApiApp>, db: import("better-sqlite3").Database }}
+ * @returns {{ a: ReturnType<typeof createApiTestApp>, db: import("better-sqlite3").Database }}
  */
 function app() {
 	const db = openDb(":memory:");
-	return { a: createApiApp({ db }), db };
+	return { a: createApiTestApp({ db }), db };
 }
 
 /** @param {import("better-sqlite3").Database} db @returns {number} */
@@ -337,7 +337,7 @@ describe("REST /v1/audit + /v1/conn-events", () => {
 		const db = openDb(":memory:");
 		/** @type {Array<string | undefined>} */
 		const opened = [];
-		const a = createApiApp({
+		const a = createApiTestApp({
 			db,
 			browser: {
 				open: async (url) => {

@@ -3,7 +3,6 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { AbortedError } from "../engine/pipeline/sender.js";
 import { addScopeRule, listFlows, openDb } from "../engine/store/repo.js";
 import {
@@ -18,6 +17,7 @@ import {
 	parseTemplate,
 	renderTemplate,
 } from "../engine/tools/intruder/template.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -584,7 +584,7 @@ describe("intruder over REST (M9)", () => {
 		});
 		const db = openDb(":memory:");
 		scopeAll(db);
-		const app = createApiApp({ db, payloadDir: tmpdir() });
+		const app = createApiTestApp({ db, payloadDir: tmpdir() });
 		cleanups.push(() => app.close());
 
 		const created = await app.inject({
@@ -623,7 +623,7 @@ describe("intruder over REST (M9)", () => {
 			res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
 		});
 		const db = openDb(":memory:"); // no scope rule
-		const app = createApiApp({ db, payloadDir: tmpdir() });
+		const app = createApiTestApp({ db, payloadDir: tmpdir() });
 		cleanups.push(() => app.close());
 
 		const blocked = await app.inject({

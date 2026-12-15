@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { openDb } from "../engine/store/repo.js";
 import { OastManager } from "../engine/tools/oast/manager.js";
 import {
@@ -7,6 +6,7 @@ import {
 	startOastServer,
 	tokenFromUrl,
 } from "../engine/tools/oast/server.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -149,7 +149,7 @@ describe("oast listener", () => {
 describe("oast REST", () => {
 	it("hands out payload URLs and returns the callbacks", async () => {
 		const { db, manager, base } = await listener();
-		const app = createApiApp({ db, oast: manager });
+		const app = createApiTestApp({ db, oast: manager });
 		await app.ready();
 		cleanups.push(
 			() =>
@@ -209,7 +209,7 @@ describe("oast REST", () => {
 
 	it("validates the payload input", async () => {
 		const { db, manager } = await listener();
-		const app = createApiApp({ db, oast: manager });
+		const app = createApiTestApp({ db, oast: manager });
 		await app.ready();
 		cleanups.push(
 			() =>

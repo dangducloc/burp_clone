@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { openDb } from "../engine/store/repo.js";
 import { toCurl, toPython } from "../engine/tools/export/index.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 const POST = Buffer.from(
 	[
@@ -121,7 +121,7 @@ describe("export to curl / python", () => {
 
 	it("POST /v1/export returns the code for a stored flow", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		const { createFlow } = await import("../engine/store/repo.js");
 		const flowId = createFlow(db, {
 			source: "repeater",
@@ -156,7 +156,7 @@ describe("export to curl / python", () => {
 
 	it("POST /v1/export uses the flow's own scheme", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		const { createFlow } = await import("../engine/store/repo.js");
 		const flowId = createFlow(db, {
 			source: "proxy",

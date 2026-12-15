@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { importHar } from "../engine/import/har.js";
 import { BlobStore, INLINE_MAX } from "../engine/store/blobs.js";
 import {
@@ -12,6 +11,7 @@ import {
 	openDb,
 	searchFlows,
 } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /**
  * Builds a minimal valid HAR around the given entries.
@@ -415,7 +415,7 @@ describe("importHar", () => {
 describe("POST /v1/import", () => {
 	it("imports a HAR payload end-to-end", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		const res = await app.inject({
 			method: "POST",
 			url: "/v1/import",
@@ -429,7 +429,7 @@ describe("POST /v1/import", () => {
 
 	it("rejects payloads that are not a HAR with 400", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		for (const payload of [{}, { log: {} }, "string", 42]) {
 			const res = await app.inject({
 				method: "POST",
@@ -445,7 +445,7 @@ describe("POST /v1/import", () => {
 
 	it("rejects oversized payloads with 413", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db, bodyLimit: 512 });
+		const app = createApiTestApp({ db, bodyLimit: 512 });
 		const big = har([
 			entry({
 				response: {

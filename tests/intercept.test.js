@@ -1,9 +1,9 @@
 import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import { InterceptQueue } from "../engine/pipeline/intercept.js";
 import { startProxyListener } from "../engine/proxy/listener.js";
 import { addRule, addScopeRule, openDb } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -330,7 +330,7 @@ describe("intercept + rules API", () => {
 	it("drives the queue over REST", async () => {
 		const db = openDb(":memory:");
 		const queue = new InterceptQueue();
-		const app = createApiApp({ db, intercept: queue });
+		const app = createApiTestApp({ db, intercept: queue });
 		cleanups.push(() => app.close());
 
 		const off = await app.inject({
@@ -374,7 +374,7 @@ describe("intercept + rules API", () => {
 
 	it("rules CRUD over REST", async () => {
 		const db = openDb(":memory:");
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		const created = await app.inject({

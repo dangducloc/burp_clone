@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createApiApp } from "../engine/api/rest.js";
 import {
 	createFlow,
 	finishFlow,
@@ -8,6 +7,7 @@ import {
 	openDb,
 } from "../engine/store/repo.js";
 import { buildSitemap, splitTarget } from "../engine/tools/sitemap.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -141,7 +141,7 @@ describe("sitemap over REST (M10)", () => {
 		const db = openDb(":memory:");
 		addFlow(db, { target: "/api/users?id=1" });
 		addFlow(db, { host: "other.local", target: "/x" });
-		const app = createApiApp({ db });
+		const app = createApiTestApp({ db });
 		cleanups.push(() => app.close());
 
 		const res = await app.inject({ method: "GET", url: "/v1/sitemap" });
