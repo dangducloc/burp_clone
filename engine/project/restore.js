@@ -90,6 +90,7 @@ export function restoreProjectSnapshot(snapshotPath, dbPath, blobDir) {
 				store.write(row.data);
 			}
 			db.exec("DROP TABLE _export_blob");
+			db.exec("DROP TABLE IF EXISTS _export_manifest");
 		});
 		writeAll();
 		const flows = countOf(db, "SELECT COUNT(*) AS n FROM flow");

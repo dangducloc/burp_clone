@@ -6,6 +6,7 @@
 // export, restore and merge paths all need to recognise such a file.
 
 import Database from "better-sqlite3";
+import { readSnapshotManifest } from "./snapshot_policy.js";
 
 /**
  * @param {import("better-sqlite3").Database} d
@@ -35,10 +36,16 @@ export function openSnapshot(snapshotPath) {
 			throw new Error("missing _export_blob");
 		}
 		countOf(snap, "SELECT COUNT(*) AS n FROM flow");
+		readSnapshotManifest(snap);
 		return snap;
 	} catch (err) {
 		snap?.close();
-		if (err instanceof Error && /not a burpclone/.test(err.message)) {
+		if (
+			err instanceof Error &&
+			/not a burpclone|unsupported project snapshot|malformed project snapshot/.test(
+				err.message,
+			)
+		) {
 			throw err;
 		}
 		throw new Error(`not a burpclone project snapshot: ${snapshotPath}`);

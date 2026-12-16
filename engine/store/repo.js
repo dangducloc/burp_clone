@@ -41,6 +41,7 @@ const MIGRATIONS_DIR = join(__dirname, "migrations");
  * @property {string} tags
  * @property {string} notes
  * @property {number | null} parent_flow_id
+ * @property {string | null} exchange_id
  */
 
 /**

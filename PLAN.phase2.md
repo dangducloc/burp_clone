@@ -1,7 +1,7 @@
 # Burpclone Phase 2 — Trustworthy Investigation Workbench
 
 **Date:** 2026-12-14  
-**Status:** Stage 0 complete (Gate A PASS); Stage 1 proposed
+**Status:** Stages 0–1 complete (Gates A–B PASS); Stage 2 in progress (2.1–2.2 complete)
 **Supersedes:** no historical document; `PLAN.md` remains the delivery history  
 **Product direction:** finish the safety and correctness contract first, then
 differentiate burpclone through evidence, retest, and hand-off workflows
@@ -378,12 +378,18 @@ context, and form mutation.
 - REST render/body behavior is unchanged.
 - Binary and malformed content degrade explicitly without aborting a whole scan.
 
-## Gate B — Protocol and wiring PASS
+## Gate B — Protocol and wiring **PASS (2026-12-16)**
 
-Gate B requires the HTTP semantic suite, resource-bound tests, production
-composition-root matrix, navigation ADR/docs decision, scope parity tests, and
-all previous gates to pass. No hook, audit, or scope guarantee may depend on a
-caller remembering an optional registry.
+The HTTP semantic suite, resource-bound tests, production composition-root
+matrix, navigation ADR/docs decision, scope parity tests, and all previous
+gates pass: **531 tests across 46 files**, lint, and typecheck. No hook, audit,
+or scope guarantee depends on a caller remembering an optional registry.
+
+`docs/demos/stage1-verify.mjs` passes interim `1xx`, HEAD/no-body, valid chunk
+extensions, and real `bc serve` composition: Repeater, macro, and Intruder all
+fire request and response hooks. Design records:
+[ADR-29](./docs/adr/adr-029-browser-navigation-scope.md) and
+[ADR-30](./docs/adr/adr-030-protocol-correctness-and-decoded-views.md).
 
 ---
 
@@ -417,6 +423,14 @@ findings, blobs, and POCs. After export → merge, compare a semantic projection
 of every mergeable table. Test intentional exclusions separately and test older
 snapshot versions explicitly.
 
+**Stage 2.1 complete (2026-12-16):** snapshot format v1 and legacy v0
+compatibility are implemented. Live merge preserves all declared evidence,
+imports behavior inertly, and documents session-only exclusions. Golden parity,
+collision, legacy-schema, and offline-restore tests pass; the full suite passes
+**535 tests across 47 files**, with lint and typecheck clean. Design record:
+[ADR-31](./docs/adr/adr-031-versioned-project-snapshots.md). Gate C remains
+open until 2.2–2.4 pass.
+
 ## 2.2 Enforce MCP output contracts and useful body access
 
 ### Implementation
@@ -440,6 +454,13 @@ snapshot versions explicitly.
 - Ranged binary reads round-trip exactly.
 - Code mode stops or refuses further data when the aggregate result-byte budget
   is exhausted, with an honest cut reason.
+
+**Stage 2.2 complete (2026-12-17):** list/search use one metadata-only
+serializer with whole-item 64 KiB bounds. `get_flow_body` provides byte
+ranges, base64/text encoding, explicit truncation metadata, and bounded safe
+RFC 6901 JSON Pointer access. Code mode enforces an aggregate facade result
+budget in the parent and reports `tool_result_bytes`. The full suite passes
+**540 tests across 48 files**, with lint and typecheck clean.
 
 ## 2.3 Remove History's avoidable full-row/full-list work
 
