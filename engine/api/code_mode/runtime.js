@@ -13,7 +13,10 @@
 //     a refused send costs nothing (mirrors the chat write budget). The run
 //     itself continues — the script can branch on the refusal and wind down.
 //   - tool calls: same, for loops that only read
+//   - tool results: replies share the output byte cap; oversized replies are
+//     refused whole and later calls are refused once the cap is exhausted
 //   - output/logs: capped by truncation with a `cut` marker, run continues
+import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +35,7 @@ const FRAME_LIMIT = 1024 * 1024;
  * @property {number} timeoutMs wall clock for a run
  * @property {number} maxSends actual network requests per run (0 disables sends)
  * @property {number} maxToolCalls total bc.* calls per run
- * @property {number} maxOutputBytes returned result cap
+ * @property {number} maxOutputBytes final result and aggregate tool-result cap
  * @property {number} maxLogBytes console log cap
  */
 
@@ -59,6 +62,7 @@ export const CODE_MODE_DEFAULTS = {
  * @property {number} duration_ms
  * @property {number} tool_calls
  * @property {number} send_calls
+ * @property {number} tool_result_bytes facade result text bytes returned to the child
  * @property {boolean} cut
  * @property {string} [cut_reason]
  * @property {boolean} [logs_cut]
@@ -92,6 +96,7 @@ export async function runScript(opts) {
 		let logBytes = 0;
 		let logsCut = false;
 		let toolCalls = 0;
+		let toolResultBytes = 0;
 		/** @type {Set<Promise<unknown>>} */
 		const pending = new Set();
 		/** @type {string | undefined} */
@@ -145,6 +150,7 @@ export async function runScript(opts) {
 						duration_ms: Date.now() - started,
 						tool_calls: toolCalls,
 						send_calls: opts.execution.networkRequests,
+						tool_result_bytes: toolResultBytes,
 						cut: finalCutReason !== undefined || logsCut,
 						...(finalCutReason !== undefined
 							? { cut_reason: finalCutReason }
@@ -269,6 +275,12 @@ export async function runScript(opts) {
 				reject(cutReason ?? "tool-call budget exhausted");
 				return;
 			}
+			if (toolResultBytes >= opts.maxOutputBytes) {
+				const reason = `tool-result byte budget exhausted (${opts.maxOutputBytes})`;
+				markCut(reason);
+				reject(reason);
+				return;
+			}
 			toolCalls++;
 			/** @type {Record<string, unknown>} */
 			const args =
@@ -279,6 +291,14 @@ export async function runScript(opts) {
 			pending.add(call);
 			call
 				.then((res) => {
+					const resultBytes = Buffer.byteLength(res.text);
+					if (toolResultBytes + resultBytes > opts.maxOutputBytes) {
+						const reason = `tool-result byte budget exceeded (${toolResultBytes} + ${resultBytes} > ${opts.maxOutputBytes})`;
+						markCut(reason);
+						reject(`${reason}; result was not returned`);
+						return;
+					}
+					toolResultBytes += resultBytes;
 					if (res.isError) {
 						reply({ ok: false, error: res.text });
 						return;

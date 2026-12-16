@@ -199,6 +199,7 @@ export function registerCodeModeTools(server, { db, blobStore, codeMode }) {
 						max_sends: maxSends,
 						tool_calls: out.stats.tool_calls,
 						send_calls: out.stats.send_calls,
+						tool_result_bytes: out.stats.tool_result_bytes,
 					}),
 					resultSummary: `code run: ${out.stats.tool_calls} tool call(s), ${out.stats.send_calls} send(s), ${out.stats.duration_ms}ms${out.stats.cut ? `, cut (${out.stats.cut_reason ?? "log cap"})` : ""}`,
 				});

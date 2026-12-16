@@ -30,7 +30,6 @@ const SKIP_DIRS = new Set([
  * @type {Record<string, number>}
  */
 const GRANDFATHERED = {
-	"engine/api/mcp_tools_read.js": 420,
 	"engine/proxy/listener.js": 1191,
 	"engine/proxy/h2_bridge.js": 964,
 	"ui/src/tabs/IntruderTab.tsx": 746,

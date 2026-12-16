@@ -200,8 +200,9 @@ try {
 	});
 	await checkTool("get_flow_body", async () => {
 		const out = await call("get_flow_body", { id: flowId, side: "res" });
-		assert(out.text.includes("needle"), out.text.slice(0, 80));
-		return out.text.trim();
+		const parsed = JSON.parse(out.text);
+		assert(parsed.data.includes("needle"), out.text.slice(0, 80));
+		return `${parsed.returned_bytes}/${parsed.total_bytes} body bytes`;
 	});
 	await checkTool("get_sitemap", async () => {
 		const rows = await callJson("get_sitemap");

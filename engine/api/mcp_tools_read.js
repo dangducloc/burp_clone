@@ -1,10 +1,6 @@
 // MCP read tools (M12) — extracted from mcp_server.js so no file crosses the
 // 400-line rule. Read-only over stored traffic: nothing here sends a request.
 import { z } from "zod";
-import { decodeContent, unchunk } from "../http/decode.js";
-import { findHeader } from "../http/model.js";
-import { parseRequest, parseResponse } from "../http/parser.js";
-import { decodeText } from "../store/blobs.js";
 import {
 	getFlow,
 	getFlowBody,
@@ -22,6 +18,8 @@ import {
 } from "../tools/decoder.js";
 import { EXPORT_FORMATS, exportRequest } from "../tools/export/index.js";
 import { runGetEndpointContext } from "../tools/probe/index.js";
+import { flowSummary, jsonListResult } from "./mcp_result.js";
+import { registerBodyTool } from "./mcp_tool_body.js";
 
 const FLOW_LIST_SHAPE = {
 	limit: z.number().int().min(1).max(1000).default(100),
@@ -71,10 +69,8 @@ export function registerReadTools(server, { db, blobStore }) {
 				...(source !== undefined ? { source } : {}),
 				...(host !== undefined ? { host } : {}),
 				...(in_scope !== undefined ? { inScope: in_scope } : {}),
-			}).map(({ req_head, req_body, res_head, res_body, ...meta }) => meta);
-			return {
-				content: [{ type: "text", text: JSON.stringify(flows, null, 2) }],
-			};
+			}).map(flowSummary);
+			return jsonListResult(flows);
 		},
 	);
 
@@ -90,10 +86,8 @@ export function registerReadTools(server, { db, blobStore }) {
 			},
 		},
 		async ({ q, limit }) => {
-			const hits = searchFlows(db, q, { limit });
-			return {
-				content: [{ type: "text", text: JSON.stringify(hits, null, 2) }],
-			};
+			const hits = searchFlows(db, q, { limit }).map(flowSummary);
+			return jsonListResult(hits);
 		},
 	);
 
@@ -129,58 +123,7 @@ export function registerReadTools(server, { db, blobStore }) {
 		},
 	);
 
-	server.registerTool(
-		"get_flow_body",
-		{
-			title: "Get flow body",
-			description:
-				"Get the decoded text of a request or response body (truncated to 64 KiB).",
-			inputSchema: {
-				id: z.number().int().positive(),
-				side: z.enum(["req", "res"]),
-			},
-		},
-		async ({ id, side }) => {
-			const body = getFlowBody(db, blobStore, id, side);
-			if (body === null) {
-				return {
-					content: [{ type: "text", text: "no body (or flow missing)" }],
-					isError: true,
-				};
-			}
-			// bodies may be chunked/compressed on the wire — decode like the
-			// passive scan does before handing text to the model
-			let raw = body;
-			const flow = getFlow(db, id);
-			if (flow !== undefined) {
-				if (side === "res" && flow.res_head !== null) {
-					const res = parseResponse(flow.res_head);
-					if (res.bodyKind === "chunked") raw = unchunk(raw).body;
-					const encoding = findHeader(res.headers, "content-encoding") ?? "";
-					const decoded = decodeContent(raw, encoding, {
-						maxOutputLength: 1024 * 1024,
-					});
-					if (decoded.body !== null) raw = decoded.body;
-				} else if (side === "req") {
-					// a chunked request body reaches the model de-framed too
-					const req = parseRequest(flow.req_head);
-					if (req.bodyKind === "chunked") raw = unchunk(raw).body;
-				}
-			}
-			const text = decodeText(raw) ?? "";
-			return {
-				content: [
-					{
-						type: "text",
-						text:
-							text.length > 65536
-								? `${text.slice(0, 65536)}\n…[truncated]`
-								: text,
-					},
-				],
-			};
-		},
-	);
+	registerBodyTool(server, { db, blobStore });
 
 	server.registerTool(
 		"list_scope_rules",

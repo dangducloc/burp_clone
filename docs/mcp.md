@@ -92,7 +92,7 @@ the traffic/state tools, and the two code-mode tools.
 | `list_flows` | List flow metadata, newest first, without raw bytes |
 | `search_flows` | Full-text search headers and bodies |
 | `get_flow` | Read one flow's metadata and base64-encoded request/response heads |
-| `get_flow_body` | Read a decoded request or response body, capped at 64 KiB |
+| `get_flow_body` | Read decoded bodies with byte ranges, base64/text encoding, and safe JSON Pointer queries |
 | `get_sitemap` | Return the grouped request map, optionally filtered by host |
 | `get_endpoint_context` | Summarize insertion points and forms for a recorded flow |
 | `compare` | Diff two stored requests or responses |
@@ -100,6 +100,19 @@ the traffic/state tools, and the two code-mode tools.
 | `decode` | Encode/decode base64, URL, hex, HTML entities, JWT, or gzip |
 | `list_scope_rules` | List configured include/exclude scope rules |
 | `list_passive_findings` | List stored passive-check findings |
+
+`list_flows` and `search_flows` use the same explicit metadata projection: raw
+wire buffers and body references are never included. Responses larger than
+64 KiB become `{ truncated, total_items, total_bytes, returned_items, items }`
+with complete items only; ordinary smaller responses remain arrays.
+
+`get_flow_body` accepts `offset` (default 0), `length` (1–65536 bytes),
+`encoding` (`text` or `base64`), and optional RFC 6901 `json_pointer`. It returns
+`total_bytes`, `returned_bytes`, `truncated`, and `data`. Ranges apply to decoded
+body bytes, or to the serialized value selected by JSON Pointer. Base64 slices
+round-trip binary data exactly. JSON parsing never evaluates body content;
+pointer depth, selected-item count, and output ranges are bounded. Decode
+failures and excessive structured results are explicit tool errors.
 
 ### Inspect the engagement state
 

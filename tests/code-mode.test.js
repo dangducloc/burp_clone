@@ -271,6 +271,29 @@ describe("code mode", () => {
 		await client.close();
 	});
 
+	it("the aggregate tool-result byte budget refuses oversized and later replies", async () => {
+		const { client } = await makeClient({ codeMode: { maxOutputBytes: 512 } });
+		const payload = await runCode(
+			client,
+			`let ok = 0;
+			 let refused = 0;
+			 for (let i = 0; i < 10; i++) {
+				 const r = await bc.check_scope({ host: "x.test" });
+				 if (r.ok) ok++;
+				 else refused++;
+			 }
+			 return { ok, refused };`,
+		);
+		expect(payload.result.ok).toBeGreaterThan(0);
+		expect(payload.result.ok).toBeLessThan(10);
+		expect(payload.result.refused).toBeGreaterThan(0);
+		expect(payload.stats.tool_result_bytes).toBeGreaterThan(0);
+		expect(payload.stats.tool_result_bytes).toBeLessThanOrEqual(512);
+		expect(payload.stats.cut).toBe(true);
+		expect(payload.stats.cut_reason).toContain("tool-result byte budget");
+		await client.close();
+	});
+
 	it("a script that never finishes is killed at the wall clock", async () => {
 		const { client } = await makeClient();
 		const payload = await runCode(client, `await new Promise(() => {});`, {

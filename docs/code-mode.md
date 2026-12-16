@@ -117,7 +117,7 @@ appears in the generated doc.
 | Wall clock per run | 30 s, hard max 120 s | `--code-timeout-ms` | runaway `while(true)` is killed by the parent (`SIGKILL`), never blocks the event loop (ADR-1) |
 | Actual network requests per run | 20, `0` disables all sends, including crawl | `--code-max-sends` | charged in the shared sender; every redirect hop counts separately |
 | Tool calls per run | 500 | `--code-max-tool-calls` | bounds loops that only read |
-| Returned result | 64 KiB | `--code-max-output-bytes` | same cap as `get_flow_body` |
+| Aggregate facade tool results and returned result | 64 KiB each | `--code-max-output-bytes` | parent refuses tool data beyond the aggregate cap and truncates only the final return preview |
 | Console logs | 16 KiB | `--code-max-log-bytes` | keeps diagnostic output bounded independently of the result |
 
 Exceeded budgets do not kill the run silently: the parent stops executing
