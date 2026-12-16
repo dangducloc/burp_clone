@@ -7,6 +7,7 @@ import type {
 	DomSinkEvent,
 	FlowDetail,
 	FlowRow,
+	FlowSummary,
 	InterceptItem,
 	InterceptItemDetail,
 	IntruderJob,
@@ -49,7 +50,7 @@ export interface IntruderJobOptions {
 
 export const api = {
 	listFlows: (params: Record<string, string>) =>
-		get<{ flows: FlowRow[]; total: number }>(
+		get<{ flows: FlowSummary[]; total: number }>(
 			`/v1/flows?${new URLSearchParams(params)}`,
 		),
 	getFlow: (id: number) =>

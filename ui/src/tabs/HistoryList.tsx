@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ROW_H, statusColor } from "../lib/flowDisplay";
-import type { FlowRow } from "../lib/types";
+import type { FlowSummary } from "../lib/types";
 
 /**
  * The virtualized flow list (left column of History). Owns only its scroll
@@ -14,12 +14,16 @@ export function HistoryList({
 	selectedId,
 	onSelect,
 	onClear,
+	onLoadMore,
+	canLoadMore = false,
 }: {
-	flows: FlowRow[];
+	flows: FlowSummary[];
 	total: number;
 	selectedId: number | null;
 	onSelect: (id: number) => void;
 	onClear: () => void;
+	onLoadMore?: () => void;
+	canLoadMore?: boolean;
 }) {
 	const [scrollTop, setScrollTop] = useState(0);
 	const listRef = useRef<HTMLDivElement>(null);
@@ -41,7 +45,13 @@ export function HistoryList({
 			<div
 				className="flow-table"
 				ref={listRef}
-				onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+				onScroll={(e) => {
+					setScrollTop(e.currentTarget.scrollTop);
+					const nearEnd =
+						e.currentTarget.scrollTop + e.currentTarget.clientHeight >=
+						e.currentTarget.scrollHeight - ROW_H * 10;
+					if (nearEnd && canLoadMore) onLoadMore?.();
+				}}
 			>
 				<div className="flow-head" aria-hidden="true">
 					<span />

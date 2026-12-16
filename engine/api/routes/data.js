@@ -16,8 +16,9 @@ import {
 	addAuditEntry,
 	addScopeRule,
 	clearFlows,
-	countFlows,
+	countFlowSummaries,
 	countFlowTrailers,
+	countSearchFlows,
 	countWsMessages,
 	deleteFlows,
 	deleteScopeRule,
@@ -25,11 +26,12 @@ import {
 	getFlowBody,
 	listAuditEntries,
 	listConnEvents,
+	listFlowSummaries,
 	listFlows,
 	listFlowTrailers,
 	listScopeRules,
 	listWsMessages,
-	searchFlows,
+	searchFlowSummaries,
 	setScopeRuleEnabled,
 	updateFlowAnnotations,
 } from "../../store/repo.js";
@@ -110,12 +112,21 @@ export function registerDataRoutes(app, deps) {
 				.code(400)
 				.send({ error: "invalid-query", message: parsed.error.message });
 		}
-		const { q, limit, offset, source, host, target, in_scope } = parsed.data;
+		const {
+			q,
+			limit,
+			offset,
+			source,
+			host,
+			target,
+			in_scope,
+			before_ts,
+			before_id,
+		} = parsed.data;
 		if (q !== undefined) {
-			const flows = searchFlows(opts.db, q, { limit, offset });
 			return {
-				flows: flows.map((f) => serializeFlow(f)),
-				total: flows.length,
+				flows: searchFlowSummaries(opts.db, q, { limit, offset }),
+				total: countSearchFlows(opts.db, q),
 			};
 		}
 		const filters = {
@@ -125,11 +136,13 @@ export function registerDataRoutes(app, deps) {
 			...(host !== undefined ? { host } : {}),
 			...(target !== undefined ? { target } : {}),
 			...(in_scope !== undefined ? { inScope: in_scope } : {}),
+			...(before_ts !== undefined && before_id !== undefined
+				? { beforeTs: before_ts, beforeId: before_id }
+				: {}),
 		};
-		const flows = listFlows(opts.db, filters);
 		return {
-			flows: flows.map((f) => serializeFlow(f)),
-			total: countFlows(opts.db, filters),
+			flows: listFlowSummaries(opts.db, filters),
+			total: countFlowSummaries(opts.db, filters),
 		};
 	});
 

@@ -5,13 +5,9 @@ import { HttpView } from "../components/HttpView";
 import { WsMessages } from "../components/WsMessages";
 import { api } from "../lib/api";
 import { statusColor } from "../lib/flowDisplay";
+import { useHistoryPages } from "../lib/historyPages";
 import { b64ToText, pretty } from "../lib/text";
-import type {
-	BrowserEvent,
-	FlowDetail,
-	FlowRow,
-	HistoryFilters,
-} from "../lib/types";
+import type { BrowserEvent, FlowDetail, HistoryFilters } from "../lib/types";
 import { HistoryList } from "./HistoryList";
 
 /**
@@ -30,13 +26,13 @@ export function HistoryTab({
 }: {
 	run: (p: Promise<unknown>) => void;
 	filters: HistoryFilters;
-	flowEvent: { seq: number; kind?: string; id?: number };
+	flowEvent: { seq: number; doneIds: number[] };
 	wsEvent: { seq: number; flowId: number };
 	sendToRepeater: (flow: FlowDetail) => void;
 	addToComparer: (flowId: number) => void;
 }) {
-	const [flows, setFlows] = useState<FlowRow[]>([]);
-	const [total, setTotal] = useState(0);
+	const { flows, total, canLoadMore, refresh, loadMore } =
+		useHistoryPages(filters);
 	const [selected, setSelected] = useState<FlowDetail | null>(null);
 	const [wsCount, setWsCount] = useState(0);
 	const [view, setView] = useState<"pretty" | "raw" | "render">("pretty");
@@ -57,16 +53,6 @@ export function HistoryTab({
 		format: "curl" | "python";
 		id: number;
 	} | null>(null);
-
-	const refresh = useCallback(async () => {
-		const params: Record<string, string> = { limit: "10000" };
-		if (filters.q) params.q = filters.q;
-		if (filters.source) params.source = filters.source;
-		if (filters.inScope) params.in_scope = filters.inScope;
-		const data = await api.listFlows(params);
-		setFlows(data.flows);
-		setTotal(data.total);
-	}, [filters]);
 
 	const openFlow = useCallback(async (id: number) => {
 		const { flow, ws_count } = await api.getFlow(id);
@@ -102,8 +88,11 @@ export function HistoryTab({
 	useEffect(() => {
 		if (flowEvent.seq === 0) return;
 		run(refresh());
-		if (flowEvent.kind === "done" && flowEvent.id === selectedIdRef.current) {
-			run(openFlow(flowEvent.id));
+		if (
+			selectedIdRef.current !== null &&
+			flowEvent.doneIds.includes(selectedIdRef.current)
+		) {
+			run(openFlow(selectedIdRef.current));
 		}
 	}, [flowEvent, refresh, openFlow, run]);
 
@@ -221,6 +210,8 @@ export function HistoryTab({
 				selectedId={selected?.id ?? null}
 				onSelect={(id) => run(openFlow(id))}
 				onClear={clearAll}
+				onLoadMore={() => run(loadMore())}
+				canLoadMore={canLoadMore}
 			/>
 
 			<div className="detail-split">

@@ -196,6 +196,7 @@ function latestMigrationVersion(dir = MIGRATIONS_DIR) {
 }
 
 export * from "./repo_events.js";
+export * from "./repo_flow_summary.js";
 export * from "./repo_flows.js";
 export * from "./repo_intruder.js";
 export * from "./repo_macro.js";

@@ -75,9 +75,8 @@ export function App() {
 	// HistoryTab refreshes on it
 	const [flowEvent, setFlowEvent] = useState<{
 		seq: number;
-		kind?: string;
-		id?: number;
-	}>({ seq: 0 });
+		doneIds: number[];
+	}>({ seq: 0, doneIds: [] });
 	// a WebSocket message landed on a flow: the History detail re-reads its
 	// frame list (the event itself carries no payload — see bus.js)
 	const [wsEvent, setWsEvent] = useState<{ seq: number; flowId: number }>({
@@ -112,8 +111,26 @@ export function App() {
 		}
 	}, []);
 
+	// Coalesce a burst of flow events into one refresh. A page load can emit
+	// dozens of events; each one used to refetch the entire History list.
+	const pendingFlowEvent = useRef<{ seq: number; doneIds: number[] }>({
+		seq: 0,
+		doneIds: [],
+	});
+	const flowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
 	const live = useLiveEvents({
-		onFlow: (kind, id) => setFlowEvent({ seq: Date.now(), kind, id }),
+		onFlow: (kind, id) => {
+			const pending = pendingFlowEvent.current;
+			pending.seq += 1;
+			if (kind === "done" && id !== undefined) pending.doneIds.push(id);
+			if (flowTimer.current !== null) clearTimeout(flowTimer.current);
+			flowTimer.current = setTimeout(() => {
+				flowTimer.current = null;
+				setFlowEvent({ ...pendingFlowEvent.current });
+				pendingFlowEvent.current.doneIds = [];
+			}, 100);
+		},
 		onIntercept: () => setInterceptVersion((v) => v + 1),
 		onIntruder: () => setIntruderVersion((v) => v + 1),
 		onWsMessage: (flowId) => setWsEvent({ seq: Date.now(), flowId }),

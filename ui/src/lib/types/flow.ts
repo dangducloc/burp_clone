@@ -33,6 +33,9 @@ export interface FlowDetail extends FlowRow {
 	res_head_b64: string | null;
 }
 
+/** Scalar list metadata returned by History/Comparer/Sitemap. */
+export type FlowSummary = Omit<FlowRow, "tls_info" | "tags" | "notes">;
+
 /** A DOM sink hit reported by the browser extension (backlog: MV3 bridge). */
 export interface DomSinkEvent {
 	id: number;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import type { CompareResult, FlowRow } from "../lib/types";
+import type { CompareResult, FlowSummary } from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */
@@ -24,7 +24,7 @@ const SIDE_COLOR: Record<string, string> = {
  * line by line. Both sides are picked from History.
  */
 export function ComparerTab({ run, importPick }: Props) {
-	const [flows, setFlows] = useState<FlowRow[]>([]);
+	const [flows, setFlows] = useState<FlowSummary[]>([]);
 	const [aId, setAId] = useState(0);
 	const [bId, setBId] = useState(0);
 	const [aSide, setASide] = useState<Side>("res");

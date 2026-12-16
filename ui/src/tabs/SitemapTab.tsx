@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
-import type { FlowRow, Sitemap, SitemapFile, SitemapNode } from "../lib/types";
+import type {
+	FlowSummary,
+	Sitemap,
+	SitemapFile,
+	SitemapNode,
+} from "../lib/types";
 
 interface Props {
 	/** Surfaces async failures to the app-wide error banner. */
@@ -49,7 +54,7 @@ export function SitemapTab({
 	version,
 }: Props) {
 	const [sitemap, setSitemap] = useState<Sitemap | null>(null);
-	const [flows, setFlows] = useState<FlowRow[] | null>(null);
+	const [flows, setFlows] = useState<FlowSummary[] | null>(null);
 	const [selected, setSelected] = useState<string | null>(null);
 	// collapsed folder ids; everything starts expanded like Burp
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
