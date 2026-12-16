@@ -6,11 +6,11 @@ web UI, and an MCP server for external AI clients.
 Full architecture and roadmap: [PLAN.md](./PLAN.md). Architecture decisions:
 [docs/adr/](./docs/adr/README.md).
 
-**Status (2026-12-16):** the core roadmap is complete and Phase 2 Stages 0–1
-have passed Gates A–B. The shipped product is the Burp-style clone plus an MCP
+**Status (2026-12-17):** the core roadmap is complete and Phase 2 Stages 0–2
+have passed Gates A–C. The shipped product is the Burp-style clone plus an MCP
 integration; the built-in Chat, active scanner, and autonomous-agent surfaces
 remain removed. Historical Gates A, B, S1, and C all passed. The current test
-inventory is **540 tests across 48 files**; lint and typecheck are clean.
+inventory is **543 tests across 49 files**; lint and typecheck are clean.
 
 Stage 0 closes the local REST/WS trust boundary and centralizes actual network
 budgets/audit/cancellation (ADR-27/28). Stage 1 unifies HTTP completion and
@@ -240,13 +240,15 @@ This is an HTTP listener, not a DNS server. See
 pnpm package                 # build + zip + boot verification
 pnpm package --skip-build    # reuse the existing ui/dist
 pnpm package --no-zip        # folder only
+node scripts/package-smoke-browser.mjs dist/burpclone-<version>-<platform> .tmp/package-smoke-run
 ```
 
 Output: `dist/burpclone-<version>-<platform>/` plus a zip. The bundle contains
 its own Node runtime, the application sources, production dependencies, and
 the built UI, which the engine serves with a strict CSP. The verifier boots
 the artifact and checks the API, UI shell, RE2, SQLite, and sitemap before the
-build succeeds.
+build succeeds. The optional browser smoke drives packaged Chrome over raw CDP
+through History → Repeater response → project save/load.
 
 Measured on win32-x64: about 183 MB on disk and 65 MB zipped. A single-binary
 SEA is not used because `better-sqlite3` and `re2` are native addons and a SEA

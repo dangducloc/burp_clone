@@ -1,7 +1,7 @@
 # Burpclone Phase 2 — Trustworthy Investigation Workbench
 
 **Date:** 2026-12-14  
-**Status:** Stages 0–1 complete (Gates A–B PASS); Stage 2 in progress (2.1–2.2 complete)
+**Status:** Stages 0–2 complete (Gates A–C PASS)
 **Supersedes:** no historical document; `PLAN.md` remains the delivery history  
 **Product direction:** finish the safety and correctness contract first, then
 differentiate burpclone through evidence, retest, and hand-off workflows
@@ -490,6 +490,32 @@ Initial targets remain the existing plan's budgets: filtering around/under
 flows. Functional caps run in normal CI; performance baselines run on a stable
 worker before becoming blocking thresholds to avoid flaky shared-runner gates.
 
+**Stage 2.3 implemented (2026-12-17):** History uses scalar summary queries, a
+500-row bounded live window, stable keyset pagination for list pages, offset
+pages for FTS results, true FTS match counts, and 100 ms coalescing of flow
+events. The full suite passes **543 tests across 49 files**, with lint and
+typecheck clean.
+
+Reproducible benchmark (`node scripts/benchmark-history.mjs`, Node
+24.14.1/win32-x64, 10,000 flows with 4,096-byte inline bodies, page 500):
+full-list fetch 10,000 rows at 222.85 ms p95 versus a 500-row scalar page at
+2.91 ms p95; response JSON drops from 135,070,015 to 228,002 bytes per
+refresh (592.4x); host+scope filter 78.53 ms p95 and FTS page 16.08 ms p95;
+RSS 250.0 MiB. The sequential loopback proxy-added p95 is 0.75 ms (direct
+0.60 ms, through-proxy 1.35 ms), meeting the <20 ms target. The separate
+200-connection cold-start burst completed all 200 requests, with proxy-added
+p95 156.61 ms (direct 144.89 ms, through-proxy 301.50 ms). These are different
+measurements: the sequential latency target passes; the saturated cold-start
+burst is recorded as follow-up performance work, not hidden.
+
+**Stage 2.4 implemented (2026-12-17):** the Windows portable bundle was rebuilt
+and booted successfully: authenticated `/v1/flows`, credential-free CSP UI
+shell, RE2 + SQLite scope creation, and sitemap all passed. A new raw-CDP
+packaged-browser smoke proves the real Chrome workflow History → Repeater
+response → project save/load against the built UI and bundled engine
+(`scripts/package-smoke-browser.mjs`). It passed on win32-x64. Full lint,
+typecheck, and **543/543 tests across 49 files** also pass.
+
 ## 2.4 Strengthen release verification
 
 - Keep Ubuntu lint, typecheck, tests, and parser fuzzing.
@@ -507,6 +533,15 @@ worker before becoming blocking thresholds to avoid flaky shared-runner gates.
 Gate C requires semantic snapshot parity, bounded MCP outputs, useful large-body
 access, measured History improvements, packaged smoke verification, and all
 previous gates. Performance results must include environment and dataset details.
+
+**Gate C PASS (2026-12-17):** all four Stage 2 slices and the previous gates
+pass. The full suite is **543/543 across 49 files**, lint and typecheck are
+clean, the Windows portable bundle boots, and the packaged real-browser
+History → Repeater → response → project save/load smoke passes. Snapshot
+semantic parity and legacy v0 behavior are covered. MCP list/search outputs are
+bounded, large-body ranges and JSON Pointer access work, and code-mode tool
+results have a parent-enforced aggregate byte budget. History measurements
+and the separate sequential/burst proxy results are recorded above.
 
 ---
 
