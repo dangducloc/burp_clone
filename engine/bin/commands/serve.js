@@ -63,6 +63,7 @@ export async function serve(argv) {
 		db,
 		blobStore,
 		payloadDir: "data/payloads",
+		hooks,
 	});
 	// the extension copy the browser loads points at this process's API port
 	const extensionDir = prepareExtensionDir(apiPort, auth.credential);

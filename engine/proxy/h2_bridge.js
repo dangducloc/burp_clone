@@ -38,6 +38,7 @@
  * Server push stays off.
  */
 
+import { randomUUID } from "node:crypto";
 import http2 from "node:http2";
 import https from "node:https";
 import net from "node:net";
@@ -55,6 +56,12 @@ import {
 	listScopeRules,
 	recordFlowText,
 } from "../store/repo.js";
+import {
+	dispatchH2Request,
+	dispatchH2Response,
+	requestHead,
+	responseHeadBytes,
+} from "./h2_hooks.js";
 import { createH2SessionPool } from "./h2_pool.js";
 
 /** Headers that never survive an h2 → HTTP/1.1 translation. */
@@ -150,31 +157,6 @@ function headerOf(headers, name) {
 }
 
 /**
- * The request line and headers as an HTTP/1.1-shaped head — what History,
- * search, the viewers and the M&R rule engine speak. `:authority` becomes
- * Host.
- * @param {string} method
- * @param {string} target
- * @param {Record<string, unknown>} headers
- * @returns {Buffer}
- */
-function requestHead(method, target, headers) {
-	/** @type {string[]} */
-	const lines = [`${method} ${target} HTTP/2`];
-	for (const [name, value] of Object.entries(headers)) {
-		if (name.startsWith(":")) continue;
-		if (Array.isArray(value)) {
-			for (const item of value) lines.push(`${name}: ${String(item)}`);
-		} else if (value !== undefined) {
-			lines.push(`${name}: ${String(value)}`);
-		}
-	}
-	const authority = headers[":authority"];
-	if (authority !== undefined) lines.splice(1, 0, `Host: ${String(authority)}`);
-	return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
-}
-
-/**
  * @param {number} status
  * @param {Record<string, unknown>} headers
  * @returns {Buffer}
@@ -260,11 +242,13 @@ function trailerSource(body) {
  * @param {import("../store/batch_writer.js").BatchWriter} opts.writer
  * @param {number} opts.maxBodyBytes
  * @param {import("../pipeline/intercept.js").InterceptQueue | null} [opts.intercept]
+ * @param {import("../pipeline/hooks.js").HookRegistry | null} [opts.hooks]
  * @returns {{ attach(socket: tls.TLSSocket, context: H2Context): void, close(): void, connections(): number }}
  */
 export function createH2Bridge(opts) {
 	const maxBodyBytes = opts.maxBodyBytes;
 	const intercept = opts.intercept ?? null;
+	const hooks = opts.hooks ?? null;
 	const pool = createH2SessionPool();
 	/** @type {Map<number, H2Context>} */
 	const contexts = new Map();
@@ -385,6 +369,7 @@ export function createH2Bridge(opts) {
 	 */
 	async function forward(stream, headers, context) {
 		const startedAt = Date.now();
+		const exchangeId = randomUUID();
 		const method0 = String(headers[":method"] ?? "GET");
 		const target0 = String(headers[":path"] ?? "/");
 		const reqHead0 = requestHead(method0, target0, headers);
@@ -471,13 +456,7 @@ export function createH2Bridge(opts) {
 			upstreamSocket?.destroy();
 		};
 
-		/**
-		 * Response without gates: stream through (stage-1 shape) and forward
-		 * whatever trailer block the origin appended.
-		 * @param {number} resStatus @param {Record<string, unknown>} resHeaders
-		 * @param {import("node:http2").ClientHttp2Stream | import("node:http").IncomingMessage} body
-		 * @param {{ now(): Record<string, string | string[]> }} trailers
-		 */
+		/** @type {(status:number, headers:Record<string, unknown>, body:import("node:stream").Readable, trailers:{now():Record<string,string|string[]>})=>void} */
 		const deliver = (resStatus, resHeaders, body, trailers) => {
 			/** @type {Record<string, string | string[]>} */
 			const out = { ":status": String(resStatus) };
@@ -499,7 +478,7 @@ export function createH2Bridge(opts) {
 			/** @type {Buffer[]} */
 			const chunks = [];
 			let bytes = 0;
-			body.on("data", (chunk) => {
+			body.on("data", (/** @type {Buffer} */ chunk) => {
 				const buf = /** @type {Buffer} */ (chunk);
 				if (bytes < maxBodyBytes) {
 					chunks.push(buf);
@@ -532,9 +511,22 @@ export function createH2Bridge(opts) {
 						resBody: decodeText(raw.subarray(0, stored.len)),
 					});
 				});
+				dispatchH2Response(hooks, {
+					flowId: holder.id > 0 ? holder.id : null,
+					exchangeId,
+					host: context.host,
+					port: context.port,
+					method: dispatch.method,
+					target: dispatch.target,
+					headers: dispatch.headers,
+					body: dispatch.body,
+					status: resStatus,
+					resHead: head,
+					resBody: raw,
+				});
 				settle("complete", null);
 			});
-			body.on("error", (err) => {
+			body.on("error", (/** @type {Error} */ err) => {
 				if (!stream.destroyed) {
 					stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
 				}
@@ -542,26 +534,19 @@ export function createH2Bridge(opts) {
 			});
 		};
 
-		/**
-		 * Response with gates: buffer the whole body (the rule engine and the
-		 * intercept editor work on whole messages), finish the flow with what
-		 * the origin sent, then run M&R → intercept → deliver.
-		 * @param {number} resStatus @param {Record<string, unknown>} resHeaders
-		 * @param {import("node:http2").ClientHttp2Stream | import("node:http").IncomingMessage} body
-		 * @param {{ now(): Record<string, string | string[]> }} trailers
-		 */
+		/** @type {(status:number, headers:Record<string, unknown>, body:import("node:stream").Readable, trailers:{now():Record<string,string|string[]>})=>void} */
 		const deliverGated = (resStatus, resHeaders, body, trailers) => {
 			/** @type {Buffer[]} */
 			const chunks = [];
 			let bytes = 0;
-			body.on("data", (chunk) => {
+			body.on("data", (/** @type {Buffer} */ chunk) => {
 				const buf = /** @type {Buffer} */ (chunk);
 				if (bytes < maxBodyBytes) {
 					chunks.push(buf);
 					bytes += buf.length;
 				}
 			});
-			body.on("error", (err) => {
+			body.on("error", (/** @type {Error} */ err) => {
 				if (!stream.destroyed) {
 					stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
 				}
@@ -577,12 +562,7 @@ export function createH2Bridge(opts) {
 			});
 		};
 
-		/**
-		 * @param {number} resStatus
-		 * @param {Record<string, unknown>} resHeaders
-		 * @param {Buffer} raw
-		 * @param {{ now(): Record<string, string | string[]> }} trailers
-		 */
+		/** @type {(status:number, headers:Record<string, unknown>, raw:Buffer, trailers:{now():Record<string,string|string[]>})=>Promise<void>} */
 		const finishGated = async (resStatus, resHeaders, raw, trailers) => {
 			const stored = storeBody(opts.blobStore, raw);
 			status = resStatus;
@@ -649,6 +629,19 @@ export function createH2Bridge(opts) {
 			for (const [name, value] of Object.entries(toH2Headers(dHeaders))) {
 				out[name] = value;
 			}
+			dispatchH2Response(hooks, {
+				flowId: holder.id > 0 ? holder.id : null,
+				exchangeId,
+				host: context.host,
+				port: context.port,
+				method: dispatch.method,
+				target: dispatch.target,
+				headers: dispatch.headers,
+				body: dispatch.body,
+				status: dStatus,
+				resHead: responseHeadBytes(toDeliver),
+				resBody: dBody,
+			});
 			if (stream.destroyed) return;
 			stream.respond(out, { waitForTrailers: true });
 			stream.once("wantTrailers", () => {
@@ -663,8 +656,7 @@ export function createH2Bridge(opts) {
 			stream.end();
 		};
 
-		// the request body first: the flow row must be complete from the first
-		// read, exactly like the HTTP/1.x path (raw bytes stored before parsing)
+		// Record the complete request before forwarding, raw bytes first.
 		await new Promise((resolve) => {
 			if (stream.readableEnded) {
 				resolve(undefined);
@@ -692,6 +684,7 @@ export function createH2Bridge(opts) {
 				// Node owns the framing: what is stored is the decoded message,
 				// and the schema says so (ADR-19)
 				fidelity: "reconstructed",
+				exchangeId,
 				...(context.tlsInfo == null
 					? {}
 					: { tlsInfo: JSON.stringify(context.tlsInfo) }),
@@ -725,11 +718,7 @@ export function createH2Bridge(opts) {
 		const reqFull0 = Buffer.concat([reqHead0, reqBodyRaw]);
 		const outReq = applyRules(rules, "request", reqFull0);
 
-		/**
-		 * Dispatch inputs after every rewrite. Null when a rule broke the
-		 * framing — the caller falls back to the untouched message.
-		 * @param {Buffer} buf
-		 */
+		/** @param {Buffer} buf */
 		const buildDispatch = (buf) => {
 			const parsed = parseMessage(buf);
 			if (
@@ -801,6 +790,17 @@ export function createH2Bridge(opts) {
 			const rebuilt = buildDispatch(outcome.raw);
 			if (rebuilt !== null) dispatch = rebuilt;
 		}
+
+		dispatchH2Request(hooks, {
+			flowId: holder.id > 0 ? holder.id : null,
+			exchangeId,
+			host: context.host,
+			port: context.port,
+			method: dispatch.method,
+			target: dispatch.target,
+			headers: dispatch.headers,
+			body: dispatch.body,
+		});
 
 		try {
 			let session = pool.take(poolKey);

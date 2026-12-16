@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { HookRegistry } from "../pipeline/hooks.js";
 import { registerCodeModeTools } from "./code_mode/index.js";
 import { registerActiveTools } from "./mcp_tools_active.js";
 import { registerDiscoveryTools } from "./mcp_tools_discovery.js";
@@ -29,6 +30,7 @@ import { registerReadTools } from "./mcp_tools_read.js";
  * @property {import("better-sqlite3").Database} db
  * @property {import("../store/blobs.js").BlobStore | null} [blobStore]
  * @property {Partial<import("./code_mode/runtime.js").CodeModeCaps>} [codeMode]
+ * @property {import("../pipeline/hooks.js").HookRegistry} [hooks]
  */
 
 /**
@@ -40,9 +42,10 @@ import { registerReadTools } from "./mcp_tools_read.js";
 export function createMcpServer(opts, inner = {}) {
 	const db = opts.db;
 	const blobStore = opts.blobStore ?? null;
+	const hooks = opts.hooks ?? new HookRegistry({ db });
 	const server = new McpServer({ name: "burpclone", version: "0.1.0" });
 	registerReadTools(server, { db, blobStore });
-	registerActiveTools(server, { db, blobStore });
+	registerActiveTools(server, { db, blobStore, hooks });
 	registerPocTools(server, { db, blobStore });
 	registerMutateTools(server, { db, blobStore });
 	registerDiscoveryTools(server, { db, blobStore });

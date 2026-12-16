@@ -9,20 +9,49 @@ import {
 } from "../http/parser.js";
 import { AbortedError } from "./send_errors.js";
 
+/** Responses are capped independently of the blob store's per-body cap. */
+const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024 + 256 * 1024;
+
+/** @param {number} deadline */
+export function remainingTime(deadline) {
+	return Math.max(1, deadline - Date.now());
+}
+
 /**
- * Reads one full HTTP response from a connected socket (or until it closes).
- * When a signal aborts, the socket is destroyed and the promise rejects with
- * {@link AbortedError} — an aborted read never looks like a short response.
+ * Reads one full HTTP response with a total deadline and a hard byte cap.
+ * Interim 1xx responses are skipped just like the proxy path. HEAD/no-body
+ * statuses complete at their head; incomplete responses fail on early close.
  * @param {net.Socket} sock
- * @param {number} timeoutMs
+ * @param {number} deadline - absolute epoch ms, shared with connect
  * @param {AbortSignal} [signal]
+ * @param {{ requestMethod?: string, maxResponseBytes?: number }} [opts]
  * @returns {Promise<Buffer>}
  */
-export function readResponse(sock, timeoutMs, signal) {
+export function readResponse(sock, deadline, signal, opts = {}) {
+	const maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+	const requestMethod = opts.requestMethod ?? "GET";
 	return new Promise((resolve, reject) => {
 		/** @type {Buffer[]} */
-		const chunks = [];
+		let chunks = [];
+		let received = 0;
+		/** @type {import("../http/model.js").HttpHead | null} */
+		let response = null;
 		let settled = false;
+
+		/** @param {string} message */
+		const fail = (message) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			sock.destroy();
+			reject(new Error(message));
+		};
+		const succeed = () => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			resolve(Buffer.concat(chunks));
+		};
 		const cleanup = () => {
 			sock.setTimeout(0);
 			sock.off("data", onData);
@@ -31,22 +60,51 @@ export function readResponse(sock, timeoutMs, signal) {
 			sock.off("timeout", onTimeout);
 			signal?.removeEventListener("abort", onAbort);
 		};
+		/** @param {number} headEnd */
+		const dropInterim = (headEnd) => {
+			const rest = Buffer.concat(chunks).subarray(headEnd);
+			chunks = rest.length > 0 ? [rest] : [];
+			received = rest.length;
+			response = null;
+		};
+
 		/** @param {Buffer} chunk */
 		const onData = (chunk) => {
-			chunks.push(chunk);
-			const raw = Buffer.concat(chunks);
-			if (findHeadEnd(raw) === -1) return;
-			if (responseComplete(parseResponse(raw), raw.length, false)) {
-				settled = true;
-				cleanup();
-				resolve(raw);
+			if (received + chunk.length > maxResponseBytes) {
+				fail("response-too-large");
+				return;
+			}
+			if (chunk.length > 0) chunks.push(chunk);
+			received += chunk.length;
+			if (response === null) {
+				// Avoid concatenating the whole body for every data event while
+				// waiting for a head. Once known, Content-Length needs no scan.
+				if (chunks.length > 1 && !chunk.includes(0x0a)) return;
+				const raw = Buffer.concat(chunks);
+				const headEnd = findHeadEnd(raw);
+				if (headEnd === -1) return;
+				response = parseResponse(raw);
+				const status = response.statusCode ?? 0;
+				if (status >= 100 && status < 200) {
+					dropInterim(response.headEnd);
+					// The final response may have arrived in the same packet.
+					return onData(Buffer.alloc(0));
+				}
+			}
+			if (responseComplete(response, received, false, requestMethod)) {
+				succeed();
 			}
 		};
 		const onClose = () => {
 			if (settled) return;
-			settled = true;
-			cleanup();
-			resolve(Buffer.concat(chunks));
+			if (
+				response !== null &&
+				responseComplete(response, received, true, requestMethod)
+			) {
+				succeed();
+			} else {
+				fail("upstream-closed-early");
+			}
 		};
 		/** @param {Error} err */
 		const onError = (err) => {
@@ -55,13 +113,7 @@ export function readResponse(sock, timeoutMs, signal) {
 			cleanup();
 			reject(err);
 		};
-		const onTimeout = () => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			sock.destroy();
-			reject(new Error("upstream-timeout"));
-		};
+		const onTimeout = () => fail("upstream-timeout");
 		const onAbort = () => {
 			if (settled) return;
 			settled = true;
@@ -74,7 +126,7 @@ export function readResponse(sock, timeoutMs, signal) {
 		sock.on("error", onError);
 		sock.on("timeout", onTimeout);
 		signal?.addEventListener("abort", onAbort, { once: true });
-		sock.setTimeout(timeoutMs);
+		sock.setTimeout(remainingTime(deadline));
 	});
 }
 

@@ -1,9 +1,8 @@
 /**
- * Raw CDP session (M7, ADR-10) — the session half of the CDP layer:
- * tabs, request observation, cache off, and out-of-scope navigation
- * blocking. Deliberately limited to the four domains M7 needs: Target
- * (tabs), Network (request observation + cache off), Page (frame info),
- * Fetch (out-of-scope navigation blocking).
+ * Raw CDP session (M7, ADR-10/ADR-29) — tabs, request observation, and
+ * cache off. It also retains an opt-in Fetch navigation-block helper for
+ * low-level users and tests. Production recording does not enable that
+ * helper: manual traffic is forwarded and flagged under ADR-9.
  *
  * The WebSocket transport (CdpConnection, connectCdp, devtools discovery)
  * lives in ./cdp_connection.js and is re-exported here, so every existing
@@ -34,18 +33,19 @@ export * from "./cdp_connection.js";
 /**
  * @typedef {Object} BrowserSessionOptions
  * @property {import("./cdp_connection.js").CdpConnection} connection
- * @property {(url: string) => boolean} [isInScope] - URL-level scope test;
- *   when it returns false a Document request is failed. Absent = allow all.
+ * @property {(url: string) => boolean} [isInScope] - opt-in helper only;
+ *   when it returns false a Document request is failed. Absent = observation
+ *   only, no Fetch.enable (the production recorder configuration, ADR-29).
  * @property {(info: CdpRequestInfo) => void} [onRequest] - every HTTP(S)
  *   request the browser is about to send (feeds the correlator)
  * @property {(info: NavBlockedInfo) => void} [onNavBlocked]
  */
 
 /**
- * Browser-level CDP session: tracks tabs, auto-attaches to pages,
- * observes requests, disables cache, and blocks out-of-scope document
- * navigations via the Fetch domain. Scope blocking is best-effort and
- * fails open — tier-1 proxy forwarding (ADR-9) must never break.
+ * Browser-level CDP session: tracks tabs, auto-attaches to pages, observes
+ * requests, and disables cache. Supplying `isInScope` opts into the separate
+ * best-effort, fail-open Fetch navigation helper; production leaves it absent
+ * so tier-1 proxy forwarding (ADR-9/ADR-29) is never blocked.
  */
 export class CdpBrowserSession {
 	/** @param {BrowserSessionOptions} opts */
@@ -154,9 +154,9 @@ export class CdpBrowserSession {
 	}
 
 	/**
-	 * Document-stage pause: out-of-scope navigations are failed with
-	 * BlockedByClient (recorded by the caller via onNavBlocked),
-	 * everything else continues untouched.
+	 * Optional helper's document-stage pause: out-of-scope navigations are
+	 * failed with BlockedByClient (reported via onNavBlocked), everything else
+	 * continues untouched. Production never arms this pause path (ADR-29).
 	 * @param {any} p @param {string | undefined} sessionId
 	 */
 	async requestPaused(p, sessionId) {

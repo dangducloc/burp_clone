@@ -1,4 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
+import { DEFAULT_MAX_DECODED } from "../http/decode.js";
 
 /**
  * Decoder ops (M6): base64/hex/url/html/gzip transforms plus JWT decoding.
@@ -163,7 +164,12 @@ export function transform(op, direction, input) {
 			return { output: gzipSync(input), json: null };
 		case "gzip:decode":
 			try {
-				return { output: gunzipSync(input), json: null };
+				return {
+					output: gunzipSync(input, {
+						maxOutputLength: DEFAULT_MAX_DECODED,
+					}),
+					json: null,
+				};
 			} catch {
 				throw new Error("input is not gzip data");
 			}

@@ -33,7 +33,12 @@ import {
 	InvalidRequestError,
 	OutOfScopeError,
 } from "./send_errors.js";
-import { explicitPort, readResponse, statusOfBuffer } from "./send_io.js";
+import {
+	explicitPort,
+	readResponse,
+	remainingTime,
+	statusOfBuffer,
+} from "./send_io.js";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -59,6 +64,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 export async function sendOne(opts) {
 	const { db, raw, source } = opts;
 	const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+	const deadline = Date.now() + timeoutMs;
 	const execution = resolveExecutionContext(opts.execution, source);
 	const signal = opts.signal ?? execution.signal;
 
@@ -207,7 +213,14 @@ export async function sendOne(opts) {
 				sock?.destroy();
 				reject(new AbortedError());
 			};
+			const onTimeout = () => {
+				cleanup();
+				sock?.destroy();
+				reject(new Error("upstream-timeout"));
+			};
+			const timer = setTimeout(onTimeout, remainingTime(deadline));
 			const cleanup = () => {
+				clearTimeout(timer);
 				sock?.off("connect", onConnect);
 				sock?.off("error", onError);
 				signal?.removeEventListener("abort", onAbort);
@@ -226,7 +239,9 @@ export async function sendOne(opts) {
 			throw new AbortedError();
 		}
 		sock.write(wire);
-		const resRaw = await readResponse(sock, timeoutMs, signal);
+		const resRaw = await readResponse(sock, deadline, signal, {
+			requestMethod: req.method,
+		});
 		sock.destroy();
 		const headEnd = findHeadEnd(resRaw);
 		const status = statusOfBuffer(resRaw);

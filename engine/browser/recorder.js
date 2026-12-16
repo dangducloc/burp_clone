@@ -2,10 +2,11 @@
  * M7 wiring: one browser session observed end-to-end. Connects the raw
  * CDP session to the engine's own data path — proxy flows arrive on
  * the store bus, CDP requests arrive over WebSocket, the correlator
- * pairs them into `browser_event` rows. The browser never blocks by
- * scope: ADR-9 tier-1 means browsed traffic is always forwarded and
- * only flagged, so `navInScope` survives solely as a test/publicity
- * helper — no Fetch interception is armed.
+ * pairs them into `browser_event` rows. The production recorder never
+ * blocks by scope: ADR-9/ADR-29 tier-1 means browsed traffic is always
+ * forwarded and flagged. No `isInScope` callback is supplied, so CDP
+ * Fetch interception is not armed. `navInScope` supports only the
+ * optional low-level navigation-block helper; it is not production wiring.
  */
 
 import { matchScope } from "../pipeline/scope.js";
@@ -15,10 +16,10 @@ import { CdpBrowserSession, connectCdp, waitForDevtoolsUrl } from "./cdp.js";
 import { FlowCorrelator } from "./correlate.js";
 
 /**
- * URL-level scope test for the navigation block. With no enabled
- * include rule the browser must keep working (ADR-9: empty scope
- * records and flags, it never bricks browsing) — everything counts
- * as in scope then.
+ * URL-level scope test for the optional CDP navigation-block helper.
+ * Production `createBrowserRecorder` does not call this helper (ADR-29).
+ * With no enabled include rule the optional helper allows everything,
+ * matching ADR-9's guarantee that an empty scope never bricks browsing.
  * @param {import("better-sqlite3").Database} db
  * @param {string} url
  * @returns {boolean}

@@ -137,15 +137,24 @@ export function parseFrames(buf) {
  * per message could only decode the first one.
  */
 class DeflateDecoder {
-	constructor() {
+	/** @param {number} maxBytes */
+	constructor(maxBytes) {
 		// no flush options: the sync-flush marker appended per message is what
 		// makes the inflater emit, and leaving the stream "open" is what makes
 		// context takeover work
 		this.stream = createInflateRaw();
+		this.maxBytes = maxBytes;
+		this.bytes = 0;
 		/** @type {Buffer[]} */
 		this.chunks = [];
 		this.broken = null;
 		this.stream.on("data", (chunk) => {
+			this.bytes += chunk.length;
+			if (this.bytes > this.maxBytes) {
+				this.broken ??= new Error("max-output-length");
+				this.stream.destroy();
+				return;
+			}
 			this.chunks.push(/** @type {Buffer} */ (chunk));
 		});
 		// the decode() callback reports the error; swallow the event so an
@@ -160,7 +169,12 @@ class DeflateDecoder {
 	decode(payload) {
 		if (this.broken !== null) return Promise.reject(this.broken);
 		return new Promise((resolve, reject) => {
+			this.bytes = 0;
 			this.stream.write(Buffer.concat([payload, DEFLATE_TAIL]), (err) => {
+				if (this.broken !== null) {
+					reject(this.broken);
+					return;
+				}
 				if (err) {
 					this.broken = err;
 					reject(err);
@@ -367,7 +381,9 @@ export class WsHistory {
 	 * @returns {DeflateDecoder}
 	 */
 	#inflater(state) {
-		if (state.inflater === null) state.inflater = new DeflateDecoder();
+		if (state.inflater === null) {
+			state.inflater = new DeflateDecoder(this.maxBytes);
+		}
 		return state.inflater;
 	}
 }

@@ -2,8 +2,7 @@
 // mcp_server.js so no file crosses the 400-line rule. Sending goes through the
 // shared sender, so the ADR-9 tier-2 scope block and the audit log apply.
 import { z } from "zod";
-import { decodeContent, unchunk } from "../http/decode.js";
-import { findHeader } from "../http/model.js";
+import { decodedBody, FLOW_VIEW_MAX_OUTPUT_LENGTH } from "../http/flow_view.js";
 import { parseResponse } from "../http/parser.js";
 import {
 	InvalidRequestError,
@@ -44,9 +43,9 @@ function defaultPortFor(scheme) {
 /**
  * Registers the traffic-touching / state-writing tools on an MCP server.
  * @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server
- * @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null }} ctx
+ * @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx
  */
-export function registerActiveTools(server, { db, blobStore }) {
+export function registerActiveTools(server, { db, blobStore, hooks }) {
 	server.registerTool(
 		"send_request",
 		{
@@ -66,6 +65,7 @@ export function registerActiveTools(server, { db, blobStore }) {
 					// the history, not as a repeater click
 					source: "agent",
 					scheme,
+					...(hooks === undefined ? {} : { hooks }),
 					...(port !== undefined ? { port } : {}),
 					timeoutMs: timeout_ms,
 				});
@@ -131,13 +131,10 @@ export function registerActiveTools(server, { db, blobStore }) {
 				const body = getFlowBody(db, blobStore, flow.id, "res");
 				let bodyText = "";
 				if (body !== null && body.length > 0) {
-					let raw = body;
-					if (res.bodyKind === "chunked") raw = unchunk(raw).body;
-					const encoding = findHeader(res.headers, "content-encoding") ?? "";
-					const decoded = decodeContent(raw, encoding, {
-						maxOutputLength: 4 * 1024 * 1024,
+					const decoded = decodedBody(flow, "res", body, {
+						maxOutputLength: FLOW_VIEW_MAX_OUTPUT_LENGTH,
 					});
-					const text = decoded.body !== null ? decodeText(decoded.body) : null;
+					const text = decoded.error === null ? decodeText(decoded.body) : null;
 					if (text !== null) bodyText = text;
 				}
 				const findings = runPassiveChecks(res, bodyText, {
@@ -297,6 +294,7 @@ export function registerActiveTools(server, { db, blobStore }) {
 						),
 						source: "agent",
 						scheme,
+						...(hooks === undefined ? {} : { hooks }),
 						// a default-port URL carries no explicit port; the sender
 						// would otherwise fall through to its http-default 80
 						...(parsed.port !== ""
@@ -311,7 +309,11 @@ export function registerActiveTools(server, { db, blobStore }) {
 					if (depth < max_depth) {
 						const body = getFlowBody(db, blobStore, flowId, "res");
 						if (body !== null && body.length > 0) {
-							const text = decodeText(body) ?? "";
+							const decoded = decodedBody(flow, "res", body, {
+								maxOutputLength: FLOW_VIEW_MAX_OUTPUT_LENGTH,
+							});
+							const text =
+								decoded.error === null ? (decodeText(decoded.body) ?? "") : "";
 							for (const next of extractUrls(text, url)) {
 								if (!visited.has(next)) {
 									queue.push({ url: next, depth: depth + 1 });

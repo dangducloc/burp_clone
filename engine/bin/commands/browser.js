@@ -6,6 +6,7 @@ import {
 	pickFreePort,
 } from "../../browser/launcher.js";
 import { createBrowserRecorder } from "../../browser/recorder.js";
+import { HookRegistry } from "../../pipeline/hooks.js";
 import { startProxyListener } from "../../proxy/listener.js";
 import { loadOrCreateCa } from "../../proxy/tls/ca.js";
 import { BatchWriter } from "../../store/batch_writer.js";
@@ -32,6 +33,7 @@ export async function browserOpen(argv) {
 	const blobStore = new BlobStore(blobDirFor(dbPath));
 	// own the writer so the shutdown path can flush it
 	const writer = new BatchWriter(db);
+	const hooks = new HookRegistry({ db });
 	// `bc browser open` runs no API, so the extension points at the default
 	// port: if a `bc serve` is running there, sink reports still land
 	const extensionDir = prepareExtensionDir(8081);
@@ -41,6 +43,7 @@ export async function browserOpen(argv) {
 		ca,
 		blobStore,
 		batchWriter: writer,
+		hooks,
 	});
 
 	const { executablePath, downloaded } = await ensureChromeExecutable({

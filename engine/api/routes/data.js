@@ -2,6 +2,7 @@
 // 400-line rule. Registered by createApiApp with the shared deps object.
 import { writeFileSync } from "node:fs";
 import { z } from "zod";
+import { decodedBody } from "../../http/flow_view.js";
 import { importHar } from "../../import/har.js";
 import { matchScope } from "../../pipeline/scope.js";
 import {
@@ -42,11 +43,7 @@ import {
 	SCOPE_PATCH,
 	WS_MESSAGES_QUERY,
 } from "../rest_schemas.js";
-import {
-	decodedBody,
-	serializeFlow,
-	serializeWsMessage,
-} from "../rest_serialize.js";
+import { serializeFlow, serializeWsMessage } from "../rest_serialize.js";
 
 /**
  * @param {import("fastify").FastifyInstance} app

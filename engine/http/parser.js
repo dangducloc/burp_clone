@@ -275,8 +275,10 @@ export function findChunkedEnd(buf) {
 		let sizeEnd = lineEnd;
 		if (sizeEnd > pos && buf[sizeEnd - 1] === 0x0d) sizeEnd -= 1;
 		const sizeText = buf.subarray(pos, sizeEnd).toString("latin1").trim();
-		if (!/^[0-9a-fA-F]+$/.test(sizeText)) return -2;
-		const size = Number.parseInt(sizeText, 16);
+		// Chunk extensions follow the size ("4;name=value"), not its digits.
+		const sizePart = sizeText.split(";", 1)[0].trim();
+		if (!/^[0-9a-fA-F]+$/.test(sizePart)) return -2;
+		const size = Number.parseInt(sizePart, 16);
 		pos = lineEnd + 1;
 		if (size === 0) {
 			for (;;) {
@@ -316,9 +318,26 @@ export function requestComplete(req, receivedLength) {
  * @param {import("./model.js").HttpHead} res
  * @param {number} receivedLength
  * @param {boolean} upstreamClosed
+ * @param {string} [requestMethod] - response body is suppressed for HEAD
  * @returns {boolean}
  */
-export function responseComplete(res, receivedLength, upstreamClosed) {
+export function responseComplete(
+	res,
+	receivedLength,
+	upstreamClosed,
+	requestMethod,
+) {
+	const status = res.statusCode ?? 0;
+	// RFC 9110: HEAD, 1xx, 204 and 304 never carry a message body,
+	// regardless of Content-Length or connection persistence.
+	if (
+		requestMethod === "HEAD" ||
+		(status >= 100 && status < 200) ||
+		status === 204 ||
+		status === 304
+	) {
+		return true;
+	}
 	if (res.bodyKind === "content-length") {
 		return receivedLength >= (res.contentLength ?? 0) + res.headEnd;
 	}

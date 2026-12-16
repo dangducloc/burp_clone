@@ -8,5 +8,5 @@
 //
 // This barrel is the public API; the siblings stay internal to the module.
 
-export { runGetEndpointContext } from "./context.js";
+export { runGetEndpointContext } from "./endpoint.js";
 export { previewOf, resolveSendRequest } from "./write.js";

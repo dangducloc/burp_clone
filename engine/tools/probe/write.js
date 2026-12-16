@@ -5,6 +5,10 @@
 // are sent (`send_request`) or parked for the operator
 // (`save_poc_to_repeater`). Nothing here opens a connection.
 
+import {
+	decodedBody,
+	FLOW_VIEW_MAX_OUTPUT_LENGTH,
+} from "../../http/flow_view.js";
 import { parseRequest } from "../../http/parser.js";
 import { serialize, syncContentLength } from "../../http/serializer.js";
 import { decodeText } from "../../store/blobs.js";
@@ -173,7 +177,11 @@ function applyFormMutation(ctx, flow, raw, mutation) {
 		);
 	}
 	const baseUrl = documentBaseUrl(flow);
-	const forms = extractForms(decodeText(resBody) ?? "", baseUrl, {
+	const decoded = decodedBody(flow, "res", resBody, {
+		maxOutputLength: FLOW_VIEW_MAX_OUTPUT_LENGTH,
+	});
+	const html = decoded.error === null ? (decodeText(decoded.body) ?? "") : "";
+	const forms = extractForms(html, baseUrl, {
 		includeValues: true,
 	});
 	const form = selectForm(forms, mutation);

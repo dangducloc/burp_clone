@@ -1,9 +1,6 @@
 // Serializers and reply helpers for the engine API (split out of rest.js so
 // no file crosses the 400-line rule). Rows in, JSON out; error → HTTP map.
 import { z } from "zod";
-import { decodeContent, unchunk } from "../http/decode.js";
-import { findHeader } from "../http/model.js";
-import { findHeadEnd, parseRequest, parseResponse } from "../http/parser.js";
 import { isValidHookUrl } from "../pipeline/hooks.js";
 import {
 	InvalidRequestError,
@@ -207,44 +204,3 @@ export function sendFailure(reply, err) {
  *   directory; the packaged bundle sets it, development leaves it unset
  *   because Vite serves the UI there
  */
-
-/**
- * The readable view of a stored body: chunked framing removed and
- * content-encoding undone. The stored bytes stay the source of truth — this
- * is only a view of them.
- *
- * The Content-Type is taken from the stored head when the flow row has none
- * (flows recorded before the res_content_type column existed) — the head is
- * kept for every flow, so old ones preview just like new ones.
- * @param {import("../store/repo.js").FlowRow} flow
- * @param {"req" | "res"} side
- * @param {Buffer | null} raw - the stored body bytes
- * @returns {{ body: Buffer, contentType: string | null }}
- */
-export function decodedBody(flow, side, raw) {
-	let body = raw ?? Buffer.alloc(0);
-	let contentType =
-		side === "req" ? flow.req_content_type : flow.res_content_type;
-	const headBuf = side === "req" ? flow.req_head : flow.res_head;
-	if (headBuf === null || headBuf === undefined) {
-		return { body, contentType };
-	}
-	const headEnd = findHeadEnd(headBuf);
-	if (headEnd === -1) return { body, contentType };
-	const head =
-		side === "req"
-			? parseRequest(headBuf.subarray(0, headEnd))
-			: parseResponse(headBuf.subarray(0, headEnd));
-	const headType = findHeader(head.headers, "content-type");
-	if (headType !== null) contentType = headType;
-	const te = findHeader(head.headers, "transfer-encoding");
-	if (te !== null && /chunked/i.test(te)) {
-		body = unchunk(body).body;
-	}
-	const enc = findHeader(head.headers, "content-encoding");
-	if (enc !== null) {
-		const out = decodeContent(body, enc);
-		if (out.body !== null) body = out.body;
-	}
-	return { body, contentType };
-}

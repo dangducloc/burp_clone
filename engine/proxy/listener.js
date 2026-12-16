@@ -89,10 +89,15 @@ export async function startProxyListener(opts) {
 	const sockets = new Set();
 	/** @type {Set<net.Socket>} */
 	const upstreams = new Set();
-	// HTTP/2 (backlog, stage 1): sockets that negotiated h2 through ALPN are
-	// handed to this bridge instead of the HTTP/1.x parser. Stage 2 shares the
-	// intercept queue (holds + edits on the reconstructed message) with it.
-	const h2 = createH2Bridge({ db, blobStore, writer, maxBodyBytes, intercept });
+
+	const h2 = createH2Bridge({
+		db,
+		blobStore,
+		writer,
+		maxBodyBytes,
+		intercept,
+		hooks,
+	});
 
 	const server = net.createServer((client) => {
 		sockets.add(client);
@@ -110,15 +115,7 @@ export async function startProxyListener(opts) {
 	const port =
 		typeof address === "object" && address !== null ? address.port : opts.port;
 
-	/**
-	 * Guards against forwarding to the proxy's own listener. A request
-	 * targeting the proxy itself (loopback host + bound port) would make the
-	 * proxy connect to itself forever — the first Gate A run produced 16k
-	 * junk flows this way before this guard existed.
-	 * @param {string} host
-	 * @param {number} targetPort
-	 * @returns {boolean}
-	 */
+	/** @param {string} host @param {number} targetPort */
 	function isSelfTarget(host, targetPort) {
 		if (targetPort !== port) return false;
 		const h = host.toLowerCase();
@@ -815,7 +812,7 @@ class Exchange {
 			return;
 		}
 		const total = this.resBytes;
-		if (!responseComplete(res, total, closed)) {
+		if (!responseComplete(res, total, closed, this.req.method)) {
 			if (closed) {
 				this.fail("upstream-closed-early");
 				return;
