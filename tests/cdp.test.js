@@ -239,7 +239,7 @@ describe("CdpBrowserSession", () => {
 		expect(session.tabs()).toEqual([]);
 	});
 
-	it("enables Network/Page/Fetch on attached pages and maps sessions to tabs", async () => {
+	it("arms the optional Fetch helper only when isInScope is supplied", async () => {
 		const { socket, session } = sessionHarness({ isInScope: () => true });
 		await session.start();
 		socket.deliver({
@@ -266,6 +266,22 @@ describe("CdpBrowserSession", () => {
 		]);
 		const cache = socket.sentCalls("Network.setCacheDisabled")[0];
 		expect(cache.params).toEqual({ cacheDisabled: true });
+	});
+
+	it("observes without Fetch in the production recorder configuration", async () => {
+		const { socket, session } = sessionHarness({});
+		await session.start();
+		socket.deliver({
+			method: "Target.attachedToTarget",
+			params: {
+				sessionId: "s1",
+				targetInfo: { targetId: "T1", type: "page", url: "http://a/" },
+			},
+		});
+		await new Promise((r) => setTimeout(r, 0));
+		expect(socket.sentCalls("Network.enable")).toHaveLength(1);
+		expect(socket.sentCalls("Page.enable")).toHaveLength(1);
+		expect(socket.sentCalls("Fetch.enable")).toHaveLength(0);
 	});
 
 	it("ignores non-page targets (devtools, browser extensions)", async () => {
@@ -328,7 +344,7 @@ describe("CdpBrowserSession", () => {
 		});
 	});
 
-	it("fails out-of-scope document navigations and continues the rest", async () => {
+	it("optional helper fails out-of-scope documents and continues the rest", async () => {
 		/** @type {Array<any>} */
 		const blocked = [];
 		const { socket, session } = sessionHarness({
@@ -380,7 +396,7 @@ describe("CdpBrowserSession", () => {
 		});
 	});
 
-	it("fails open when the scope callback throws", async () => {
+	it("optional helper fails open when the scope callback throws", async () => {
 		const { socket, session } = sessionHarness({
 			isInScope: () => {
 				throw new Error("boom");
@@ -401,7 +417,9 @@ describe("CdpBrowserSession", () => {
 	});
 });
 
-describe("navInScope", () => {
+// ADR-29: these are unit tests of an optional scope callback, not evidence
+// that createBrowserRecorder blocks navigation. Production supplies no callback.
+describe("navInScope optional navigation-block helper", () => {
 	it("allows everything when no include rule exists (ADR-9)", () => {
 		const db = openDb(":memory:");
 		expect(navInScope(db, "https://anything.example/")).toBe(true);

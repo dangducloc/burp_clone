@@ -238,6 +238,18 @@ describe("REST /v1/flows/:id/render", () => {
 		});
 		expect(res.statusCode).toBe(200);
 		expect(res.body).toContain("decoded");
+		const decoded = await a.inject({
+			method: "GET",
+			url: `/v1/flows/${id}/body?side=res&decoded=1`,
+		});
+		expect(decoded.statusCode).toBe(200);
+		expect(decoded.rawPayload).toEqual(Buffer.from(html, "latin1"));
+		const raw = await a.inject({
+			method: "GET",
+			url: `/v1/flows/${id}/body?side=res`,
+		});
+		expect(raw.statusCode).toBe(200);
+		expect(raw.rawPayload).toEqual(chunked);
 	});
 
 	it("serves images as image bytes", async () => {

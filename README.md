@@ -6,16 +6,16 @@ web UI, and an MCP server for external AI clients.
 Full architecture and roadmap: [PLAN.md](./PLAN.md). Architecture decisions:
 [docs/adr/](./docs/adr/README.md).
 
-**Status (2026-12-15):** the core roadmap is complete and Phase 2 Stage 0 has
-passed Gate A. The shipped product is the Burp-style clone plus an MCP
+**Status (2026-12-16):** the core roadmap is complete and Phase 2 Stages 0–1
+have passed Gates A–B. The shipped product is the Burp-style clone plus an MCP
 integration; the built-in Chat, active scanner, and autonomous-agent surfaces
 remain removed. Historical Gates A, B, S1, and C all passed. The current test
-inventory is **509 tests across 45 files**; lint and typecheck are clean.
+inventory is **540 tests across 48 files**; lint and typecheck are clean.
 
-The latest work closes the local REST/WS trust boundary (ADR-27), centralizes
-actual network budgets/audit/cancellation in the shared sender (ADR-28), runs
-macros exactly once per Repeater Send, and strips credentials on cross-origin
-redirects. See [PLAN.phase2.md](./PLAN.phase2.md) for the next stages.
+Stage 0 closes the local REST/WS trust boundary and centralizes actual network
+budgets/audit/cancellation (ADR-27/28). Stage 1 unifies HTTP completion and
+bounded I/O, production hook wiring, browser scope semantics, and decoded-body
+views (ADR-29/30). See [PLAN.phase2.md](./PLAN.phase2.md) for Stage 2.
 
 ## Requirements
 
@@ -112,7 +112,7 @@ clients integrate through MCP instead.
   share the same sender and audit path.
 - **Two-tier scope** — manually browsed traffic is forwarded and recorded but
   flagged when out of scope; tool-initiated traffic is hard-blocked before a
-  connection is opened (ADR-9).
+  connection is opened (ADR-9; browser recording is observation-only per ADR-29).
 - **Safe response rendering** — response content is text or a sandboxed frame,
   and the UI shell carries a strict CSP.
 - **Passive checks** — read-only checks for missing security headers, unsafe
@@ -262,6 +262,11 @@ pnpm bc project compact
 pnpm bc project gc
 pnpm bc project prune
 ```
+
+Snapshot exports carry a versioned merge manifest. Offline restore preserves the
+complete database. Live merge preserves portable evidence with remapped IDs;
+scope/rules/hooks import disabled, macro runtime tokens are reset, and Intruder
+execution state plus audit history remain session-local (ADR-31).
 
 Project databases, blobs, browser profiles, CA/private keys, and export
 scratch files are git-ignored.

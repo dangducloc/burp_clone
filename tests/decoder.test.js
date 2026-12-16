@@ -65,6 +65,15 @@ describe("decoder (M6)", () => {
 		).toThrow();
 	});
 
+	it("bounds gzip decompression output", () => {
+		const encoded = transform(
+			"gzip",
+			"encode",
+			Buffer.alloc(11 * 1024 * 1024, 0x61),
+		);
+		expect(() => transform("gzip", "decode", encoded.output)).toThrow();
+	});
+
 	it("decodes a JWT header and payload without verifying the signature", () => {
 		/** @param {unknown} obj */
 		const b64url = (obj) =>

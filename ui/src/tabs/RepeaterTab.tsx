@@ -5,7 +5,6 @@ import { HtmlFrame } from "../components/HtmlView";
 import { RepeaterTabStrip } from "../components/RepeaterTabStrip";
 import { RequestEditor } from "../components/RequestEditor";
 import { api } from "../lib/api";
-import { hostInScope, useScopeRules } from "../lib/hooks";
 import { Icon } from "../lib/icons";
 import { useRepeaterPocs } from "../lib/repeaterPocs";
 import {
@@ -58,9 +57,8 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		? (hopView?.res ?? (hopIdx === hopCount - 1 ? active.res : null))
 		: active.res;
 
-	// ADR-9 mirrored in the UI: the target host comes from the request's
-	// Host header (the engine hard-blocks out-of-scope sends regardless)
-	const scopeRules = useScopeRules();
+	// The target is display-only. The shared sender parses the real request and
+	// enforces ADR-9; the UI must not approximate scope with host-only RegExp.
 	const target = (() => {
 		const hostMatch = /^Host:\s*(.+)\s*$/im.exec(active.reqText);
 		const authority = (hostMatch?.[1] ?? "").trim();
@@ -72,18 +70,12 @@ export function RepeaterTab({ importPayload, run }: Props) {
 				scheme: schemeHint,
 				host: "",
 				port: active.port !== undefined ? `:${active.port}` : "",
-				inScope: false,
 			};
 		}
 		const hasPort = at > -1 && /^\d+$/.test(authority.slice(at + 1));
 		const host = hasPort ? authority.slice(0, at) : authority;
 		const port = hasPort ? `:${authority.slice(at + 1)}` : "";
-		return {
-			scheme: schemeHint,
-			host,
-			port,
-			inScope: hostInScope(scopeRules, host),
-		};
+		return { scheme: schemeHint, host, port };
 	})();
 
 	// persist tabs on every change so a reload restores them
@@ -395,21 +387,11 @@ export function RepeaterTab({ importPayload, run }: Props) {
 					value={`${target.scheme}://${target.host}${target.port ?? ""}`}
 					title="derived from the request's Host header"
 				/>
-				{target.inScope && (
-					<span className="rep-scope">
-						<span className="rep-scope-dot" aria-hidden="true" />
-						In scope
-					</span>
-				)}
 				<button
 					type="button"
 					className="primary rep-send"
-					disabled={active.sending || !target.inScope}
-					title={
-						target.inScope
-							? "send the request"
-							: "blocked: target is out of scope (ADR-9)"
-					}
+					disabled={active.sending || isEmpty}
+					title="send the request; the engine enforces scope (ADR-9)"
 					onClick={() => send(active)}
 				>
 					<Icon name="play" size={11} />
@@ -417,13 +399,8 @@ export function RepeaterTab({ importPayload, run }: Props) {
 				</button>
 			</div>
 
-			{!target.inScope && !isEmpty && (
-				<div className="rep-guard" role="alert">
-					<Icon name="alert" size={13} />
-					Blocked: target is out of scope (ADR-9). Add an include rule in Scope
-					to send.
-				</div>
-			)}
+			{/* A sender refusal (including out-of-scope) is surfaced by `run` in the
+			 * app-wide error banner; there is deliberately no client-side precheck. */}
 
 			{isEmpty ? (
 				<div className="rep-empty">

@@ -16,10 +16,12 @@ export async function explain(res: Response): Promise<string> {
 			message?: string;
 			host?: string;
 			port?: number;
+			path?: string;
 		};
 		let out = data.error ?? "";
 		if (data.host !== undefined)
 			out += ` ${data.host}${data.port !== undefined ? `:${data.port}` : ""}`;
+		if (data.path !== undefined) out += ` ${data.path}`;
 		if (data.message !== undefined && data.message !== "")
 			out += out === "" ? data.message : ` — ${data.message}`;
 		return out;

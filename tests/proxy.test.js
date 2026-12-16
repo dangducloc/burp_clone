@@ -119,6 +119,39 @@ describe("proxy listener", () => {
 		await waitFor(() => searchFlows(db, "bc-test").length === 1);
 	});
 
+	it("completes a 204 response without waiting for a body or close", async () => {
+		const origin = await listenServer((sock) => {
+			sock.on("data", () => {
+				sock.write(
+					"HTTP/1.1 204 No Content\r\nContent-Length: 999\r\nConnection: keep-alive\r\n\r\n",
+				);
+			});
+		});
+		const db = openDb(":memory:");
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+		const client = net.connect(proxy.port, "127.0.0.1");
+		cleanups.push(
+			() =>
+				new Promise((resolve) => {
+					client.destroy();
+					resolve(undefined);
+				}),
+		);
+		/** @type {Buffer[]} */
+		const parts = [];
+		client.on("data", (d) => parts.push(/** @type {Buffer} */ (d)));
+		client.write(
+			Buffer.from(
+				`GET http://127.0.0.1:${origin.port}/empty HTTP/1.1\r\nHost: h\r\n\r\n`,
+				"latin1",
+			),
+		);
+		await waitFor(() => listFlows(db)[0]?.state === "complete");
+		expect(listFlows(db)[0]?.status).toBe(204);
+		expect(Buffer.concat(parts).toString("latin1")).toContain("204 No Content");
+	});
+
 	it("records an aborted flow when the client disconnects mid-exchange", async () => {
 		// data listener so the origin socket actually reads and notices the
 		// reset when the proxy aborts the upstream connection

@@ -207,21 +207,20 @@ try {
 	}
 
 	if ($apiUp) {
-		# print the scope: the managed browser hard-blocks out-of-scope
-		# navigations (ADR-9), so a missing lab host here IS the "is blocked"
-		# page users see - surface it instead of letting them guess
+		# Scope is informational for manual browsing: ADR-9/ADR-29 forward and
+		# flag browser traffic everywhere. Only tool sends are hard-blocked.
 		try {
 			$scope = Invoke-RestMethod -Headers $apiHeaders `
 				-Uri "http://127.0.0.1:$ApiPort/v1/scope" -TimeoutSec 3
 			$includes = @($scope.rules | Where-Object { $_.kind -eq "include" -and $_.enabled -eq 1 })
 			if ($includes.Count -eq 0) {
-				Write-Host "  scope   : (empty - the browser can navigate anywhere, traffic is just flagged)" -ForegroundColor DarkCyan
+				Write-Host "  scope   : (empty - browser traffic is forwarded and flagged out of scope; tools are blocked)" -ForegroundColor DarkCyan
 			} else {
-				Write-Host "  scope   : browser may only navigate to:" -ForegroundColor DarkCyan
+				Write-Host "  scope   : active include rules for flow labels and tool sends:" -ForegroundColor DarkCyan
 				foreach ($r in $includes) {
 					Write-Host "            $($r.host_regex)" -ForegroundColor DarkCyan
 				}
-				Write-Host "            (other hosts show 'is blocked' - add them under Project -> Scope)" -ForegroundColor DarkGray
+				Write-Host "            (browser navigation is never hard-blocked; out-of-scope traffic is flagged)" -ForegroundColor DarkGray
 			}
 		} catch {
 			# scope read is informational only

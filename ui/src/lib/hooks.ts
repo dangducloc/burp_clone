@@ -9,8 +9,8 @@ import type { ScopeRule } from "./types";
 export type Theme = "light" | "dark";
 
 /**
- * The scope rules, fetched once per mount and shared by the views that
- * mirror ADR-9 in the UI (History scope dots, Repeater's send guard).
+ * The scope rules, fetched once per mount for informational status counts.
+ * Scope verdicts themselves come from the engine, never a UI approximation.
  */
 export function useScopeRules(): ScopeRule[] {
 	const [rules, setRules] = useState<ScopeRule[]>([]);
@@ -54,28 +54,6 @@ export function useTheme(): [Theme, () => void] {
 		}
 	}, [theme]);
 	return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))];
-}
-
-/**
- * Mirrors ADR-9 tier 1 in the UI: a host is in scope when at least one
- * enabled include rule matches it fully and no enabled exclude rule does.
- * With no include rules, everything is out of scope. Best-effort only —
- * the engine stays the source of truth.
- */
-export function hostInScope(rules: ScopeRule[], host: string): boolean {
-	const active = rules.filter((r) => r.enabled === 1);
-	const includes = active.filter((r) => r.kind === "include");
-	if (includes.length === 0) return false;
-	try {
-		const match = (pattern: string) =>
-			new RegExp(`^(?:${pattern})$`, "i").test(host);
-		return (
-			includes.some((r) => match(r.host_regex)) &&
-			!active.some((r) => r.kind === "exclude" && match(r.host_regex))
-		);
-	} catch {
-		return false;
-	}
 }
 
 /**

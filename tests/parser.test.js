@@ -8,6 +8,7 @@ import {
 	parseRequest,
 	parseResponse,
 	requestComplete,
+	responseComplete,
 } from "../engine/http/parser.js";
 import {
 	serialize,
@@ -169,6 +170,34 @@ describe("framing completion", () => {
 			{ defaultBody: "until-close" },
 		);
 		expect(requestComplete(incomplete, incomplete.end)).toBe(false);
+	});
+
+	it("HEAD and no-body statuses complete at the response head", () => {
+		for (const status of [204, 304]) {
+			const res = parseResponse(
+				Buffer.from(
+					`HTTP/1.1 ${status} X\r\nContent-Length: 999\r\n\r\n`,
+					"latin1",
+				),
+			);
+			expect(responseComplete(res, res.headEnd, false)).toBe(true);
+		}
+		const head = parseResponse(
+			Buffer.from("HTTP/1.1 200 OK\r\nContent-Length: 999\r\n\r\n", "latin1"),
+		);
+		expect(responseComplete(head, head.headEnd, false, "HEAD")).toBe(true);
+	});
+
+	it("accepts chunk extensions while preserving the raw body", () => {
+		const body = Buffer.from("4;ext=1\r\nWiki\r\n0\r\n\r\n", "latin1");
+		expect(findChunkedEnd(body)).toBe(body.length);
+		const res = parseResponse(
+			Buffer.concat([
+				Buffer.from("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"),
+				body,
+			]),
+		);
+		expect(responseComplete(res, res.end, false)).toBe(true);
 	});
 });
 

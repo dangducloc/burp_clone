@@ -15,6 +15,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMcpServer } from "../engine/api/mcp_server.js";
+import { HookRegistry } from "../engine/pipeline/hooks.js";
+import { bus } from "../engine/store/bus.js";
 import {
 	addDomSinkEvent,
 	addIntruderResult,
@@ -435,6 +437,45 @@ describe("traffic tools", () => {
 		expect(
 			listAuditEntries(db).some((entry) => entry.action === "mcp-send"),
 		).toBe(true);
+		await client.close();
+	});
+
+	it("send_request dispatches hooks through the MCP production path", async () => {
+		const port = await origin();
+		const { client, db } = await makeClient();
+		const hooks = new HookRegistry({ db });
+		hooks.add({
+			name: "request-watch",
+			event: "on_request",
+			url: "http://127.0.0.1:9/hook",
+		});
+		hooks.add({
+			name: "response-watch",
+			event: "on_response",
+			url: "http://127.0.0.1:9/hook",
+		});
+		/** @type {Array<Record<string, any>>} */
+		const seen = [];
+		/** @param {Record<string, any>} payload */
+		const listener = (payload) => seen.push(payload);
+		bus.on("hook", listener);
+		cleanups.push(async () => {
+			bus.off("hook", listener);
+		});
+		const raw = `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`;
+		const out = await call(client, "send_request", {
+			request_b64: Buffer.from(raw, "latin1").toString("base64"),
+			port,
+		});
+		expect(out.isError).toBe(false);
+		const deadline = Date.now() + 2000;
+		while (seen.length < 2 && Date.now() < deadline) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		expect(seen.map((event) => event.event)).toEqual([
+			"on_request",
+			"on_response",
+		]);
 		await client.close();
 	});
 

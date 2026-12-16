@@ -5,6 +5,8 @@ import { join } from "node:path";
 import tls from "node:tls";
 import { afterEach, describe, expect, it } from "vitest";
 import { createExecutionContext } from "../engine/pipeline/execution.js";
+import { HookRegistry } from "../engine/pipeline/hooks.js";
+import { readResponse } from "../engine/pipeline/send_io.js";
 import {
 	NetworkBudgetError,
 	OutOfScopeError,
@@ -12,6 +14,7 @@ import {
 } from "../engine/pipeline/sender.js";
 import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
 import { LeafCertCache } from "../engine/proxy/tls/certs.js";
+import { bus } from "../engine/store/bus.js";
 import {
 	addScopeRule,
 	listAuditEntries,
@@ -101,6 +104,42 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 		);
 	});
 
+	it("dispatches request and response hooks through the shared sender", async () => {
+		const port = await origin((_seen, res) => {
+			res("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		const hooks = new HookRegistry({ db });
+		hooks.add({
+			name: "request-watch",
+			event: "on_request",
+			url: "http://127.0.0.1:9/hook",
+		});
+		hooks.add({
+			name: "response-watch",
+			event: "on_response",
+			url: "http://127.0.0.1:9/hook",
+		});
+		/** @type {Array<Record<string, any>>} */
+		const seen = [];
+		/** @param {Record<string, any>} payload */
+		const listener = (payload) => seen.push(payload);
+		bus.on("hook", listener);
+		cleanups.push(async () => {
+			bus.off("hook", listener);
+		});
+		const raw = Buffer.from(
+			`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+			"latin1",
+		);
+		await sendRaw({ db, raw, hooks });
+		expect(seen.map((event) => event.event)).toEqual([
+			"on_request",
+			"on_response",
+		]);
+	});
+
 	it("hard-blocks out-of-scope targets and audits the attempt", async () => {
 		let originSawAnything = false;
 		const port = await origin(() => {
@@ -132,6 +171,116 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			"latin1",
 		);
 		await expect(sendRaw({ db, raw })).rejects.toThrow(OutOfScopeError);
+	});
+
+	it("completes HEAD and no-body responses without waiting for a body", async () => {
+		for (const [method, status] of [
+			["HEAD", 200],
+			["GET", 204],
+			["GET", 304],
+		]) {
+			const port = await origin((_seen, res) => {
+				res(
+					`HTTP/1.1 ${status} X\r\nContent-Length: 999\r\nConnection: keep-alive\r\n\r\n`,
+				);
+			});
+			const db = openDb(":memory:");
+			scopeAll(db);
+			const result = await sendRaw({
+				db,
+				raw: Buffer.from(
+					`${method} /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+					"latin1",
+				),
+				timeoutMs: 500,
+			});
+			expect(result.status).toBe(status);
+			expect(result.resRaw.toString("latin1")).toContain(`${status}`);
+		}
+	});
+
+	it("skips interim 1xx before reading the final response", async () => {
+		const port = await origin((_seen, res) => {
+			res(
+				"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok",
+			);
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		const result = await sendRaw({
+			db,
+			raw: Buffer.from(
+				`POST /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 0\r\n\r\n`,
+				"latin1",
+			),
+			timeoutMs: 2000,
+		});
+		expect(result.status).toBe(200);
+		expect(result.resRaw.toString("latin1")).toBe(
+			"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok",
+		);
+	});
+
+	it("accepts valid chunk extensions", async () => {
+		const port = await origin((_seen, res) => {
+			res(
+				"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n4;ext=1\r\nWiki\r\n0\r\n\r\n",
+			);
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		const result = await sendRaw({
+			db,
+			raw: Buffer.from(
+				`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+				"latin1",
+			),
+			timeoutMs: 500,
+		});
+		expect(result.status).toBe(200);
+		expect(result.resRaw.toString("latin1")).toContain("4;ext=1");
+	});
+
+	it("enforces a hard response byte cap", async () => {
+		const port = await origin((_seen, res) => {
+			res(
+				`HTTP/1.1 200 OK\r\nContent-Length: 128\r\nConnection: keep-alive\r\n\r\n${"a".repeat(128)}`,
+			);
+		});
+		const client = net.connect(port, "127.0.0.1");
+		client.write(
+			Buffer.from(
+				`GET /big HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+				"latin1",
+			),
+		);
+		try {
+			await expect(
+				readResponse(client, Date.now() + 1000, undefined, {
+					maxResponseBytes: 64,
+				}),
+			).rejects.toThrow("response-too-large");
+		} finally {
+			client.destroy();
+		}
+	});
+
+	it("times out a connected origin that never answers", async () => {
+		const port = await origin(() => {});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		await expect(
+			sendRaw({
+				db,
+				raw: Buffer.from(
+					`GET /slow HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+					"latin1",
+				),
+				timeoutMs: 50,
+			}),
+		).rejects.toThrow("upstream-timeout");
+		expect(listFlows(db)[0]?.state).toBe("error");
+		expect(listFlows(db)[0]?.error).toBe("upstream-timeout");
 	});
 
 	it("sends malformed requests intact (done-when)", async () => {

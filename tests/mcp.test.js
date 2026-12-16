@@ -10,6 +10,7 @@ import { createMcpServer } from "../engine/api/mcp_server.js";
 import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
 import { LeafCertCache } from "../engine/proxy/tls/certs.js";
 import { listFlows, listRepeaterPocs, openDb } from "../engine/store/repo.js";
+import { chunkedGzipBody, chunkedGzipResponse } from "./helpers/http.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];
@@ -55,17 +56,24 @@ async function makeClient({ hostRegex = "lab" } = {}) {
 /**
  * Inserts a complete http(s) flow with a response head, for passive checks.
  * @param {import("better-sqlite3").Database} db
- * @param {{ scheme?: "http" | "https", host?: string, port?: number, target?: string, resHead: string }} opts
+ * @param {{ scheme?: "http" | "https", host?: string, port?: number, target?: string, resHead: string, resBody?: Buffer }} opts
  * @returns {number} flow id
  */
 function insertFlow(
 	db,
-	{ scheme = "https", host = "lab", port = 443, target = "/", resHead },
+	{
+		scheme = "https",
+		host = "lab",
+		port = 443,
+		target = "/",
+		resHead,
+		resBody,
+	},
 ) {
 	const info = db
 		.prepare(
 			`INSERT INTO flow (ts_ms, source, state, fidelity, in_scope, scheme, host, port, method, target, req_head, req_body, req_body_ref, req_body_len, req_body_seen, req_body_truncated, res_head, res_body, res_body_ref, res_body_len, res_body_seen, res_body_truncated, tls_info, tags, notes, parent_flow_id)
-			 VALUES (?, 'proxy', 'complete', 'raw', 1, ?, ?, ?, 'GET', ?, ?, NULL, NULL, 0, NULL, 0, ?, NULL, NULL, 0, NULL, 0, NULL, '[]', '', NULL)`,
+			 VALUES (?, 'proxy', 'complete', 'raw', 1, ?, ?, ?, 'GET', ?, ?, NULL, NULL, 0, NULL, 0, ?, ?, NULL, ?, NULL, 0, NULL, '[]', '', NULL)`,
 		)
 		.run(
 			1,
@@ -75,18 +83,23 @@ function insertFlow(
 			target,
 			Buffer.from(`GET ${target} HTTP/1.1\r\nHost: ${host}\r\n\r\n`, "latin1"),
 			Buffer.from(resHead, "latin1"),
+			resBody ?? null,
+			resBody?.length ?? 0,
 		);
 	return Number(info.lastInsertRowid);
 }
 
 /**
  * Plain HTTP origin that answers one scripted response per path.
- * @param {(path: string) => string} respond - raw response bytes per request path
+ * @param {(path: string) => string | Buffer} respond - raw response bytes per request path
  * @returns {Promise<number>} port
  */
 async function httpOrigin(respond) {
 	const server = http.createServer((req, res) => {
-		res.socket?.end(Buffer.from(respond(req.url ?? "/"), "latin1"));
+		const response = respond(req.url ?? "/");
+		res.socket?.end(
+			Buffer.isBuffer(response) ? response : Buffer.from(response, "latin1"),
+		);
 	});
 	await new Promise((resolve) =>
 		server.listen(0, "127.0.0.1", () => resolve(undefined)),
@@ -244,12 +257,52 @@ describe("MCP server", () => {
 		await c.close();
 	});
 
+	it("run_passive_scan isolates malformed and binary bodies", async () => {
+		const { client: c, db } = await makeClient();
+		const malformed = insertFlow(db, {
+			resHead:
+				"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: gzip\r\n\r\n",
+			resBody: Buffer.from("not-gzip", "latin1"),
+		});
+		const binary = insertFlow(db, {
+			resHead:
+				"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n",
+			resBody: Buffer.from([0x00, 0xff, 0x80, 0x01]),
+		});
+		const html = "<html><body>Powered by PHP/8.2.1</body></html>";
+		const valid = insertFlow(db, {
+			resHead:
+				"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\nContent-Encoding: gzip\r\n\r\n",
+			resBody: chunkedGzipBody(html),
+		});
+
+		const res = await c.callTool({
+			name: "run_passive_scan",
+			arguments: { ids: [malformed, binary, valid] },
+		});
+		expect(res.isError ?? false).toBe(false);
+		const parsed = JSON.parse(resultText(res));
+		expect(parsed.scanned).toBe(3);
+		expect(parsed.results).toHaveLength(3);
+		const validResult = parsed.results.find(
+			(/** @type {{ flow_id: number }} */ row) => row.flow_id === valid,
+		);
+		expect(
+			validResult.findings.some(
+				(/** @type {{ id: string, detail: string }} */ finding) =>
+					finding.id === "version-disclosure-body" &&
+					finding.detail.includes("8.2.1"),
+			),
+		).toBe(true);
+		await c.close();
+	});
+
 	it("crawl_target follows unquoted same-origin links", {
 		timeout: 20000,
 	}, async () => {
 		const port = await httpOrigin((path) =>
 			path === "/"
-				? "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 61\r\n\r\n<a href=/second>go</a><form action=/submit></form>"
+				? "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 50\r\n\r\n<a href=/second>go</a><form action=/submit></form>"
 				: "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\ntail",
 		);
 		const { client: c, db } = await makeClient({
@@ -264,7 +317,7 @@ describe("MCP server", () => {
 		});
 		expect(res.isError ?? false).toBe(false);
 		const parsed = JSON.parse(resultText(res));
-		expect(parsed.crawled).toBe(3);
+		expect(parsed.crawled, JSON.stringify(parsed)).toBe(3);
 		const paths = parsed.results.map(
 			(/** @type {{ url: string }} */ r) => new URL(r.url).pathname,
 		);
@@ -272,6 +325,48 @@ describe("MCP server", () => {
 		expect(paths).toContain("/submit");
 		expect(parsed.errors).toBeUndefined();
 		expect(listFlows(db, { source: "agent" })).toHaveLength(3);
+		await c.close();
+	});
+
+	it("crawl_target discovers links in chunked gzip HTML", {
+		timeout: 20000,
+	}, async () => {
+		const port = await httpOrigin((path) =>
+			path === "/"
+				? chunkedGzipResponse(
+						"<html><body><a href='/compressed-next'>next</a></body></html>",
+					)
+				: "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 4\r\n\r\ntail",
+		);
+		const { client: c, db } = await makeClient({
+			hostRegex: "127\\.0\\.0\\.1",
+		});
+		const res = await c.callTool({
+			name: "crawl_target",
+			arguments: {
+				target_url: `http://127.0.0.1:${port}/`,
+				max_depth: 2,
+				max_pages: 5,
+			},
+		});
+		expect(res.isError ?? false).toBe(false);
+		const parsed = JSON.parse(resultText(res));
+		expect(parsed.crawled).toBe(2);
+		expect(
+			parsed.results.some(
+				(/** @type {{ url: string }} */ row) =>
+					new URL(row.url).pathname === "/compressed-next",
+			),
+		).toBe(true);
+		const stored = listFlows(db, { source: "agent" });
+		const first = stored.find((flow) => flow.target === "/");
+		expect(
+			first?.res_body?.equals(
+				chunkedGzipBody(
+					"<html><body><a href='/compressed-next'>next</a></body></html>",
+				),
+			),
+		).toBe(true);
 		await c.close();
 	});
 

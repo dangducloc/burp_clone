@@ -3,6 +3,12 @@
 - Status: Accepted
 - Date: 2026-10-25 (decided while building M7-lite; replaces the planned 1–2 day spike)
 
+> **Current-state note (ADR-29, 2026-12-15):** raw CDP remains the transport
+> decision. Fetch navigation blocking is now only an optional low-level helper;
+> production `createBrowserRecorder` does not enable it. The blocking language
+> below is historical, while ADR-9's forward-and-flag manual-browsing contract
+> is authoritative.
+
 ## Context
 
 M7 needs the engine to observe and control the isolated Chromium that

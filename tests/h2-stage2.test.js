@@ -9,10 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
 import { afterEach, describe, expect, it } from "vitest";
+import { HookRegistry } from "../engine/pipeline/hooks.js";
 import { InterceptQueue } from "../engine/pipeline/intercept.js";
 import { startProxyListener } from "../engine/proxy/listener.js";
 import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
 import { LeafCertCache } from "../engine/proxy/tls/certs.js";
+import { bus } from "../engine/store/bus.js";
 import {
 	addRule,
 	addScopeRule,
@@ -204,8 +206,9 @@ function autoForward(queue, kind) {
  *   ca: import("../engine/proxy/tls/ca.js").CaPair,
  *   db: import("better-sqlite3").Database,
  *   intercept: InterceptQueue | null,
+ *   hooks: HookRegistry | null,
  * }) => Promise<void>} withOrigin
- * @param {{ intercept?: boolean }} [opts]
+ * @param {{ intercept?: boolean, hooks?: boolean }} [opts]
  */
 async function proxyWithOrigin(label, withOrigin, opts = {}) {
 	const dir = tempDir(label);
@@ -214,14 +217,16 @@ async function proxyWithOrigin(label, withOrigin, opts = {}) {
 	const leaf = await leaves.forHost("localhost");
 	const db = openDb(":memory:");
 	const intercept = opts.intercept ? new InterceptQueue() : null;
+	const hooks = opts.hooks === true ? new HookRegistry({ db }) : null;
 	const proxy = await startProxyListener({
 		port: 0,
 		db,
 		ca,
 		...(intercept !== null ? { intercept } : {}),
+		...(hooks !== null ? { hooks } : {}),
 	});
 	cleanups.push(proxy.close);
-	await withOrigin({ port: proxy.port, leaf, ca, db, intercept });
+	await withOrigin({ port: proxy.port, leaf, ca, db, intercept, hooks });
 	return { db, proxy, ca };
 }
 
@@ -669,5 +674,66 @@ describe("HTTP/2 (backlog, stage 2)", () => {
 			expect(responseRow?.name).toBe("x-checksum");
 			expect(responseRow?.value).toBe("abc123");
 		});
+	});
+
+	it("dispatches request and response hooks on the h2 production path", async () => {
+		await proxyWithOrigin(
+			"h2-hooks",
+			async (ctx) => {
+				/** @type {Array<Record<string, any>>} */
+				const seen = [];
+				/** @param {Record<string, any>} payload */
+				const listener = (payload) => seen.push(payload);
+				bus.on("hook", listener);
+				cleanups.push(async () => {
+					bus.off("hook", listener);
+				});
+				ctx.hooks?.add({
+					name: "request-watch",
+					event: "on_request",
+					url: "http://127.0.0.1:9/hook",
+				});
+				ctx.hooks?.add({
+					name: "response-watch",
+					event: "on_response",
+					url: "http://127.0.0.1:9/hook",
+				});
+				const origin = http2.createSecureServer({
+					cert: ctx.leaf.cert,
+					key: ctx.leaf.key,
+				});
+				origin.on("stream", (stream) => {
+					const answer = /** @type {import("node:http2").ServerHttp2Stream} */ (
+						stream
+					);
+					answer.respond({ ":status": 200, "content-type": "text/plain" });
+					answer.end("hooked");
+				});
+				await new Promise((r) =>
+					origin.listen(0, "127.0.0.1", () => r(undefined)),
+				);
+				cleanups.push(
+					() =>
+						new Promise((resolve) => origin.close(() => resolve(undefined))),
+				);
+				const originPort = /** @type {import("node:net").AddressInfo} */ (
+					origin.address()
+				).port;
+				const session = await h2ClientThroughProxy(
+					ctx.port,
+					originPort,
+					ctx.ca.certPem,
+				);
+				const res = await get(session, "/hooked");
+				expect(res.status).toBe(200);
+				await waitFor(() => seen.length === 2);
+				expect(seen.map((event) => event.event)).toEqual([
+					"on_request",
+					"on_response",
+				]);
+				expect(seen[0].exchange_id).toBe(seen[1].exchange_id);
+			},
+			{ hooks: true },
+		);
 	});
 });

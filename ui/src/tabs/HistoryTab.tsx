@@ -5,7 +5,6 @@ import { HttpView } from "../components/HttpView";
 import { WsMessages } from "../components/WsMessages";
 import { api } from "../lib/api";
 import { statusColor } from "../lib/flowDisplay";
-import { useScopeRules } from "../lib/hooks";
 import { b64ToText, pretty } from "../lib/text";
 import type {
 	BrowserEvent,
@@ -52,7 +51,6 @@ export function HistoryTab({
 	const [resDecoded, setResDecoded] = useState<string | null>(null);
 	const [selectedBrowserEvent, setSelectedBrowserEvent] =
 		useState<BrowserEvent | null>(null);
-	const scopeRules = useScopeRules();
 	// the export dialog: generated script + copy/download (null = closed)
 	const [exported, setExported] = useState<{
 		code: string;
@@ -221,7 +219,6 @@ export function HistoryTab({
 				flows={flows}
 				total={total}
 				selectedId={selected?.id ?? null}
-				scopeRules={scopeRules}
 				onSelect={(id) => run(openFlow(id))}
 				onClear={clearAll}
 			/>

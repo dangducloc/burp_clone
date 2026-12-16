@@ -20,6 +20,7 @@ import {
 	openDb,
 	recordBrowserEvent,
 } from "../engine/store/repo.js";
+import { chunkedGzipBody } from "./helpers/http.js";
 
 /**
  * Extracts the text of the first content block from a tool result.
@@ -65,7 +66,7 @@ async function makeClient({ hostRegex = "lab" } = {}) {
  *   target?: string,
  *   reqHead?: string,
  *   resHead?: string,
- *   resBody?: string,
+ *   resBody?: string | Buffer,
  *   host?: string,
  *   port?: number,
  *   scheme?: string,
@@ -87,7 +88,9 @@ function insertFlow(
 ) {
 	const head =
 		reqHead ?? `${method} ${target} HTTP/1.1\r\nHost: ${host}\r\n\r\n`;
-	const body = Buffer.from(resBody, "latin1");
+	const body = Buffer.isBuffer(resBody)
+		? resBody
+		: Buffer.from(resBody, "latin1");
 	const info = db
 		.prepare(
 			`INSERT INTO flow (ts_ms, source, state, fidelity, in_scope, scheme, host, port, method, target, req_head, req_body, req_body_ref, req_body_len, req_body_seen, req_body_truncated, res_head, res_body, res_body_ref, res_body_len, res_body_seen, res_body_truncated, tls_info, tags, notes, parent_flow_id)
@@ -177,6 +180,57 @@ describe("mutate_flow", () => {
 		// Content-Length was re-synced with the new body
 		const body = text.split("\r\n\r\n")[1] ?? "";
 		expect(text).toContain(`Content-Length: ${Buffer.byteLength(body)}`);
+		await client.close();
+	});
+
+	it("reads chunked gzip forms in context and set_form without changing raw bytes", async () => {
+		const { client, db } = await makeClient();
+		const html =
+			"<html><body><form method='POST' action='/compressedLogin'>" +
+			"<input name='uid' value='captured'><input name='passw' value=''>" +
+			"</form></body></html>";
+		const resBody = chunkedGzipBody(html);
+		const id = insertFlow(db, {
+			target: "/login",
+			resHead:
+				"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\nContent-Encoding: gzip\r\n\r\n",
+			resBody,
+		});
+
+		const context = await client.callTool({
+			name: "get_endpoint_context",
+			arguments: { flow_id: id },
+		});
+		expect(context.isError ?? false).toBe(false);
+		const forms = resultJson(context).forms;
+		expect(forms).toHaveLength(1);
+		expect(forms[0].action).toBe("/compressedLogin");
+		expect(
+			forms[0].fields.map((/** @type {{ name: string }} */ f) => f.name),
+		).toEqual(["uid", "passw"]);
+
+		const res = await client.callTool({
+			name: "mutate_flow",
+			arguments: {
+				flow_id: id,
+				mutation: {
+					op: "set_form",
+					action: "/compressedLogin",
+					values: { uid: "admin", passw: "secret" },
+				},
+			},
+		});
+		expect(res.isError ?? false).toBe(false);
+		const out = resultJson(res);
+		const raw = Buffer.from(/** @type {string} */ (out.request_b64), "base64");
+		const text = raw.toString("latin1");
+		expect(text.startsWith("POST /compressedLogin HTTP/1.1\r\n")).toBe(true);
+		expect(text).toContain("uid=admin");
+		expect(text).toContain("passw=secret");
+		const stored = /** @type {{ res_body: Buffer }} */ (
+			db.prepare("SELECT res_body FROM flow WHERE id = ?").get(id)
+		);
+		expect(stored.res_body.equals(resBody)).toBe(true);
 		await client.close();
 	});
 

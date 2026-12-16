@@ -228,6 +228,17 @@ describe("websocket message history", () => {
 		expect(messages[0]?.note).toMatch(/truncated at 8 bytes/);
 	});
 
+	it("bounds permessage-deflate output instead of buffering a bomb", async () => {
+		const full = deflateRawSync(Buffer.alloc(1024, 0x61), {
+			finishFlush: zlibConstants.Z_SYNC_FLUSH,
+		});
+		const compressed = full.subarray(0, full.length - DEFLATE_TAIL.length);
+		const { history, messages } = reader({ deflate: true, maxBytes: 16 });
+		history.add("server_to_client", frame({ payload: compressed, rsv1: true }));
+		await history.settled();
+		expect(messages[0]?.note).toMatch(/max-output-length/);
+	});
+
 	it("stops cleanly on a corrupt stream instead of throwing", async () => {
 		const { history, messages } = reader();
 		// a fin continuation frame with no start frame before it

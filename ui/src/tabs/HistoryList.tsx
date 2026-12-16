@@ -1,25 +1,23 @@
 import { useRef, useState } from "react";
 import { ROW_H, statusColor } from "../lib/flowDisplay";
-import { hostInScope } from "../lib/hooks";
-import type { FlowRow, ScopeRule } from "../lib/types";
+import type { FlowRow } from "../lib/types";
 
 /**
  * The virtualized flow list (left column of History). Owns only its scroll
- * position; the flow data, selection and scope rules come from the parent.
+ * position; flow data and selection come from the parent. Scope styling uses
+ * the engine's stored verdict, including host and path rules (ADR-9).
  * Extracted from HistoryTab so no file crosses the 400-line rule.
  */
 export function HistoryList({
 	flows,
 	total,
 	selectedId,
-	scopeRules,
 	onSelect,
 	onClear,
 }: {
 	flows: FlowRow[];
 	total: number;
 	selectedId: number | null;
-	scopeRules: ScopeRule[];
 	onSelect: (id: number) => void;
 	onClear: () => void;
 }) {
@@ -59,7 +57,7 @@ export function HistoryList({
 					style={{ height: flows.length * ROW_H, position: "relative" }}
 				>
 					{slice.map((flow, i) => {
-						const inScope = hostInScope(scopeRules, flow.host);
+						const inScope = flow.in_scope === 1;
 						const cls = [
 							"flow-row",
 							selectedId === flow.id ? "is-selected" : "",

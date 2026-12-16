@@ -9,6 +9,15 @@
   byte-for-byte intact; the browser supplies tab/initiator context and is blocked
   when navigating outside scope.
 
+> **Current-state note (2026-12-15, ADR-29):** this document preserves the
+> historical 2026-10-25 Gate B run, including its then-active CDP navigation
+> block. Current production `createBrowserRecorder` does not arm Fetch and does
+> not emit `nav_blocked`: manually browsed traffic is forwarded, recorded, and
+> flagged under ADR-9, while tool traffic is hard-blocked by the shared sender.
+> The navigation criterion and evidence below are therefore historical, not a
+> description or acceptance test of the current recorder. The remaining CDP
+> navigation tests cover an optional low-level helper only.
+
 ## Criteria and evidence
 
 | Criterion | Evidence |
