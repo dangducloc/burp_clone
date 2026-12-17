@@ -11,6 +11,7 @@
  */
 
 export { registerBrowserRoutes } from "./browser.js";
+export { registerCaseRoutes } from "./cases.js";
 export { registerDataRoutes } from "./data.js";
 export { registerEventRoutes } from "./events.js";
 export { registerHookRoutes } from "./hooks.js";

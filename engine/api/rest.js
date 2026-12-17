@@ -8,6 +8,7 @@ import { registerApiAuth } from "./auth.js";
 import { DEFAULT_BODY_LIMIT } from "./rest_schemas.js";
 import {
 	registerBrowserRoutes,
+	registerCaseRoutes,
 	registerDataRoutes,
 	registerEventRoutes,
 	registerHookRoutes,
@@ -116,6 +117,7 @@ export function createApiApp(opts) {
 	app.register(async function routes(_fastify) {
 		registerDataRoutes(app, deps);
 		registerBrowserRoutes(app, deps);
+		registerCaseRoutes(app, deps);
 		registerRulesRoutes(app, deps);
 		registerRepeaterRoutes(app, deps);
 		registerIntruderRoutes(app, deps);
