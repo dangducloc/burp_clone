@@ -82,8 +82,8 @@ of scope (ADR-9).
 
 ## Available tools
 
-The server exposes **27 tools** in total: the read and discovery tools below,
-the traffic/state tools, and the two code-mode tools.
+The server exposes **32 tools** in total: the read and discovery tools below,
+the Case Files tools, the traffic/state tools, and the two code-mode tools.
 
 ### Read stored data
 
@@ -135,6 +135,21 @@ Credential values stay out of the listings: a macro's request bytes and
 extracted tokens are names-only, and an Intruder job's template is
 metadata-only. Ask for the bytes explicitly with `get_flow` when they are
 needed.
+
+### Preserve and retest investigations
+
+Case Files tools preserve the investigation without exposing raw bodies or
+credential headers. `record_retest` is the only network path and uses the
+shared sender, so scope, execution context, flow recording, and audit apply
+unchanged.
+
+| Tool | Network behavior | State behavior |
+| --- | --- | --- |
+| `create_case` | Sends nothing | Creates an investigation and optional baseline evidence |
+| `attach_evidence` | Sends nothing | Links flow/OAST/DOM/passive/POC evidence as baseline, proof, or retest |
+| `get_case` | Sends nothing | Reads metadata, evidence timeline, and flow relations |
+| `record_retest` | Sends caller-supplied raw bytes | Attaches the retest flow, records `retest_of` lineage and the verdict |
+| `export_case` | Sends nothing | Returns redacted deterministic Markdown with hashes and comparison metadata |
 
 ### Inspect traffic or write findings
 

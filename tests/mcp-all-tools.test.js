@@ -32,11 +32,15 @@ import {
 
 /** Every tool the MCP server must expose. */
 const EXPECTED_TOOLS = [
+	"attach_evidence",
 	"check_scope",
 	"compare",
 	"crawl_target",
+	"create_case",
 	"decode",
+	"export_case",
 	"export_request",
+	"get_case",
 	"get_code_api",
 	"get_endpoint_context",
 	"get_flow",
@@ -54,6 +58,7 @@ const EXPECTED_TOOLS = [
 	"list_passive_findings",
 	"list_scope_rules",
 	"mutate_flow",
+	"record_retest",
 	"run_code",
 	"run_passive_scan",
 	"save_poc_to_repeater",

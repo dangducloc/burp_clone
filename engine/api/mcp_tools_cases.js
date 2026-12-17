@@ -1,0 +1,167 @@
+// Guarded Case Files MCP tools. create/attach/export never send traffic;
+// record_retest is the only network path and uses the shared sender.
+import { z } from "zod";
+import {
+	CASE_SEVERITIES,
+	EVIDENCE_KINDS,
+	EVIDENCE_ROLES,
+} from "../cases/repo.js";
+import { exportCaseMarkdown } from "../cases/report.js";
+import {
+	attachCaseEvidence,
+	createCase,
+	getCase,
+	recordCaseRetest,
+} from "../cases/service.js";
+import { errorResult, jsonResult } from "./mcp_result.js";
+
+/** @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx */
+export function registerCaseTools(server, { db, blobStore, hooks }) {
+	server.registerTool(
+		"create_case",
+		{
+			title: "Create investigation case",
+			description:
+				"Create a durable investigation and optionally link a baseline flow. Nothing is sent.",
+			inputSchema: {
+				title: z.string().trim().min(1).max(256),
+				summary: z.string().max(65536).optional(),
+				severity: z.enum(CASE_SEVERITIES).optional(),
+				notes: z.string().max(65536).optional(),
+				remediation: z.string().max(65536).optional(),
+				baseline_flow_id: z.number().int().positive().optional(),
+			},
+		},
+		async ({
+			title,
+			summary,
+			severity,
+			notes,
+			remediation,
+			baseline_flow_id,
+		}) => {
+			try {
+				return jsonResult(
+					createCase(db, {
+						title,
+						summary,
+						severity,
+						notes,
+						remediation,
+						...(baseline_flow_id !== undefined
+							? { baselineFlowId: baseline_flow_id }
+							: {}),
+						actor: "agent",
+					}),
+				);
+			} catch (err) {
+				return errorResult(err instanceof Error ? err.message : String(err));
+			}
+		},
+	);
+
+	server.registerTool(
+		"attach_evidence",
+		{
+			title: "Attach case evidence",
+			description:
+				"Link a flow, OAST callback, DOM sink, passive finding, or parked Repeater POC as baseline, proof, or retest.",
+			inputSchema: {
+				case_id: z.number().int().positive(),
+				kind: z.enum(EVIDENCE_KINDS),
+				evidence_id: z.number().int().positive(),
+				role: z.enum(EVIDENCE_ROLES),
+				note: z.string().max(4096).optional(),
+			},
+		},
+		async ({ case_id, kind, evidence_id, role, note }) => {
+			try {
+				return jsonResult(
+					attachCaseEvidence(db, {
+						caseId: case_id,
+						kind,
+						evidenceId: evidence_id,
+						role,
+						note,
+						actor: "agent",
+					}),
+				);
+			} catch (err) {
+				return errorResult(err instanceof Error ? err.message : String(err));
+			}
+		},
+	);
+
+	server.registerTool(
+		"get_case",
+		{
+			title: "Get investigation case",
+			description:
+				"Read case metadata, evidence timeline, and flow relations without raw bodies or credential headers.",
+			inputSchema: { case_id: z.number().int().positive() },
+		},
+		async ({ case_id }) => {
+			const bundle = getCase(db, case_id);
+			return bundle === undefined
+				? errorResult("case not found")
+				: jsonResult(bundle);
+		},
+	);
+
+	server.registerTool(
+		"record_retest",
+		{
+			title: "Record explicit retest",
+			description:
+				"Send caller-supplied raw bytes through the shared scope/budget/audit path, attach the new flow as retest evidence, and record the operator verdict.",
+			inputSchema: {
+				case_id: z.number().int().positive(),
+				baseline_flow_id: z.number().int().positive(),
+				raw_b64: z
+					.string()
+					.min(1)
+					.max(4 * 1024 * 1024),
+				scheme: z.enum(["http", "https"]).optional(),
+				port: z.number().int().min(1).max(65535).optional(),
+				verdict: z.enum(["fixed", "vulnerable", "inconclusive"]).optional(),
+			},
+		},
+		async ({ case_id, baseline_flow_id, raw_b64, scheme, port, verdict }) => {
+			try {
+				return jsonResult(
+					await recordCaseRetest(db, blobStore, {
+						caseId: case_id,
+						baselineFlowId: baseline_flow_id,
+						raw: Buffer.from(raw_b64, "base64"),
+						scheme,
+						port,
+						verdict,
+						source: "agent",
+						actor: "agent",
+						...(hooks === undefined ? {} : { hooks }),
+					}),
+				);
+			} catch (err) {
+				return errorResult(err instanceof Error ? err.message : String(err));
+			}
+		},
+	);
+
+	server.registerTool(
+		"export_case",
+		{
+			title: "Export case Markdown",
+			description:
+				"Export deterministic Markdown with metadata, hashes, evidence roles, lineage, retest comparison, and redaction-safe fields.",
+			inputSchema: { case_id: z.number().int().positive() },
+		},
+		async ({ case_id }) => {
+			const bundle = getCase(db, case_id);
+			if (bundle === undefined) return errorResult("case not found");
+			return jsonResult({
+				case_id,
+				markdown: exportCaseMarkdown(db, blobStore, bundle),
+			});
+		},
+	);
+}

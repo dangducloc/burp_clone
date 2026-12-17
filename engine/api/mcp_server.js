@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { HookRegistry } from "../pipeline/hooks.js";
 import { registerCodeModeTools } from "./code_mode/index.js";
 import { registerActiveTools } from "./mcp_tools_active.js";
+import { registerCaseTools } from "./mcp_tools_cases.js";
 import { registerDiscoveryTools } from "./mcp_tools_discovery.js";
 import { registerMutateTools } from "./mcp_tools_mutate.js";
 import { registerPocTools } from "./mcp_tools_poc.js";
@@ -49,6 +50,7 @@ export function createMcpServer(opts, inner = {}) {
 	registerPocTools(server, { db, blobStore });
 	registerMutateTools(server, { db, blobStore });
 	registerDiscoveryTools(server, { db, blobStore });
+	registerCaseTools(server, { db, blobStore, hooks });
 	if (inner.withCodeMode !== false) {
 		registerCodeModeTools(server, {
 			db,
