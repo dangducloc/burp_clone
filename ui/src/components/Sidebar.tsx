@@ -35,6 +35,7 @@ const NAV_GROUPS: {
 	{
 		title: "Project",
 		items: [
+			["cases", "Cases", "history"],
 			["browser", "Browser", "browser"],
 			["scope", "Scope", "scope"],
 		],

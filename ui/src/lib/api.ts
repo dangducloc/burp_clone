@@ -2,6 +2,8 @@ import { explain, get, send } from "./http";
 import type {
 	BrowserEvent,
 	BrowserTab,
+	CaseBundle,
+	CaseVerdict,
 	CompareResult,
 	DecodeResult,
 	DomSinkEvent,
@@ -53,6 +55,57 @@ export const api = {
 		get<{ flows: FlowSummary[]; total: number }>(
 			`/v1/flows?${new URLSearchParams(params)}`,
 		),
+	listCases: () => get<{ cases: CaseBundle["investigation"][] }>("/v1/cases"),
+	createCase: (body: {
+		title: string;
+		summary?: string;
+		severity?: CaseBundle["investigation"]["severity"];
+		notes?: string;
+		remediation?: string;
+		baseline_flow_id?: number;
+	}) => send<CaseBundle>("POST", "/v1/cases", body),
+	getCase: (id: number) => get<CaseBundle>(`/v1/cases/${id}`),
+	updateCase: (
+		id: number,
+		patch: Partial<{
+			title: string;
+			summary: string;
+			severity: CaseBundle["investigation"]["severity"];
+			status: CaseBundle["investigation"]["status"];
+			notes: string;
+			remediation: string;
+			verdict: CaseVerdict;
+		}>,
+	) => send<CaseBundle>("PATCH", `/v1/cases/${id}`, patch),
+	attachCaseEvidence: (
+		id: number,
+		body: {
+			kind: CaseBundle["evidence"][number]["kind"];
+			evidence_id: number;
+			role: CaseBundle["evidence"][number]["role"];
+			note?: string;
+		},
+	) => send<CaseBundle>("POST", `/v1/cases/${id}/evidence`, body),
+	recordCaseRetest: (
+		id: number,
+		body: {
+			baseline_flow_id: number;
+			raw_b64: string;
+			scheme?: "http" | "https";
+			port?: number;
+			verdict?: CaseVerdict;
+		},
+	) =>
+		send<CaseBundle & { comparison: Record<string, unknown>; res_b64: string }>(
+			"POST",
+			`/v1/cases/${id}/retest`,
+			body,
+		),
+	caseMarkdown: async (id: number): Promise<string> => {
+		const res = await fetch(`/v1/cases/${id}/export`);
+		if (!res.ok) throw new Error(`GET /v1/cases/${id}/export -> ${res.status}`);
+		return res.text();
+	},
 	getFlow: (id: number) =>
 		get<{ flow: FlowDetail; ws_count: number }>(`/v1/flows/${id}`),
 	/** The WebSocket messages of an upgraded flow (empty for other flows). */

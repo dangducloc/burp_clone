@@ -7,6 +7,7 @@ import { flowResponse, type RepeaterImport } from "./lib/repeaterTabs";
 import { onPop, pushTab, readTab, type TabName } from "./lib/router";
 import type { FlowDetail, HistoryFilters } from "./lib/types";
 import { BrowserTab } from "./tabs/BrowserTab";
+import { CasesTab } from "./tabs/CasesTab";
 import { ComparerTab } from "./tabs/ComparerTab";
 import { DecoderTab } from "./tabs/DecoderTab";
 import { HistoryTab } from "./tabs/HistoryTab";
@@ -20,6 +21,7 @@ import { ScopeTab } from "./tabs/ScopeTab";
 import { SitemapTab } from "./tabs/SitemapTab";
 
 const VIEW_TITLES: Record<TabName, string> = {
+	cases: "Cases",
 	history: "History",
 	intercept: "Intercept",
 	repeater: "Repeater",
@@ -85,6 +87,11 @@ export function App() {
 	});
 	// OAST: bumped when a callback lands, so the tab re-reads the lists
 	const [oastVersion, setOastVersion] = useState(0);
+	// Cases opened from History focus after the Cases tab mounts.
+	const [caseFocus, setCaseFocus] = useState<{
+		id: number;
+		seq: number;
+	} | null>(null);
 	// the extension bridge: bumped when it reports DOM sinks
 	const [browserVersion, setBrowserVersion] = useState(0);
 
@@ -246,6 +253,14 @@ export function App() {
 		[setTab],
 	);
 
+	const openCases = useCallback(
+		(caseId?: number) => {
+			setTab("cases");
+			if (caseId !== undefined) setCaseFocus({ id: caseId, seq: Date.now() });
+		},
+		[setTab],
+	);
+
 	return (
 		<div className={`app ${theme}`}>
 			<Sidebar
@@ -294,7 +309,9 @@ export function App() {
 				)}
 
 				<div className="content">
-					{tab === "history" ? (
+					{tab === "cases" ? (
+						<CasesTab run={run} focus={caseFocus} />
+					) : tab === "history" ? (
 						<HistoryTab
 							run={run}
 							filters={filters}
@@ -302,6 +319,7 @@ export function App() {
 							wsEvent={wsEvent}
 							sendToRepeater={sendToRepeater}
 							addToComparer={addToComparer}
+							openCases={openCases}
 						/>
 					) : tab === "scope" ? (
 						<ScopeTab

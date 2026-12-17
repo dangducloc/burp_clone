@@ -362,6 +362,41 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		};
 	}, [isEmpty, active.id, patch]);
 
+	/** Case Files: attach the current response flow as proof. Nothing is sent. */
+	const attachAsProof = useCallback(async () => {
+		if (shownRes === null) return;
+		const caseId = window.prompt("Case id to attach proof");
+		if (caseId === null) return;
+		await api.attachCaseEvidence(Number(caseId), {
+			kind: "flow",
+			evidence_id: shownRes.flowId,
+			role: "proof",
+		});
+	}, [shownRes]);
+
+	/** Case Files retest: one explicit send through the shared sender, then
+	 * the engine links the new flow and records the operator verdict. */
+	const retestCase = useCallback(async () => {
+		if (shownRes === null) return;
+		const caseId = window.prompt("Case id to retest");
+		if (caseId === null) return;
+		const verdict = window.prompt(
+			"Verdict (fixed | vulnerable | inconclusive)",
+			"inconclusive",
+		);
+		if (verdict === null) return;
+		await api.recordCaseRetest(Number(caseId), {
+			baseline_flow_id: shownRes.flowId,
+			raw_b64: btoa(active.reqText),
+			scheme: active.scheme === "https" ? "https" : "http",
+			port: active.port,
+			verdict:
+				verdict === "fixed" || verdict === "vulnerable"
+					? verdict
+					: "inconclusive",
+		});
+	}, [shownRes, active.reqText, active.scheme, active.port]);
+
 	return (
 		<div className="rep-root">
 			<RepeaterTabStrip
@@ -509,6 +544,22 @@ export function RepeaterTab({ importPayload, run }: Props) {
 									Update Content-Length
 								</label>
 								<span className="rep-spacer" />
+								<button
+									type="button"
+									className="rep-btn"
+									title="attach this response flow as case proof (nothing is sent)"
+									onClick={() => run(attachAsProof())}
+								>
+									+ Proof
+								</button>
+								<button
+									type="button"
+									className="rep-btn"
+									title="send one explicit retest through the shared sender"
+									onClick={() => run(retestCase())}
+								>
+									Retest
+								</button>
 								<button
 									type="button"
 									className="rep-btn"

@@ -5,6 +5,7 @@
  */
 
 export type TabName =
+	| "cases"
 	| "history"
 	| "scope"
 	| "rules"
@@ -19,6 +20,7 @@ export type TabName =
 	| "oast";
 
 const TABS: readonly TabName[] = [
+	"cases",
 	"history",
 	"scope",
 	"rules",

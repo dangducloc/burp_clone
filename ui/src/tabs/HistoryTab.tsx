@@ -23,6 +23,7 @@ export function HistoryTab({
 	wsEvent,
 	sendToRepeater,
 	addToComparer,
+	openCases,
 }: {
 	run: (p: Promise<unknown>) => void;
 	filters: HistoryFilters;
@@ -30,6 +31,7 @@ export function HistoryTab({
 	wsEvent: { seq: number; flowId: number };
 	sendToRepeater: (flow: FlowDetail) => void;
 	addToComparer: (flowId: number) => void;
+	openCases: (caseId?: number) => void;
 }) {
 	const { flows, total, canLoadMore, refresh, loadMore } =
 		useHistoryPages(filters);
@@ -104,6 +106,21 @@ export function HistoryTab({
 	/** "Add host to scope" from the flow detail: creates an include rule for
 	 * the exact host (skipping duplicates) and marks the flow the user acted
 	 * on as in-scope. */
+	const createCaseFromFlow = useCallback(async () => {
+		if (selected === null) return;
+		const title = window.prompt(
+			"Case title",
+			`${selected.method} ${selected.target}`,
+		);
+		if (title === null || title.trim() === "") return;
+		const bundle = await api.createCase({
+			title: title.trim(),
+			severity: "medium",
+			baseline_flow_id: selected.id,
+		});
+		openCases(bundle.investigation.id);
+	}, [selected, openCases]);
+
 	const addHostToScope = useCallback(
 		async (host: string, flowId: number) => {
 			const hostRegex = `^${escapeRegex(host)}$`;
@@ -251,6 +268,13 @@ export function HistoryTab({
 										title="add this request to Comparer"
 									>
 										+ Comparer
+									</button>
+									<button
+										type="button"
+										onClick={() => run(createCaseFromFlow())}
+										title="create a Case File from this flow"
+									>
+										+ Case
 									</button>
 									<ExportMenu
 										flowId={selected.id}
