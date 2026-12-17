@@ -11,6 +11,15 @@ const STATUSES = [
 	"reopened",
 ] as const;
 const VERDICTS = ["fixed", "vulnerable", "inconclusive"] as const;
+type MetaKey = "title" | "summary" | "remediation" | "verdict";
+const EVIDENCE_KINDS = [
+	"flow",
+	"oast_interaction",
+	"dom_sink_event",
+	"passive_finding",
+	"repeater_poc",
+] as const;
+const EVIDENCE_ROLES = ["baseline", "proof", "retest"] as const;
 
 /** Renders scalar evidence metadata without raw bodies or credential headers. */
 function evidenceLine(link: CaseBundle["evidence"][number]): string {
@@ -28,6 +37,24 @@ function evidenceLine(link: CaseBundle["evidence"][number]): string {
 		return `#${evidence.id ?? link.evidence_id} ${evidence.severity ?? ""} ${evidence.title ?? ""} (${evidence.check_id ?? ""})`;
 	}
 	return `#${evidence.id ?? link.evidence_id} ${evidence.name ?? ""} ${evidence.method ?? ""} ${evidence.target ?? ""}`;
+}
+
+/** One editable metadata textarea: local edit, commit on blur. */
+function metaField(
+	placeholder: string,
+	value: string,
+	set: (v: string) => void,
+	commit: (v: string) => void,
+) {
+	return (
+		<textarea
+			rows={2}
+			placeholder={placeholder}
+			value={value}
+			onChange={(e) => set(e.target.value)}
+			onBlur={() => commit(value)}
+		/>
+	);
 }
 
 /**
@@ -48,10 +75,10 @@ export function CasesTab({
 	const [severity, setSeverity] =
 		useState<(typeof SEVERITIES)[number]>("medium");
 	const [evidenceKind, setEvidenceKind] =
-		useState<NonNullable<CaseBundle["evidence"][number]["kind"]>>("flow");
+		useState<(typeof EVIDENCE_KINDS)[number]>("flow");
 	const [evidenceId, setEvidenceId] = useState("");
 	const [evidenceRole, setEvidenceRole] =
-		useState<NonNullable<CaseBundle["evidence"][number]["role"]>>("proof");
+		useState<(typeof EVIDENCE_ROLES)[number]>("proof");
 
 	const refresh = useCallback(async () => {
 		const { cases: rows } = await api.listCases();
@@ -138,40 +165,79 @@ export function CasesTab({
 		);
 	}, [bundle, run]);
 
+	/** Local metadata edit (no network); committed via patch on blur. */
+	const edit = (key: MetaKey, v: string) => {
+		if (bundle === null) return;
+		setBundle({
+			...bundle,
+			investigation: { ...bundle.investigation, [key]: v },
+		});
+	};
+
+	const newCaseForm = (extended: boolean) => (
+		<div className="case-new">
+			<input
+				placeholder="new case title"
+				value={title}
+				onChange={(e) => setTitle(e.target.value)}
+			/>
+			{extended && (
+				<select
+					value={severity}
+					onChange={(e) => setSeverity(e.target.value as typeof severity)}
+				>
+					{SEVERITIES.map((value) => (
+						<option key={value} value={value}>
+							{value}
+						</option>
+					))}
+				</select>
+			)}
+			<button
+				type="button"
+				className="primary"
+				disabled={title.trim() === ""}
+				onClick={create}
+			>
+				Create
+			</button>
+		</div>
+	);
+
+	const caseList = (
+		<div className="case-items">
+			{cases.length === 0 && <p className="case-items-empty">no cases yet</p>}
+			{cases.map((investigation) => (
+				<button
+					type="button"
+					key={investigation.id}
+					className={`case-item${investigation.id === bundle.investigation.id ? " is-active" : ""}`}
+					onClick={() => run(openCase(investigation.id))}
+				>
+					<span className="case-name">
+						#{investigation.id} {investigation.title}
+					</span>
+					<span className="badge in">{investigation.status}</span>
+				</button>
+			))}
+		</div>
+	);
+
 	if (bundle === null) {
 		return (
 			<div className="history-split">
-				<div style={{ padding: 16, width: 360 }}>
-					<h3>New case</h3>
-					<input
-						className="search"
-						placeholder="title"
-						value={title}
-						onChange={(e) => setTitle(e.target.value)}
-					/>
-					<textarea
-						className="search"
-						rows={4}
-						placeholder="summary"
-						value={summary}
-						onChange={(e) => setSummary(e.target.value)}
-					/>
-					<select
-						value={severity}
-						onChange={(e) => setSeverity(e.target.value as typeof severity)}
-					>
-						{SEVERITIES.map((value) => (
-							<option key={value} value={value}>
-								{value}
-							</option>
-						))}
-					</select>
-					<button type="button" onClick={create} disabled={title.trim() === ""}>
-						Create case
-					</button>
+				<div className="cases-list">
+					{newCaseForm(true)}
+					{caseList}
 				</div>
 				<div className="detail-pane">
-					<div className="pane-body muted">select or create a case</div>
+					<div className="rep-empty">
+						<span className="rep-empty-title">No case open</span>
+						<span className="rep-empty-hint">
+							Create a case, or pick one from History with "Create case from
+							flow".
+						</span>
+					</div>
 				</div>
 			</div>
 		);
@@ -179,57 +245,11 @@ export function CasesTab({
 
 	return (
 		<div className="history-split">
-			<div
-				style={{
-					display: "flex",
-					flexDirection: "column",
-					minWidth: 280,
-					borderRight: "1px solid var(--line)",
-				}}
-			>
-				<div style={{ padding: 8, borderBottom: "1px solid var(--line)" }}>
-					<input
-						className="search"
-						placeholder="new case title"
-						value={title}
-						onChange={(e) => setTitle(e.target.value)}
-					/>
-					<button type="button" onClick={create} disabled={title.trim() === ""}>
-						Create
-					</button>
-				</div>
-				{cases.map((investigation) => (
-					<button
-						type="button"
-						key={investigation.id}
-						className={
-							investigation.id === bundle.investigation.id
-								? "flow-row is-selected"
-								: "flow-row"
-						}
-						style={{
-							position: "static",
-							height: "auto",
-							padding: 8,
-							textAlign: "left",
-						}}
-						onClick={() => run(openCase(investigation.id))}
-					>
-						<span>
-							#{investigation.id} {investigation.title}
-						</span>
-						<span className="badge in">{investigation.status}</span>
-					</button>
-				))}
+			<div className="cases-list">
+				{newCaseForm(false)}
+				{caseList}
 			</div>
-			<div
-				style={{
-					display: "flex",
-					flexDirection: "column",
-					flex: 1,
-					minWidth: 0,
-				}}
-			>
+			<div className="case-detail">
 				<div className="pane-head">
 					<span>Case #{bundle.investigation.id}</span>
 					<span className="detail-actions">
@@ -268,94 +288,47 @@ export function CasesTab({
 						</button>
 					</span>
 				</div>
-				<div className="pane-body" style={{ gap: 8, overflow: "auto" }}>
+				<div className="case-body">
 					<input
-						className="search"
 						value={bundle.investigation.title}
-						onChange={(e) =>
-							setBundle({
-								...bundle,
-								investigation: {
-									...bundle.investigation,
-									title: e.target.value,
-								},
-							})
-						}
+						onChange={(e) => edit("title", e.target.value)}
 						onBlur={(e) => patch({ title: e.target.value })}
 					/>
-					<textarea
-						className="search"
-						rows={2}
-						placeholder="summary"
-						value={bundle.investigation.summary}
-						onChange={(e) =>
-							setBundle({
-								...bundle,
-								investigation: {
-									...bundle.investigation,
-									summary: e.target.value,
-								},
-							})
-						}
-						onBlur={(e) => patch({ summary: e.target.value })}
-					/>
-					<textarea
-						className="search"
-						rows={2}
-						placeholder="remediation"
-						value={bundle.investigation.remediation}
-						onChange={(e) =>
-							setBundle({
-								...bundle,
-								investigation: {
-									...bundle.investigation,
-									remediation: e.target.value,
-								},
-							})
-						}
-						onBlur={(e) => patch({ remediation: e.target.value })}
-					/>
-					<textarea
-						className="search"
-						rows={2}
-						placeholder="operator verdict"
-						value={bundle.investigation.verdict}
-						onChange={(e) =>
-							setBundle({
-								...bundle,
-								investigation: {
-									...bundle.investigation,
-									verdict: e.target.value,
-								},
-							})
-						}
-						onBlur={(e) =>
-							patch({ verdict: e.target.value as (typeof VERDICTS)[number] })
-						}
-					/>
-					<h4>Evidence timeline</h4>
-					<div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+					{metaField(
+						"summary",
+						bundle.investigation.summary,
+						(v) => edit("summary", v),
+						(v) => patch({ summary: v }),
+					)}
+					{metaField(
+						"remediation",
+						bundle.investigation.remediation,
+						(v) => edit("remediation", v),
+						(v) => patch({ remediation: v }),
+					)}
+					{metaField(
+						"operator verdict",
+						bundle.investigation.verdict,
+						(v) => edit("verdict", v),
+						(v) => patch({ verdict: v as (typeof VERDICTS)[number] }),
+					)}
+					<div className="section-head">Evidence timeline</div>
+					<div className="case-attach">
 						<select
 							value={evidenceKind}
 							onChange={(e) =>
 								setEvidenceKind(e.target.value as typeof evidenceKind)
 							}
 						>
-							{[
-								"flow",
-								"oast_interaction",
-								"dom_sink_event",
-								"passive_finding",
-								"repeater_poc",
-							].map((value) => (
+							{EVIDENCE_KINDS.map((value) => (
 								<option key={value} value={value}>
 									{value}
 								</option>
 							))}
 						</select>
 						<input
-							className="search mono-cell"
-							style={{ width: 110 }}
+							className="mono"
+							style={{ width: 90 }}
 							placeholder="id"
 							value={evidenceId}
 							onChange={(e) => setEvidenceId(e.target.value)}
@@ -366,31 +339,55 @@ export function CasesTab({
 								setEvidenceRole(e.target.value as typeof evidenceRole)
 							}
 						>
-							{["baseline", "proof", "retest"].map((value) => (
+							{EVIDENCE_ROLES.map((value) => (
 								<option key={value} value={value}>
 									{value}
 								</option>
 							))}
 						</select>
-						<button type="button" onClick={attach}>
+						<button
+							type="button"
+							className="primary"
+							disabled={evidenceId.trim() === ""}
+							onClick={attach}
+						>
 							Attach
 						</button>
 					</div>
-					<ul>
+					<ul className="case-timeline">
 						{bundle.evidence.map((link) => (
-							<li key={`${link.kind}-${link.evidence_id}-${link.role}`}>
-								{new Date(link.created_ms).toLocaleTimeString()} ·{" "}
-								<strong>{link.role}</strong> · {link.kind}: {evidenceLine(link)}
+							<li
+								key={`${link.kind}-${link.evidence_id}-${link.role}`}
+								className="case-ev"
+							>
+								<span className="case-ev-time">
+									{new Date(link.created_ms).toLocaleTimeString()}
+								</span>
+								<span className={`role-chip ${link.role}`}>{link.role}</span>
+								<span className="case-ev-line">
+									{link.kind}: {evidenceLine(link)}
+								</span>
 							</li>
 						))}
+						{bundle.evidence.length === 0 && (
+							<li className="case-ev case-ev-empty">
+								no evidence yet — attach a flow id above
+							</li>
+						)}
 					</ul>
-					<h4>Flow relations</h4>
-					<ul>
+					<div className="section-head">Flow relations</div>
+					<ul className="case-timeline">
 						{bundle.relations.map((relation) => (
-							<li key={relation.id}>
-								#{relation.from_flow_id} {relation.kind} #{relation.to_flow_id}
+							<li key={relation.id} className="case-ev">
+								<span className="case-ev-line">
+									#{relation.from_flow_id} {relation.kind} #
+									{relation.to_flow_id}
+								</span>
 							</li>
 						))}
+						{bundle.relations.length === 0 && (
+							<li className="case-ev case-ev-empty">no relations yet</li>
+						)}
 					</ul>
 				</div>
 			</div>
