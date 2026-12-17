@@ -7,9 +7,11 @@ import { OastManager } from "../tools/oast/manager.js";
 import { registerApiAuth } from "./auth.js";
 import { DEFAULT_BODY_LIMIT } from "./rest_schemas.js";
 import {
+	registerAuthzRoutes,
 	registerBrowserRoutes,
 	registerCaseRoutes,
 	registerDataRoutes,
+	registerDiscoveryRoutes,
 	registerEventRoutes,
 	registerHookRoutes,
 	registerIntruderRoutes,
@@ -118,6 +120,8 @@ export function createApiApp(opts) {
 		registerDataRoutes(app, deps);
 		registerBrowserRoutes(app, deps);
 		registerCaseRoutes(app, deps);
+		registerAuthzRoutes(app, deps);
+		registerDiscoveryRoutes(app, deps);
 		registerRulesRoutes(app, deps);
 		registerRepeaterRoutes(app, deps);
 		registerIntruderRoutes(app, deps);

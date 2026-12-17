@@ -3,12 +3,18 @@ import { generateApiAuth } from "../../api/auth.js";
 import { createApiApp } from "../../api/rest.js";
 import { writeApiRuntimeState } from "../../api/runtime.js";
 import {
+	CdpBrowserSession,
+	connectCdp,
+	waitForDevtoolsUrl,
+} from "../../browser/cdp.js";
+import {
 	computeSpkiPin,
 	ensureChromeExecutable,
 	launchBrowser,
 	pickFreePort,
 } from "../../browser/launcher.js";
 import { createBrowserRecorder } from "../../browser/recorder.js";
+import { discoverSpa } from "../../discovery/spa.js";
 import { HookRegistry } from "../../pipeline/hooks.js";
 import { InterceptQueue } from "../../pipeline/intercept.js";
 import { startProxyListener } from "../../proxy/listener.js";
@@ -150,6 +156,49 @@ export async function serve(argv) {
 				};
 			},
 			tabs: () => activeBrowser?.tabs() ?? [],
+			discovery: async (input) => {
+				const { executablePath } = await ensureChromeExecutable({
+					cacheDir: "data/browsers",
+				});
+				const debugPort = await pickFreePort();
+				const launched = launchBrowser({
+					executablePath,
+					spkiPin,
+					proxy: { host: "127.0.0.1", port: proxy.port },
+					debugPort,
+					headless: true,
+					extraArgs: ["--disable-gpu", "--no-sandbox"],
+				});
+				const connection = await connectCdp(
+					await waitForDevtoolsUrl(debugPort),
+				);
+				const cdp = new CdpBrowserSession({
+					connection,
+					fetchPatterns: [{ requestStage: "Request" }],
+				});
+				await cdp.start();
+				const session = {
+					/** @param {(info: any) => Promise<"continue" | "fail">} handler */
+					onPausedRequest: (handler) => {
+						cdp.onPausedRequest = handler;
+					},
+					/** @param {string} url */
+					navigate: (url) => cdp.navigate(url),
+					/** @param {number} [timeoutMs] */
+					waitForLoad: (timeoutMs) => cdp.waitForLoad(timeoutMs),
+					collectLinks: () => cdp.collectLinks(),
+					close: async () => cdp.close(),
+				};
+				try {
+					return await discoverSpa(db, { ...input, session });
+				} finally {
+					launched.close();
+					await Promise.race([
+						launched.done.catch(() => {}),
+						new Promise((resolve) => setTimeout(resolve, 1000)),
+					]);
+				}
+			},
 		},
 		...(uiDir !== undefined ? { uiDir } : {}),
 	});

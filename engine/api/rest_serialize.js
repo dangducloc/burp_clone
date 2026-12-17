@@ -180,10 +180,12 @@ export function sendFailure(reply, err) {
  *   files; when absent the blob directory is used (older embedders)
  * @property {number} [bodyLimit]
  * @property {import("./auth.js").ApiAuthOptions} auth - per-run local API credentials
- * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string, debugPort?: number | null }>, tabs?: () => Array<{ targetId: string, url: string, title: string }> }} [browser]
+ * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string, debugPort?: number | null }>, tabs?: () => Array<{ targetId: string, url: string, title: string }>, discovery?: (input: { targetUrl: string, maxPages: number, maxRequests: number, timeoutMs: number, caseId?: number, actor: "user" | "agent" }) => Promise<unknown> }} [browser]
  *   provided by embedders (bc serve) so the UI's Open Browser button works;
  *   without it the endpoint answers 501; `tabs` exposes the live M7 CDP
  *   session (empty when no browser with CDP is running)
+ * @property {(input: { targetUrl: string, maxPages: number, maxRequests: number, timeoutMs: number, caseId?: number, actor: "user" | "agent" }) => Promise<unknown>} [discovery]
+ *   provided by `bc serve` to launch a dedicated, bounded SPA discovery browser
  * @property {import("../pipeline/intercept.js").InterceptQueue} [intercept]
  *   shared with the proxy; present = intercept endpoints exist (bc serve)
  * @property {import("../pipeline/hooks.js").HookRegistry} [hooks]

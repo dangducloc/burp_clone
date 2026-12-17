@@ -36,8 +36,13 @@ export * from "./cdp_connection.js";
  * @property {(url: string) => boolean} [isInScope] - opt-in helper only;
  *   when it returns false a Document request is failed. Absent = observation
  *   only, no Fetch.enable (the production recorder configuration, ADR-29).
+ * @property {Array<Record<string, unknown>>} [fetchPatterns] - opt-in Fetch
+ *   patterns (e.g. all request stages for SPA discovery). Supplying this arms
+ *   Fetch even without isInScope; the paused handler owns the decision.
  * @property {(info: CdpRequestInfo) => void} [onRequest] - every HTTP(S)
  *   request the browser is about to send (feeds the correlator)
+ * @property {(info: CdpRequestInfo) => Promise<"continue" | "fail">} [onPausedRequest] -
+ *   explicit tool-driven interception decision for Fetch pauses
  * @property {(info: NavBlockedInfo) => void} [onNavBlocked]
  */
 
@@ -52,12 +57,18 @@ export class CdpBrowserSession {
 	constructor(opts) {
 		this.connection = opts.connection;
 		this.isInScope = opts.isInScope;
+		this.fetchPatterns = opts.fetchPatterns;
 		this.onRequest = opts.onRequest;
+		this.onPausedRequest = opts.onPausedRequest;
 		this.onNavBlocked = opts.onNavBlocked;
 		/** @type {Map<string, { targetId: string, url: string, title: string }>} */
 		this.pages = new Map();
 		/** @type {Map<string, string>} sessionId -> targetId */
 		this.sessionToTab = new Map();
+		/** @type {string | null} */
+		this.activeSessionId = null;
+		/** @type {Array<() => void>} */
+		this.loadWaiters = [];
 	}
 
 	/** Live tab list (CDP targets of type "page"). */
@@ -81,6 +92,9 @@ export class CdpBrowserSession {
 		});
 		conn.on("Fetch.requestPaused", (p, sessionId) => {
 			void this.requestPaused(p, sessionId);
+		});
+		conn.on("Page.loadEventFired", () => {
+			for (const resolve of this.loadWaiters.splice(0)) resolve();
 		});
 		await conn.send("Target.setDiscoverTargets", { discover: true });
 		await conn.send("Target.setAutoAttach", {
@@ -112,6 +126,7 @@ export class CdpBrowserSession {
 			return;
 		}
 		this.sessionToTab.set(sessionId, targetInfo.targetId);
+		this.activeSessionId = sessionId;
 		try {
 			await this.connection.send("Network.enable", {}, sessionId);
 			await this.connection.send(
@@ -122,10 +137,15 @@ export class CdpBrowserSession {
 				sessionId,
 			);
 			await this.connection.send("Page.enable", {}, sessionId);
-			if (this.isInScope !== undefined) {
+			await this.connection.send("Runtime.enable", {}, sessionId);
+			if (this.isInScope !== undefined || this.fetchPatterns !== undefined) {
 				await this.connection.send(
 					"Fetch.enable",
-					{ patterns: [{ requestStage: "Request", resourceType: "Document" }] },
+					{
+						patterns: this.fetchPatterns ?? [
+							{ requestStage: "Request", resourceType: "Document" },
+						],
+					},
 					sessionId,
 				);
 			}
@@ -162,31 +182,49 @@ export class CdpBrowserSession {
 	async requestPaused(p, sessionId) {
 		const requestId = p?.requestId;
 		const url = p?.request?.url;
-		if (typeof requestId !== "string") return;
-		let outOfScope = false;
-		if (typeof url === "string" && this.isInScope !== undefined) {
+		if (typeof requestId !== "string" || typeof url !== "string") return;
+		const info = {
+			tabId:
+				sessionId === undefined
+					? null
+					: (this.sessionToTab.get(sessionId) ?? null),
+			frameId: typeof p.frameId === "string" ? p.frameId : null,
+			requestId,
+			url,
+			method: typeof p?.request?.method === "string" ? p.request.method : "GET",
+			resourceType: typeof p.type === "string" ? p.type : null,
+			initiator: p.initiator ?? null,
+		};
+		let decision = "continue";
+		if (this.onPausedRequest !== undefined) {
 			try {
-				outOfScope = !this.isInScope(url);
+				decision = await this.onPausedRequest(info);
 			} catch {
-				outOfScope = false; // fail open: never leave a pause hanging
+				decision = "fail"; // never leave a pause hanging on a service error
 			}
+		} else {
+			let outOfScope = false;
+			if (this.isInScope !== undefined) {
+				try {
+					outOfScope = !this.isInScope(url);
+				} catch {
+					outOfScope = false; // fail open: never leave a pause hanging
+				}
+			}
+			decision = outOfScope ? "fail" : "continue";
 		}
 		try {
-			if (outOfScope) {
+			if (decision === "fail") {
 				await this.connection.send(
 					"Fetch.failRequest",
 					{ requestId, errorReason: "BlockedByClient" },
 					sessionId,
 				);
 				this.onNavBlocked?.({
-					tabId:
-						sessionId === undefined
-							? null
-							: (this.sessionToTab.get(sessionId) ?? null),
-					frameId: typeof p.frameId === "string" ? p.frameId : null,
-					url,
-					method:
-						typeof p?.request?.method === "string" ? p.request.method : "GET",
+					tabId: info.tabId,
+					frameId: info.frameId,
+					url: info.url,
+					method: info.method,
 				});
 			} else {
 				await this.connection.send(
@@ -221,6 +259,50 @@ export class CdpBrowserSession {
 				throw new Error("no attached browser tab to navigate");
 			}
 			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
+	}
+
+	/**
+	 * Resolves on the next Page.loadEventFired from any attached page. Used by
+	 * explicit tool-driven navigation, never by passive production recording.
+	 * @param {number} [timeoutMs]
+	 */
+	waitForLoad(timeoutMs = 5000) {
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.loadWaiters = this.loadWaiters.filter((fn) => fn !== resolve);
+				reject(new Error(`page load timed out after ${timeoutMs}ms`));
+			}, timeoutMs);
+			this.loadWaiters.push(() => {
+				clearTimeout(timer);
+				resolve(undefined);
+			});
+		});
+	}
+
+	/**
+	 * Reads anchor hrefs from the active page. This is observation only: no
+	 * clicks, no form submission, no input events.
+	 * @returns {Promise<string[]>}
+	 */
+	async collectLinks() {
+		if (this.activeSessionId === null) return [];
+		const result = await this.connection.send(
+			"Runtime.evaluate",
+			{
+				expression:
+					"JSON.stringify([...document.querySelectorAll('a[href]')].map((a) => a.href))",
+				returnByValue: true,
+			},
+			this.activeSessionId,
+		);
+		try {
+			const parsed = JSON.parse(String(result?.result?.value ?? "[]"));
+			return Array.isArray(parsed)
+				? parsed.filter((value) => typeof value === "string")
+				: [];
+		} catch {
+			return [];
 		}
 	}
 
