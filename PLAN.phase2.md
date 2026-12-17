@@ -1,7 +1,7 @@
 # Burpclone Phase 2 — Trustworthy Investigation Workbench
 
 **Date:** 2026-12-14  
-**Status:** Stages 0–2 complete (Gates A–C PASS)
+**Status:** Stages 0–3 complete (Gates A–D PASS)
 **Supersedes:** no historical document; `PLAN.md` remains the delivery history  
 **Product direction:** finish the safety and correctness contract first, then
 differentiate burpclone through evidence, retest, and hand-off workflows
@@ -13,7 +13,7 @@ differentiate burpclone through evidence, retest, and hand-off workflows
 The original M0–M12 roadmap and the major post-MVP features are implemented.
 The current working tree has HTTP/1.1 and HTTP/2 MITM, WebSocket history,
 Repeater, Intruder, Macros, Comparer, OAST, an isolated Chromium/CDP session,
-project snapshots, and a 27-tool MCP server with code mode.
+project snapshots, and a 32-tool MCP server with code mode.
 
 Verification performed before writing this plan:
 
@@ -576,6 +576,11 @@ Validate polymorphic evidence references in the engine and enforce existence,
 ownership, and allowed transitions consistently. Raw evidence stays immutable;
 case metadata is editable and auditable.
 
+**3.1 complete (2026-12-17):** migration 022 implements the three concepts,
+the case service enforces existence and lifecycle transitions, and all case
+writes are audited. Design record:
+[ADR-32](./docs/adr/adr-032-case-files-evidence-graph.md).
+
 ## 3.2 Vertical UI slice
 
 Deliver one complete journey rather than a broad dashboard:
@@ -590,6 +595,11 @@ Deliver one complete journey rather than a broad dashboard:
 
 A small case list/status view is sufficient initially. Do not build a general
 project-management system.
+
+**3.2 complete (2026-12-17):** the UI has a Cases tab with list/detail,
+editable case metadata, evidence attachment, chronological timeline, relations,
+and export. History creates a case from a selected flow; Repeater attaches a
+response flow as proof or records one explicit retest.
 
 ## 3.3 Guarded MCP integration
 
@@ -607,6 +617,10 @@ attach evidence, but a retest still passes through scope, execution budget,
 audit, and cancellation. `save_poc_to_repeater` remains a non-sending hand-off;
 allow a parked POC to become case evidence without sending it.
 
+**3.3 complete (2026-12-17):** all five Case Files tools are registered,
+documented, and covered by `tests/mcp-cases.test.js` plus the all-tools and
+documentation guards. The MCP surface is now 32 tools.
+
 ## 3.4 Evidence-safe report export
 
 Markdown v1 includes:
@@ -622,6 +636,12 @@ Credential headers and known sensitive values are redacted by default. Report
 content treats all target data as text, never active Markdown/HTML. Export must
 not silently claim that a body is complete when it was truncated.
 
+**3.4 complete (2026-12-17):** report export is deterministic and
+metadata-only, with escaped Markdown, evidence roles, lineage, UTC times,
+SHA-256 request/response hashes, truncation/fidelity labels, OAST/DOM/passive
+metadata, retest comparison counts, and the verdict. Raw bodies, credential
+headers, DOM values, and OAST headers are excluded.
+
 ## 3.5 Case persistence and demonstration
 
 - Include investigations, evidence links, and flow relations in snapshot policy
@@ -631,12 +651,24 @@ not silently claim that a body is complete when it was truncated.
 - Use a non-destructive local fixture for the required test; a Juice Shop/DVWA
   demo is optional supporting evidence, never a production test.
 
+**3.5 complete (2026-12-17):** snapshot format advances to v2; investigations,
+evidence links, and flow relations are mergeable with polymorphic ID remapping.
+`docs/demos/stage3-case-verify.mjs` passes the local workflow and proves
+snapshot merge parity.
+
 ## Gate D — Investigation workflow PASS
 
 A user and an MCP client can each reconstruct the same case from persisted
 evidence. After snapshot merge, the case timeline, evidence references, and
 report remain intact. No report contains configured secrets, and no retest can
 bypass the shared execution context.
+
+**Gate D PASS (2026-12-17):** REST and MCP share the case service; the
+real-browser critical workflow remains covered by the Stage 2.4 packaged smoke,
+while the new service/REST/MCP suites and local snapshot demo cover Case Files.
+Reports exclude raw secrets and raw bodies, snapshot merge remaps every
+polymorphic evidence ID, and explicit retests use the shared sender. The full
+suite passes **550/550 tests across 52 files**, with lint and typecheck clean.
 
 ---
 

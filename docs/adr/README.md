@@ -4,9 +4,9 @@
 
 Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reached.
 
-## Status (2026-12-15)
+## Status (2026-12-17)
 
-Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last planned-roadmap ADR, written at M11. Post-MVP and Phase 2 work added ADR-15 → ADR-31. ADR-29 clarifies current browser navigation scope, ADR-30 records the shared protocol/I/O contract, and ADR-31 defines versioned snapshot evidence parity.
+Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last planned-roadmap ADR, written at M11. Post-MVP and Phase 2 work added ADR-15 → ADR-32. ADR-29 clarifies current browser navigation scope, ADR-30 records the shared protocol/I/O contract, ADR-31 defines versioned snapshot evidence parity, and ADR-32 defines Case Files and evidence lineage.
 
 The current product uses the **MCP server as its sole AI integration surface**. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25. ADR-16 and ADR-20 are therefore superseded; ADR-21 through ADR-23 remain important historical records but describe parts of the former Chat/agent architecture. The engine-side scope, shared-sender, and audit guarantees survive unchanged in MCP.
 
@@ -47,8 +47,9 @@ The current product uses the **MCP server as its sole AI integration surface**. 
 | ADR-29 | Production browser recording forwards and flags navigation; Fetch blocking is helper-only | Done at Phase 2 Stage 1 — [adr-029](./adr-029-browser-navigation-scope.md) |
 | ADR-30 | Protocol semantics, bounded I/O, and shared decoded views | Done at Phase 2 Stage 1 — [adr-030](./adr-030-protocol-correctness-and-decoded-views.md) |
 | ADR-31 | Versioned snapshots preserve evidence without activating imported behavior | Done at Phase 2 Stage 2.1 — [adr-031](./adr-031-versioned-project-snapshots.md) |
+| ADR-32 | Case Files preserve investigations with explicit, guarded retests and redacted exports | Done at Phase 2 Stage 3 — [adr-032](./adr-032-case-files-evidence-graph.md) |
 
-All planned ADRs are written (ADR-1 → ADR-31 + ADR-S1). ADR-15 onward comes
+All planned ADRs are written (ADR-1 → ADR-32 + ADR-S1). ADR-15 onward comes
 from post-MVP work rather than from the original roadmap.
 
 ## Milestone ADR dispositions

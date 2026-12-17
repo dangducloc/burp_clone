@@ -6,12 +6,12 @@ Oct 21, 2026 · @phuong_linh
 the **MCP server is the sole AI integration surface**. The built-in Chat,
 active scanner, and autonomous-agent surfaces were removed on 2026-11-25 after
 they did not justify their product surface; the engine-side scope guards,
-shared sender, and audit trail remain live through MCP. Phase 2 Stages 0–2
-have passed Gates A–C: local API authentication and shared network execution
+shared sender, and audit trail remain live through MCP. Phase 2 Stages 0–3
+have passed Gates A–D: local API authentication and shared network execution
 context, protocol correctness and production wiring, versioned snapshot
-parity, bounded MCP access, measured History improvements, and packaged
-verification (ADR-27–31). The next implementation stages are in
-[PLAN.phase2.md](./PLAN.phase2.md).
+parity, bounded MCP access, measured History improvements, packaged
+verification, and Case Files evidence workflows (ADR-27–32). The next
+implementation stages are in [PLAN.phase2.md](./PLAN.phase2.md).
 
 The v5 roadmap below is preserved as the implementation history that produced
 the current product. Historical Chat/agent milestones remain in the record,
@@ -120,7 +120,7 @@ the old single-row `project` table.
 ## 5. Engine API and MCP Tools
 
 The engine is the contract. The web UI, CLI, and MCP server are clients of
-the same REST/WS core and the same shared sender. MCP exposes **27 tools**
+the same REST/WS core and the same shared sender. MCP exposes **32 tools**
 over stdio: 11 read tools, 9 discovery tools, `mutate_flow`,
 `run_passive_scan`, `crawl_target`, `send_request`, `save_poc_to_repeater`,
 and the code-mode pair `run_code` + `get_code_api`. The complete tool
@@ -311,7 +311,7 @@ Current test strategy:
 - **Performance budget:** p95 added latency < 20 ms loopback; 200 concurrent
   connections; < 500 MB RAM with 10k flows.
 
-**Current inventory (2026-12-17): 543 tests across 49 files.** The repository
+**Current inventory (2026-12-17): 550 tests across 52 files.** The repository
 also enforces the module-barrel and 400-line source limits.
 
 | Area | Files | Covers |
@@ -390,8 +390,8 @@ corpus remains under `tests/fuzz/corpus/` and is seeded/rebuilt separately.
 ## 12. Where We Are (2026-12-13)
 
 - **Product:** the Burp-style clone is complete: HTTP/1.1 + HTTPS MITM, isolated browser/CDP, History/FTS, Scope, Intercept, Match & Replace, Repeater, Decoder, Intruder, Macros, Sitemap, Comparer, passive checks, HAR import, project snapshots, WebSocket history, HTTP/2 stages 1–2, OAST, and the MV3 browser bridge.
-- **AI surface:** MCP only. The server exposes 27 tools, including `mutate_flow`, `send_request`, `save_poc_to_repeater`, and code mode. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25; their engine-side guards survive in the MCP path.
-- **Quality:** current inventory is 543 tests across 49 files; Biome lint and `tsc --noEmit` are clean. The standard parallel and sequential runs pass **543/543**. The MCP stdio lifecycle test now has bounded handshake/exit waits and child-process cleanup; the HTTP/2 intercept test now waits for the flow's terminal `aborted` state instead of racing the batch writer's flush boundary.
+- **AI surface:** MCP only. The server exposes 32 tools, including `mutate_flow`, `send_request`, `save_poc_to_repeater`, Case Files, and code mode. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25; their engine-side guards survive in the MCP path.
+- **Quality:** current inventory is 550 tests across 52 files; Biome lint and `tsc --noEmit` are clean. The standard parallel and sequential runs pass **550/550**. The MCP stdio lifecycle test now has bounded handshake/exit waits and child-process cleanup; the HTTP/2 intercept test now waits for the flow's terminal `aborted` state instead of racing the batch writer's flush boundary.
 - **Recent delivery:** MCP code mode (ADR-26), portable bundle (ADR-15), HTTP/2 through the MITM (ADR-19), project-storage maintenance, and the Repeater redirect chain + per-send cookie jar.
 - **Historical gates:** Gate A **PASS** 2026-10-21, Gate B **PASS** 2026-10-25, S1 **GO** 2026-11-09, Gate C **PASS** 2026-11-11. Gate C remains a historical record of the Chat guardrails; it does not mean the Chat UI still ships.
 - **Next:** Phase 2 Stage 2 — data integrity and measured performance; see [PLAN.phase2.md](./PLAN.phase2.md).

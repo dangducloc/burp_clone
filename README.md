@@ -6,11 +6,11 @@ web UI, and an MCP server for external AI clients.
 Full architecture and roadmap: [PLAN.md](./PLAN.md). Architecture decisions:
 [docs/adr/](./docs/adr/README.md).
 
-**Status (2026-12-17):** the core roadmap is complete and Phase 2 Stages 0–2
-have passed Gates A–C. The shipped product is the Burp-style clone plus an MCP
+**Status (2026-12-17):** the core roadmap is complete and Phase 2 Stages 0–3
+have passed Gates A–D. The shipped product is the Burp-style clone plus an MCP
 integration; the built-in Chat, active scanner, and autonomous-agent surfaces
 remain removed. Historical Gates A, B, S1, and C all passed. The current test
-inventory is **543 tests across 49 files**; lint and typecheck are clean.
+inventory is recorded in [PLAN.md](./PLAN.md); lint and typecheck are clean.
 
 Stage 0 closes the local REST/WS trust boundary and centralizes actual network
 budgets/audit/cancellation (ADR-27/28). Stage 1 unifies HTTP completion and
@@ -77,10 +77,11 @@ UI files stay credential-free, while Host and Origin checks apply throughout.
 
 ## Web UI
 
-The current UI has 12 routeable tools:
+The current UI has 13 routeable tools:
 
 | Tool | Purpose |
 | --- | --- |
+| Cases | Durable investigations, evidence timeline, guarded retests, and Markdown export |
 | History | Searchable, filterable traffic history with raw/pretty/hex views and WebSocket frame history |
 | Scope | Include/exclude rules enforced by the engine |
 | Match & Replace | RE2-backed request/response rules with ordering and size caps |
@@ -142,7 +143,7 @@ second time.
 
 ## MCP integration
 
-`bc mcp` exposes **27 tools** over stdio:
+`bc mcp` exposes **32 tools** over stdio:
 
 - 11 tools to read stored flows, bodies, sitemap entries, scopes, and passive
   findings.
@@ -154,6 +155,7 @@ second time.
   separately performs bounded same-origin GETs.
 - `run_passive_scan` and `crawl_target` for bounded traffic analysis.
 - `run_code` and `get_code_api` for code mode.
+- Case Files tools to create investigations, attach evidence, record explicit retests, and export redacted Markdown.
 
 Every send uses the shared engine sender, so scope enforcement, flow recording,
 and audit logging are identical to the web UI's behavior.
