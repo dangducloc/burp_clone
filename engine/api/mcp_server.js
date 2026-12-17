@@ -3,11 +3,13 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { HookRegistry } from "../pipeline/hooks.js";
 import { registerCodeModeTools } from "./code_mode/index.js";
 import { registerActiveTools } from "./mcp_tools_active.js";
+import { registerAuthzTools } from "./mcp_tools_authz.js";
 import { registerCaseTools } from "./mcp_tools_cases.js";
 import { registerDiscoveryTools } from "./mcp_tools_discovery.js";
 import { registerMutateTools } from "./mcp_tools_mutate.js";
 import { registerPocTools } from "./mcp_tools_poc.js";
 import { registerReadTools } from "./mcp_tools_read.js";
+import { registerSpaTools } from "./mcp_tools_spa.js";
 
 /**
  * MCP server (M12): the same tool set an external MCP client gets —
@@ -32,6 +34,7 @@ import { registerReadTools } from "./mcp_tools_read.js";
  * @property {import("../store/blobs.js").BlobStore | null} [blobStore]
  * @property {Partial<import("./code_mode/runtime.js").CodeModeCaps>} [codeMode]
  * @property {import("../pipeline/hooks.js").HookRegistry} [hooks]
+ * @property {(input: { targetUrl: string, maxPages: number, maxRequests: number, timeoutMs: number, caseId?: number, actor: "user" | "agent" }) => Promise<unknown>} [discovery]
  */
 
 /**
@@ -51,6 +54,8 @@ export function createMcpServer(opts, inner = {}) {
 	registerMutateTools(server, { db, blobStore });
 	registerDiscoveryTools(server, { db, blobStore });
 	registerCaseTools(server, { db, blobStore, hooks });
+	registerAuthzTools(server, { db, blobStore, hooks });
+	registerSpaTools(server, { discovery: opts.discovery });
 	if (inner.withCodeMode !== false) {
 		registerCodeModeTools(server, {
 			db,

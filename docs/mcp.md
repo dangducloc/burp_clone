@@ -82,8 +82,9 @@ of scope (ADR-9).
 
 ## Available tools
 
-The server exposes **32 tools** in total: the read and discovery tools below,
-the Case Files tools, the traffic/state tools, and the two code-mode tools.
+The server exposes **34 tools** in total: the read and discovery tools below,
+the Case Files tools, advanced discovery/authorization tools, the traffic/state
+tools, and the two code-mode tools.
 
 ### Read stored data
 
@@ -150,6 +151,17 @@ unchanged.
 | `get_case` | Sends nothing | Reads metadata, evidence timeline, and flow relations |
 | `record_retest` | Sends caller-supplied raw bytes | Attaches the retest flow, records `retest_of` lineage and the verdict |
 | `export_case` | Sends nothing | Returns redacted deterministic Markdown with hashes and comparison metadata |
+
+### Advanced discovery and authorization
+
+Both tools require an explicit target and bounded budgets. Browser-backed SPA
+discovery loads same-origin documents only and never clicks or submits forms.
+Authorization replay uses the shared sender.
+
+| Tool | Network behavior | State behavior |
+| --- | --- | --- |
+| `discover_spa` | Loads bounded same-origin pages through dedicated Chromium/CDP; blocks out-of-scope requests | Records discovered proxy flows and can attach them to a case as proof |
+| `run_authz_matrix` | Replays one captured request as anonymous plus explicit roles | Compares status/length/body and can attach divergent flows as case proof |
 
 ### Inspect traffic or write findings
 
