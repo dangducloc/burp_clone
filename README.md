@@ -7,7 +7,8 @@ Full architecture and roadmap: [PLAN.md](./PLAN.md). Architecture decisions:
 [docs/adr/](./docs/adr/README.md).
 
 **Status (2026-12-17):** the core roadmap is complete and Phase 2 Stages 0–3
-have passed Gates A–D. The shipped product is the Burp-style clone plus an MCP
+have passed Gates A–D; Stage 4 is complete as an optional follow-up. The
+shipped product is the Burp-style clone plus an MCP
 integration; the built-in Chat, active scanner, and autonomous-agent surfaces
 remain removed. Historical Gates A, B, S1, and C all passed. The current test
 inventory is recorded in [PLAN.md](./PLAN.md); lint and typecheck are clean.
@@ -143,7 +144,7 @@ second time.
 
 ## MCP integration
 
-`bc mcp` exposes **32 tools** over stdio:
+`bc mcp` exposes **34 tools** over stdio:
 
 - 11 tools to read stored flows, bodies, sitemap entries, scopes, and passive
   findings.
@@ -156,6 +157,7 @@ second time.
 - `run_passive_scan` and `crawl_target` for bounded traffic analysis.
 - `run_code` and `get_code_api` for code mode.
 - Case Files tools to create investigations, attach evidence, record explicit retests, and export redacted Markdown.
+- Browser-backed SPA discovery and authorization matrix tools for explicit, bounded follow-up work.
 
 Every send uses the shared engine sender, so scope enforcement, flow recording,
 and audit logging are identical to the web UI's behavior.

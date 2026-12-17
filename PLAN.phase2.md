@@ -1,7 +1,7 @@
 # Burpclone Phase 2 — Trustworthy Investigation Workbench
 
 **Date:** 2026-12-14  
-**Status:** Stages 0–3 complete (Gates A–D PASS)
+**Status:** Stages 0–3 complete (Gates A–D PASS); Stage 4 complete as optional follow-up
 **Supersedes:** no historical document; `PLAN.md` remains the delivery history  
 **Product direction:** finish the safety and correctness contract first, then
 differentiate burpclone through evidence, retest, and hand-off workflows
@@ -13,7 +13,7 @@ differentiate burpclone through evidence, retest, and hand-off workflows
 The original M0–M12 roadmap and the major post-MVP features are implemented.
 The current working tree has HTTP/1.1 and HTTP/2 MITM, WebSocket history,
 Repeater, Intruder, Macros, Comparer, OAST, an isolated Chromium/CDP session,
-project snapshots, and a 32-tool MCP server with code mode.
+project snapshots, and a 34-tool MCP server with code mode.
 
 Verification performed before writing this plan:
 
@@ -674,7 +674,8 @@ suite passes **550/550 tests across 52 files**, with lint and typecheck clean.
 
 # Stage 4 — Advanced discovery and authorization workflows
 
-**Status:** gated follow-up, not committed to the first Phase 2 release  
+**Status:** complete as an optional follow-up after Gates A–D; not required for
+the first Phase 2 release  
 **Start only after:** Gates A–D
 
 ## 4.1 Browser-backed SPA discovery
@@ -691,6 +692,17 @@ Use existing Chromium/CDP rather than expanding the HTML regex crawler:
 Acceptance: a local SPA fixture yields its real API routes without executing
 out-of-scope navigation or exceeding navigation/request budgets.
 
+**4.1 complete (2026-12-17):** a dedicated headless CDP session loads bounded
+same-origin documents, reads anchors only, and intercepts every request before
+the network. Same-origin in-scope requests continue; out-of-scope requests and
+budget-exceeded requests are failed. Pages and allowed resources share one
+execution context and audit trail. The service and MCP/REST contracts are
+covered by `tests/discovery.test.js` and `tests/advanced-tools.test.js`; the
+local real-Chromium SPA fixture in `docs/demos/stage4-advanced-verify.mjs`
+passes and proves an in-scope API route is observed while the out-of-scope
+request is blocked within the navigation/request budgets.
+Design record: [ADR-33](./docs/adr/adr-033-advanced-discovery-and-authorization.md).
+
 ## 4.2 Authorization comparison matrix
 
 Build on Cases and the shared sender:
@@ -703,6 +715,14 @@ Build on Cases and the shared sender:
 
 Acceptance: a local multi-role fixture demonstrates a horizontal/vertical
 authorization discrepancy without storing secrets in exported evidence.
+
+**4.2 complete (2026-12-17):** anonymous and role replays use the shared
+sender with one execution context. Credential headers are stripped before role
+headers are applied, and results/evidence expose role names and flow ids only.
+Status, body length, and body-only differences determine divergence; divergent
+flows can be attached as case proof. Covered by `tests/authz.test.js` and
+`tests/advanced-tools.test.js` against a local multi-role fixture. The full
+suite passes **557/557 tests across 55 files**, with lint and typecheck clean.
 
 ---
 
