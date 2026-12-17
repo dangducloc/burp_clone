@@ -96,7 +96,7 @@ export function DecoderTab({ run }: Props) {
 					minHeight: 0,
 					resize: "none",
 					padding: 8,
-					fontFamily: "monospace",
+					fontFamily: "var(--mono)",
 					fontSize: 12,
 				}}
 			/>
@@ -110,7 +110,7 @@ export function DecoderTab({ run }: Props) {
 					minHeight: 0,
 					resize: "none",
 					padding: 8,
-					fontFamily: "monospace",
+					fontFamily: "var(--mono)",
 					fontSize: 12,
 				}}
 			/>

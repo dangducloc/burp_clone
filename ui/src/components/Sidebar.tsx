@@ -76,11 +76,7 @@ export function Sidebar({
 				onKeyDown={onKeyDown}
 			>
 				<div className="sidebar-titlebar">
-					<span className="traffic" aria-hidden="true">
-						<i />
-						<i />
-						<i />
-					</span>
+					<span className="wordmark">burpclone</span>
 					<button
 						type="button"
 						className="icon-btn"

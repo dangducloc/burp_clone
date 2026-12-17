@@ -1,5 +1,15 @@
 /*
- * burpclone design system — compact macOS-native.
+ * burpclone design system — "signal bench".
+ *
+ * A bench-instrument identity for a raw-bytes workbench: layered graphite
+ * panels (no fake window chrome), inset screens for machine data, one
+ * phosphor-teal accent reserved for live/active/focus, and a status family
+ * (green/amber/red/blue) that only ever encodes outcome.
+ *
+ * Type carries data provenance: IBM Plex Mono is the machine voice (wire
+ * data, paths, codes, counts); IBM Plex Sans is the human voice (nav,
+ * actions, notes, reports). Both are self-hosted latin subsets (SIL OFL)
+ * so the portable bundle works offline.
  *
  * Tokens live in ONE place: .th-dark / .th-light on the app root (also
  * mirrored on <html> so body + native widgets follow). Legacy variable
@@ -7,67 +17,107 @@
  * the end of each theme block.
  */
 
+@font-face {
+	font-family: "IBM Plex Mono";
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url("./fonts/ibm-plex-mono-400.woff2") format("woff2");
+}
+@font-face {
+	font-family: "IBM Plex Mono";
+	font-style: normal;
+	font-weight: 600;
+	font-display: swap;
+	src: url("./fonts/ibm-plex-mono-600.woff2") format("woff2");
+}
+@font-face {
+	font-family: "IBM Plex Sans";
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url("./fonts/ibm-plex-sans-400.woff2") format("woff2");
+}
+@font-face {
+	font-family: "IBM Plex Sans";
+	font-style: normal;
+	font-weight: 600;
+	font-display: swap;
+	src: url("./fonts/ibm-plex-sans-600.woff2") format("woff2");
+}
+
+/* the two voices — machine data and human copy */
+:root {
+	--sans:
+		"IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+		sans-serif;
+	--mono:
+		"IBM Plex Mono", "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+
 .th-dark {
 	color-scheme: dark;
-	--bg: #232326;
-	--side: #2b2b2f;
-	--bar: #2a2a2e;
-	--text: #f3f3f5;
-	--text2: #a2a2aa;
-	--line: rgba(255, 255, 255, 0.09);
-	--lineStrong: rgba(255, 255, 255, 0.17);
-	--winLine: rgba(255, 255, 255, 0.16);
-	--field: #1b1b1e;
-	--btn: #3b3b40;
-	--btnHover: #47474d;
-	--btnLine: rgba(255, 255, 255, 0.11);
-	--selNav: rgba(255, 255, 255, 0.11);
-	--navHover: rgba(255, 255, 255, 0.06);
-	--stripe: rgba(255, 255, 255, 0.03);
-	--accent: #6cb6ff;
-	--accentFill: #0b6fe8;
-	--seg: rgba(255, 255, 255, 0.08);
-	--ph: #8e8e96;
-	--green: #5fd38a;
-	--orange: #ffb454;
-	--red: #ff8078;
-	--blue: #6cb6ff;
-	--warnBg: rgba(255, 180, 84, 0.16);
-	--incBg: rgba(95, 211, 138, 0.16);
-	--excBg: rgba(255, 128, 120, 0.16);
-	--shadow: 0 0.5px 1px rgba(0, 0, 0, 0.45);
-	--ring: rgba(108, 182, 255, 0.55);
+	/* bench dark: layered moss-graphite panels, inset screens below */
+	--bg: #202523;
+	--side: #2a2f2d;
+	--bar: #262b29;
+	--text: #e9ece9;
+	--text2: #9ba49e;
+	--line: rgba(233, 240, 236, 0.08);
+	--lineStrong: rgba(233, 240, 236, 0.16);
+	--winLine: rgba(233, 240, 236, 0.15);
+	--field: #191e1c;
+	--btn: #323835;
+	--btnHover: #3b423e;
+	--btnLine: rgba(233, 240, 236, 0.12);
+	--selNav: rgba(95, 208, 180, 0.1);
+	--navHover: rgba(233, 240, 236, 0.05);
+	--stripe: rgba(233, 240, 236, 0.025);
+	--accent: #5fd0b4;
+	--accentFill: #17695a;
+	--seg: rgba(233, 240, 236, 0.07);
+	--ph: #7f8884;
+	--green: #8fd470;
+	--orange: #e8ae55;
+	--red: #ef8073;
+	--blue: #6fb6e3;
+	--warnBg: rgba(232, 174, 85, 0.14);
+	--incBg: rgba(143, 212, 112, 0.13);
+	--excBg: rgba(239, 128, 115, 0.13);
+	--shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+	--ring: rgba(95, 208, 180, 0.6);
 }
 .th-light {
 	color-scheme: light;
-	--bg: #ffffff;
-	--side: #e9e9ec;
-	--bar: #f5f5f7;
-	--text: #1d1d1f;
-	--text2: #5e5e66;
-	--line: rgba(0, 0, 0, 0.09);
-	--lineStrong: rgba(0, 0, 0, 0.17);
-	--winLine: rgba(0, 0, 0, 0.2);
+	/* paper bench: warm-grey instrument panels, deep teal signal */
+	--bg: #f1f2ef;
+	--side: #e4e7e2;
+	--bar: #eaede8;
+	--text: #24292b;
+	--text2: #5c6663;
+	--line: rgba(36, 44, 41, 0.1);
+	--lineStrong: rgba(36, 44, 41, 0.18);
+	--winLine: rgba(36, 44, 41, 0.2);
 	--field: #ffffff;
-	--btn: #ffffff;
-	--btnHover: #f0f0f3;
-	--btnLine: rgba(0, 0, 0, 0.15);
-	--selNav: rgba(0, 0, 0, 0.09);
-	--navHover: rgba(0, 0, 0, 0.05);
-	--stripe: rgba(0, 0, 0, 0.028);
-	--accent: #0a5ec9;
-	--accentFill: #0a64d8;
-	--seg: rgba(0, 0, 0, 0.065);
-	--ph: #6e6e78;
-	--green: #14773b;
-	--orange: #955000;
-	--red: #c4261d;
-	--blue: #0a5ec9;
-	--warnBg: rgba(149, 80, 0, 0.1);
-	--incBg: rgba(20, 119, 59, 0.11);
-	--excBg: rgba(196, 38, 29, 0.1);
-	--shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12);
-	--ring: rgba(10, 100, 216, 0.5);
+	--btn: #f7f8f5;
+	--btnHover: #ecefee;
+	--btnLine: rgba(36, 44, 41, 0.16);
+	--selNav: rgba(12, 110, 90, 0.1);
+	--navHover: rgba(36, 44, 41, 0.05);
+	--stripe: rgba(36, 44, 41, 0.03);
+	--accent: #0c6e5a;
+	--accentFill: #0d7a64;
+	--seg: rgba(36, 44, 41, 0.07);
+	--ph: #6d7773;
+	--green: #2c7a34;
+	--orange: #9a5a08;
+	--red: #c03a2e;
+	--blue: #2470ad;
+	--warnBg: rgba(154, 90, 8, 0.1);
+	--incBg: rgba(44, 122, 52, 0.1);
+	--excBg: rgba(192, 58, 46, 0.09);
+	--shadow: 0 1px 2px rgba(30, 40, 36, 0.12);
+	--ring: rgba(13, 122, 100, 0.5);
 }
 
 /* --- legacy aliases: older views reference these names inline --- */
@@ -124,20 +174,18 @@ body {
 	background: var(--bg);
 	color: var(--text);
 	overflow: hidden;
-	font-family:
-		-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui,
-		sans-serif;
+	font-family: var(--sans);
 	font-size: 13px;
 	line-height: 1.35;
 	-webkit-font-smoothing: antialiased;
 }
 
-/* mono: requests, regex, paths */
+/* mono: requests, regex, paths — the machine voice */
 textarea,
 pre,
 code,
 .mono {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 }
 pre,
@@ -145,7 +193,8 @@ pre,
 	line-height: 1.6;
 }
 
-/* --- buttons: the one native push-button style --- */
+/* --- buttons: one flat push-button style; elevation is reserved for
+ * real layers (menus, modals, the drawer) --- */
 button,
 a.tb-btn {
 	background: var(--btn);
@@ -157,7 +206,6 @@ a.tb-btn {
 	cursor: default;
 	font: inherit;
 	font-size: 12.5px;
-	box-shadow: var(--shadow);
 	transition: background 100ms ease;
 	display: inline-flex;
 	align-items: center;
@@ -218,7 +266,7 @@ input::placeholder {
 	color: var(--ph);
 }
 input.mono {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 }
 input:focus-visible,
@@ -256,8 +304,6 @@ textarea {
 	height: 100dvh;
 	min-width: 0;
 	background: var(--bg);
-	border: 1px solid var(--winLine);
-	border-radius: 12px;
 	overflow: hidden;
 }
 .main {
@@ -334,24 +380,13 @@ textarea {
 	justify-content: space-between;
 	padding: 0 8px 0 14px;
 }
-.traffic {
-	display: flex;
-	gap: 8px;
-	align-items: center;
-}
-.traffic i {
-	width: 12px;
-	height: 12px;
-	border-radius: 50%;
-}
-.traffic i:nth-child(1) {
-	background: #ff5f57;
-}
-.traffic i:nth-child(2) {
-	background: #febc2e;
-}
-.traffic i:nth-child(3) {
-	background: #28c840;
+/* the product mark: mono, quiet — the tool's name is the chrome */
+.wordmark {
+	font-family: var(--mono);
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text);
+	user-select: none;
 }
 .sidebar-nav {
 	display: flex;
@@ -365,13 +400,16 @@ textarea {
 	gap: 1px;
 }
 .nav-title {
-	font-size: 11px;
-	font-weight: 600;
-	color: var(--text2);
+	/* group titles use the machine voice too — they name the wire */
+	font-family: var(--mono);
+	font-size: 10.5px;
+	font-weight: 400;
+	color: var(--ph);
 	padding: 4px 8px 3px;
 	user-select: none;
 }
 .nav-btn {
+	position: relative;
 	display: flex;
 	align-items: center;
 	justify-content: flex-start;
@@ -397,6 +435,8 @@ textarea {
 .nav-btn.is-active {
 	background: var(--selNav);
 	font-weight: 500;
+	/* the signal path marker: a 2px phosphor edge on the active tool */
+	box-shadow: inset 2px 0 0 0 var(--accent);
 }
 .nav-btn.is-active svg {
 	color: var(--accent);
@@ -426,11 +466,6 @@ textarea {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	flex: 0 1 auto;
-}
-.view-subtitle {
-	font-size: 12px;
-	color: var(--text2);
-	flex: 0 0 auto;
 }
 .toolbar > * {
 	flex: 0 0 auto;
@@ -464,7 +499,8 @@ textarea {
 	padding: 0 12px;
 	background: var(--bar);
 	border-top: 1px solid var(--line);
-	font-size: 11.5px;
+	font-family: var(--mono);
+	font-size: 11px;
 	color: var(--text2);
 	user-select: none;
 }
@@ -656,9 +692,11 @@ textarea {
 	align-items: center;
 	padding: 0 12px;
 	background: var(--bar);
-	font-size: 11px;
-	font-weight: 600;
-	color: var(--text2);
+	/* column names are machine labels: mono, quiet, so the wire data pops */
+	font-family: var(--mono);
+	font-size: 10.5px;
+	font-weight: 400;
+	color: var(--ph);
 	border-bottom: 1px solid var(--line);
 }
 .flow-rows {
@@ -702,14 +740,14 @@ textarea {
 	border: 1.5px solid var(--text2);
 }
 .flow-row.mono-cell {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 }
 .flow-row .path-cell {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 	min-width: 0;
 }
@@ -1368,7 +1406,7 @@ textarea {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 }
 .card-empty {
@@ -1553,7 +1591,7 @@ textarea {
 	background: transparent;
 	color: var(--text2);
 	border-radius: 6px;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11px;
 	font-weight: 600;
 }
@@ -1642,7 +1680,7 @@ textarea {
 	border: 1px solid var(--lineStrong);
 	background: var(--field);
 	box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.18);
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 }
 .rep-scope {
@@ -1742,7 +1780,7 @@ textarea {
 	padding: 0 6px;
 }
 .rep-path {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 	color: var(--text2);
 	overflow: hidden;
@@ -1757,7 +1795,7 @@ textarea {
 }
 .rep-status {
 	flex: 0 0 auto;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 	font-weight: 600;
 	border-radius: 4px;
@@ -1853,7 +1891,7 @@ textarea {
 	box-shadow: none;
 	border-radius: 5px;
 	background: transparent;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 	font-weight: 600;
 	color: var(--text2);
@@ -2434,7 +2472,7 @@ fieldset.intr-actions {
 	background: var(--selNav);
 }
 .rep-crlf {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11px;
 }
 .rep-seg {
@@ -2485,12 +2523,12 @@ fieldset.intr-actions {
 	font-size: 11.5px;
 }
 .rep-menu-flow {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	color: var(--text2);
 	flex: 0 0 auto;
 }
 .rep-menu-status {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-weight: 600;
 	flex: 0 0 auto;
 	color: var(--green);
@@ -2516,7 +2554,7 @@ fieldset.intr-actions {
 
 /* --- code view: line numbers, tokens, monospace everywhere --- */
 .rep-code {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 	line-height: 19px;
 	color: var(--text);
@@ -2615,7 +2653,7 @@ fieldset.intr-actions {
 	color: transparent;
 	caret-color: var(--accent);
 	overflow: auto;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 	line-height: 19px;
 	white-space: pre-wrap;
@@ -2700,7 +2738,7 @@ fieldset.intr-actions {
 	color: var(--method);
 	width: 44px;
 	flex: 0 0 44px;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 }
 .tree-name {
@@ -2718,11 +2756,11 @@ fieldset.intr-actions {
 	padding-right: 8px;
 }
 .tree-status {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11px;
 }
 .tree-scheme {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11px;
 }
 .sitemap-detail {
@@ -2848,9 +2886,6 @@ fieldset.intr-actions {
 	.app {
 		--sidebar-w: 172px;
 	}
-	.view-subtitle {
-		display: none;
-	}
 	/* secondary toolbar buttons go icon-only: the label span is hidden,
 	 * aria-label / title still name the action */
 	.toolbar .tb-label {
@@ -2875,7 +2910,7 @@ fieldset.intr-actions {
 		padding: 0;
 		justify-content: center;
 	}
-	.traffic {
+	.wordmark {
 		display: none;
 	}
 	.sidebar-nav {
@@ -3326,7 +3361,7 @@ fieldset.intr-actions {
 .chat-pins-note {
 	font-size: 11px;
 	color: var(--text2);
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	margin-bottom: 6px;
 }
 .chat-msg-user {
@@ -3395,7 +3430,7 @@ fieldset.intr-actions {
 	border-radius: 12px;
 	border: 1px solid var(--line);
 	background: var(--seg);
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 	cursor: default;
 	user-select: none;
@@ -3566,7 +3601,7 @@ fieldset.intr-actions {
 }
 .chat-confirm-target {
 	margin-left: auto;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 	color: var(--text2);
 	overflow: hidden;
@@ -3577,7 +3612,7 @@ fieldset.intr-actions {
 	margin: 0;
 	max-height: 180px;
 	overflow: auto;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 11.5px;
 	line-height: 1.5;
 	background: var(--field);
@@ -3688,7 +3723,7 @@ fieldset.intr-actions {
 }
 /* inline code */
 .chat-md code {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 	padding: 1px 5px;
 	border-radius: 4px;
@@ -3788,7 +3823,7 @@ fieldset.intr-actions {
 	transform: rotate(90deg);
 }
 .chat-site-hostname {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 	font-weight: 500;
 	overflow: hidden;
@@ -3837,7 +3872,7 @@ fieldset.intr-actions {
 	color: var(--text2);
 }
 .chat-site-path {
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	font-size: 12px;
 	min-height: 24px;
 	padding: 2px 12px 2px 0;
@@ -3951,7 +3986,7 @@ fieldset.intr-actions {
 	align-items: center;
 	gap: 2px;
 	font-size: 11px;
-	font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace;
+	font-family: var(--mono);
 	border: 1px solid var(--line);
 	background: var(--seg);
 	border-radius: 10px;

@@ -238,7 +238,7 @@ export function InterceptTab({ version, run }: Props) {
 								minHeight: 0,
 								resize: "none",
 								padding: 8,
-								fontFamily: "monospace",
+								fontFamily: "var(--mono)",
 								fontSize: 12,
 								whiteSpace: "pre",
 								overflow: "auto",

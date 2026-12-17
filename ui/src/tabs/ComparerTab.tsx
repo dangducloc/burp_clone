@@ -164,7 +164,7 @@ export function ComparerTab({ run, importPick }: Props) {
 						style={{
 							width: "100%",
 							borderCollapse: "collapse",
-							fontFamily: "monospace",
+							fontFamily: "var(--mono)",
 							fontSize: 12,
 						}}
 					>

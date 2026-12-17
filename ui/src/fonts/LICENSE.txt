@@ -1,0 +1,20 @@
+Bundled webfonts (latin subsets):
+
+  ibm-plex-mono-400.woff2   IBM Plex Mono  Regular
+  ibm-plex-mono-600.woff2   IBM Plex Mono  SemiBold
+  ibm-plex-sans-400.woff2   IBM Plex Sans  Regular
+  ibm-plex-sans-600.woff2   IBM Plex Sans  SemiBold
+
+IBM Plex Fonts
+Copyright 2017 IBM Corp.
+
+These files are subsets of the IBM Plex typeface family, licensed under the
+SIL Open Font License, Version 1.1 (OFL-1.1):
+https://openfontlicense.org/open-font-license-offl/
+
+The full license text and sources are available at:
+https://github.com/IBM/plex
+
+The fonts are embedded as static woff2 assets only; no modification of the
+font software itself is distributed. They render the burpclone UI and may
+not be sold by themselves.

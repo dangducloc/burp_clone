@@ -205,7 +205,7 @@ export function MacrosTab({ run }: Props) {
 						minHeight: 120,
 						resize: "none",
 						padding: 8,
-						fontFamily: "monospace",
+						fontFamily: "var(--mono)",
 						fontSize: 12,
 						whiteSpace: "pre",
 						overflow: "auto",

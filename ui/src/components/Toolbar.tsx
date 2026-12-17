@@ -52,7 +52,6 @@ export function Toolbar({
 				<Icon name="sidebar" size={15} />
 			</button>
 			<span className="view-title">{title}</span>
-			<span className="view-subtitle">burpclone</span>
 			{tab === "history" && (
 				<>
 					<input
