@@ -54,7 +54,7 @@ describe("versioned snapshot semantic parity", () => {
 		const { stats } = exportedSnapshot(f);
 		expect(stats).toMatchObject({ flows: 2, blobs: 1, missing_blobs: 0 });
 		const snap = openSnapshot(f.path);
-		expect(readSnapshotManifest(snap).formatVersion).toBe(1);
+		expect(readSnapshotManifest(snap).formatVersion).toBe(2);
 		snap.close();
 
 		const live = openDb(":memory:");
@@ -73,6 +73,9 @@ describe("versioned snapshot semantic parity", () => {
 			rules: 1,
 			hooks: 1,
 			macros: 1,
+			investigations: 1,
+			evidence_links: 5,
+			flow_relations: 1,
 		});
 		const parent = /** @type {Record<string, any>} */ (
 			live.prepare("SELECT * FROM flow WHERE target = '/parent'").get()
@@ -143,6 +146,49 @@ describe("versioned snapshot semantic parity", () => {
 				Number(pocs[0].id),
 			)?.equals(Buffer.alloc(300_000, 0x5a)),
 		).toBe(true);
+
+		const investigation = /** @type {Record<string, any>} */ (
+			live.prepare("SELECT * FROM investigation").get()
+		);
+		expect(investigation.title).toBe("golden case");
+		const evidence = rows(
+			live,
+			"SELECT kind, evidence_id, role FROM evidence_link ORDER BY id",
+		);
+		expect(evidence[0]).toEqual({
+			kind: "flow",
+			evidence_id: child.id,
+			role: "baseline",
+		});
+		expect(evidence[1]).toEqual({
+			kind: "oast_interaction",
+			evidence_id: interactions[0].id,
+			role: "proof",
+		});
+		expect(evidence[2]).toEqual({
+			kind: "dom_sink_event",
+			evidence_id: rows(live, "SELECT * FROM dom_sink_event")[0].id,
+			role: "proof",
+		});
+		expect(evidence[3]).toEqual({
+			kind: "passive_finding",
+			evidence_id: rows(live, "SELECT * FROM passive_finding")[0].id,
+			role: "proof",
+		});
+		expect(evidence[4]).toEqual({
+			kind: "repeater_poc",
+			evidence_id: pocs[0].id,
+			role: "proof",
+		});
+		expect(
+			rows(live, "SELECT from_flow_id, to_flow_id, kind FROM flow_relation"),
+		).toEqual([
+			{
+				from_flow_id: child.id,
+				to_flow_id: parent.id,
+				kind: "derived_from",
+			},
+		]);
 
 		expect(live.prepare("SELECT enabled FROM scope_rule").get()).toEqual({
 			enabled: 0,
@@ -216,7 +262,10 @@ describe("versioned snapshot semantic parity", () => {
 			DROP TABLE repeater_poc;
 			DROP TABLE dom_sink_event;
 			DROP TABLE flow_trailer;
-			DROP TABLE passive_finding;`);
+			DROP TABLE passive_finding;
+			DROP TABLE flow_relation;
+			DROP TABLE evidence_link;
+			DROP TABLE investigation;`);
 		snap.close();
 		const live = openDb(":memory:");
 		expect(() => mergeProjectSnapshot(live, f.liveBlobs, f.path)).not.toThrow();

@@ -98,10 +98,14 @@ const FLOW_TABLES = [
 export function mergeFlowTables(db, snap, formatVersion, flowIds) {
 	/** @type {Record<string, number>} */
 	const counts = {};
+	/** @type {Record<string, Map<number, number>>} */
+	const rowIds = {};
 	for (const spec of FLOW_TABLES) {
-		counts[spec.table] = copyFlowTable(db, snap, formatVersion, flowIds, spec);
+		const copied = copyFlowTable(db, snap, formatVersion, flowIds, spec);
+		counts[spec.table] = copied.count;
+		rowIds[spec.table] = copied.rowIds;
 	}
-	return counts;
+	return { counts, rowIds };
 }
 
 /**
@@ -150,6 +154,8 @@ export function mergeOastEvidence(db, snap, formatVersion, flowIds) {
 		 VALUES (@token_id, @token, @ts_ms, @remote_addr, @method, @path,
 		 @host_header, @headers, @body, @body_len, @truncated)`,
 	);
+	/** @type {Map<number, number>} */
+	const interactionIds = new Map();
 	for (const row of interactions) {
 		/** @type {Record<string, unknown>} */
 		const params = {
@@ -172,9 +178,15 @@ export function mergeOastEvidence(db, snap, formatVersion, flowIds) {
 		]) {
 			params[column] = requiredValue(row, column, formatVersion, undefined);
 		}
-		insertInteraction.run(params);
+		const info = insertInteraction.run(params);
+		interactionIds.set(Number(row.id), Number(info.lastInsertRowid));
 	}
-	return { tokens: tokens.length, interactions: interactions.length, reused };
+	return {
+		tokens: tokens.length,
+		interactions: interactions.length,
+		reused,
+		interactionIds,
+	};
 }
 
 /** @type {Array<{ table: string, columns: string[], fixed: Record<string, unknown> }>} */
@@ -255,4 +267,115 @@ export function mergeConfiguration(db, snap, formatVersion) {
 		counts[spec.table] = rows.length;
 	}
 	return counts;
+}
+
+/**
+ * Copies Case Files and remaps every polymorphic evidence ID through the maps
+ * produced above. A missing target is malformed input, never a silently
+ * detached link.
+ * @param {import("better-sqlite3").Database} db
+ * @param {import("better-sqlite3").Database} snap
+ * @param {number} formatVersion
+ * @param {Map<number, number>} flowIds
+ * @param {Record<string, Map<number, number>>} flowTableRowIds
+ * @param {Map<number, number>} oastInteractionIds
+ */
+export function mergeCaseTables(
+	db,
+	snap,
+	formatVersion,
+	flowIds,
+	flowTableRowIds,
+	oastInteractionIds,
+) {
+	const investigations = snapshotRows(snap, "investigation", formatVersion);
+	const insertInvestigation = db.prepare(
+		`INSERT INTO investigation (title, summary, severity, status, notes, remediation, verdict, created_ms, updated_ms)
+		 VALUES (@title, @summary, @severity, @status, @notes, @remediation, @verdict, @created_ms, @updated_ms)`,
+	);
+	/** @type {Map<number, number>} */
+	const investigationIds = new Map();
+	for (const row of investigations) {
+		/** @type {Record<string, unknown>} */
+		const params = {};
+		for (const column of [
+			"title",
+			"summary",
+			"severity",
+			"status",
+			"notes",
+			"remediation",
+			"verdict",
+			"created_ms",
+			"updated_ms",
+		]) {
+			params[column] = requiredValue(row, column, formatVersion, undefined);
+		}
+		const info = insertInvestigation.run(params);
+		investigationIds.set(Number(row.id), Number(info.lastInsertRowid));
+	}
+
+	const evidence = snapshotRows(snap, "evidence_link", formatVersion);
+	const insertEvidence = db.prepare(
+		`INSERT INTO evidence_link (investigation_id, kind, evidence_id, role, note, created_ms)
+		 VALUES (@investigation_id, @kind, @evidence_id, @role, @note, @created_ms)`,
+	);
+	/** @param {string} kind @param {number} id */
+	const mapEvidence = (kind, id) => {
+		const mapping =
+			kind === "flow"
+				? flowIds
+				: kind === "oast_interaction"
+					? oastInteractionIds
+					: flowTableRowIds[kind];
+		const mapped = mapping?.get(id);
+		if (mapped === undefined) {
+			throw new Error(
+				`malformed project snapshot: evidence ${kind}#${id} missing`,
+			);
+		}
+		return mapped;
+	};
+	for (const row of evidence) {
+		const kind = requiredValue(row, "kind", formatVersion, undefined);
+		insertEvidence.run({
+			investigation_id: investigationIds.get(Number(row.investigation_id)),
+			kind,
+			evidence_id: mapEvidence(String(kind), Number(row.evidence_id)),
+			role: requiredValue(row, "role", formatVersion, undefined),
+			note: requiredValue(row, "note", formatVersion, undefined),
+			created_ms: requiredValue(row, "created_ms", formatVersion, undefined),
+		});
+	}
+
+	const relations = snapshotRows(snap, "flow_relation", formatVersion);
+	const insertRelation = db.prepare(
+		`INSERT INTO flow_relation (investigation_id, from_flow_id, to_flow_id, kind, created_ms)
+		 VALUES (@investigation_id, @from_flow_id, @to_flow_id, @kind, @created_ms)`,
+	);
+	for (const row of relations) {
+		const investigationId = investigationIds.get(Number(row.investigation_id));
+		if (investigationId === undefined) {
+			throw new Error(
+				"malformed project snapshot: case relation investigation missing",
+			);
+		}
+		const from = flowIds.get(Number(row.from_flow_id));
+		const to = flowIds.get(Number(row.to_flow_id));
+		if (from === undefined || to === undefined) {
+			throw new Error("malformed project snapshot: case relation flow missing");
+		}
+		insertRelation.run({
+			investigation_id: investigationId,
+			from_flow_id: from,
+			to_flow_id: to,
+			kind: requiredValue(row, "kind", formatVersion, undefined),
+			created_ms: requiredValue(row, "created_ms", formatVersion, undefined),
+		});
+	}
+	return {
+		investigations: investigations.length,
+		evidence_links: evidence.length,
+		flow_relations: relations.length,
+	};
 }

@@ -141,6 +141,8 @@ export function copyFlowTable(db, snap, formatVersion, idMap, spec) {
 		`INSERT INTO ${spec.table} (${columns.join(", ")})
 		 VALUES (${columns.map((c) => `@${c}`).join(", ")})`,
 	);
+	/** @type {Map<number, number>} */
+	const rowIds = new Map();
 	let count = 0;
 	for (const row of rows) {
 		const flowId = mapFlowId(idMap, row.flow_id);
@@ -155,8 +157,9 @@ export function copyFlowTable(db, snap, formatVersion, idMap, spec) {
 				spec.legacyDefaults?.[column],
 			);
 		}
-		insert.run(params);
+		const info = insert.run(params);
+		rowIds.set(Number(row.id), Number(info.lastInsertRowid));
 		count += 1;
 	}
-	return count;
+	return { count, rowIds };
 }

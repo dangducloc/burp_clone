@@ -49,10 +49,14 @@ export function seedGoldenProject(blobDir) {
 		`INSERT INTO flow_text (flow_id, host, target, req_headers, res_headers, req_body, res_body)
 		 VALUES (?, 'golden.local', '/child', 'Host: golden.local', 'Content-Type: text/plain', '', 'golden-needle')`,
 	).run(childId);
-	db.prepare(
-		`INSERT INTO passive_finding (flow_id, ts_ms, check_id, severity, title, detail)
+	const findingId = Number(
+		db
+			.prepare(
+				`INSERT INTO passive_finding (flow_id, ts_ms, check_id, severity, title, detail)
 		 VALUES (?, 3, 'golden-check', 'high', 'Golden finding', 'proof detail')`,
-	).run(childId);
+			)
+			.run(childId).lastInsertRowid,
+	);
 	const browserInsert = db.prepare(
 		`INSERT INTO browser_event (flow_id, tab_id, frame_id, initiator, resource_type,
 		 request_id, confidence, kind, url, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -116,16 +120,18 @@ export function seedGoldenProject(blobDir) {
 		`INSERT INTO dom_sink_event (flow_id, ts_ms, sink, target, page_url, frame_url, value, value_len, truncated)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	);
-	domInsert.run(
-		childId,
-		12,
-		"innerHTML",
-		"#result",
-		"https://golden.local/child",
-		"",
-		"<b>proof</b>",
-		11,
-		0,
+	const domSinkId = Number(
+		domInsert.run(
+			childId,
+			12,
+			"innerHTML",
+			"#result",
+			"https://golden.local/child",
+			"",
+			"<b>proof</b>",
+			11,
+			0,
+		).lastInsertRowid,
 	);
 	domInsert.run(
 		null,
@@ -149,18 +155,20 @@ export function seedGoldenProject(blobDir) {
 		`INSERT INTO oast_interaction (token_id, token, ts_ms, remote_addr, method, path,
 		 host_header, headers, body, body_len, truncated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	);
-	interactionInsert.run(
-		tokenId,
-		"golden-oast",
-		15,
-		"127.0.0.1",
-		"POST",
-		"/callback",
-		"oast.local",
-		'[["x","y"]]',
-		Buffer.from("callback"),
-		8,
-		0,
+	const interactionId = Number(
+		interactionInsert.run(
+			tokenId,
+			"golden-oast",
+			15,
+			"127.0.0.1",
+			"POST",
+			"/callback",
+			"oast.local",
+			'[["x","y"]]',
+			Buffer.from("callback"),
+			8,
+			0,
+		).lastInsertRowid,
 	);
 	interactionInsert.run(
 		null,
@@ -180,16 +188,18 @@ export function seedGoldenProject(blobDir) {
 		 req_head, req_body, req_body_ref, req_body_len, flow_id, notes, claimed_at)
 		 VALUES (?, ?, 'https', 443, 'golden.local', ?, 'POST', ?, NULL, ?, ?, ?, ?, ?)`,
 	);
-	pocInsert.run(
-		17,
-		"pending-poc",
-		"/pending",
-		Buffer.from("POST /pending HTTP/1.1\r\n\r\n"),
-		bigRef,
-		big.length,
-		childId,
-		"pending notes",
-		null,
+	const pendingPocId = Number(
+		pocInsert.run(
+			17,
+			"pending-poc",
+			"/pending",
+			Buffer.from("POST /pending HTTP/1.1\r\n\r\n"),
+			bigRef,
+			big.length,
+			childId,
+			"pending notes",
+			null,
+		).lastInsertRowid,
 	);
 	pocInsert.run(
 		18,
@@ -226,5 +236,40 @@ export function seedGoldenProject(blobDir) {
 	db.prepare(
 		"INSERT INTO intruder_result (job_id, seq, position, payload, flow_id, status, res_len, matched, ts_ms) VALUES (?, 1, 0, 'proof', ?, 200, 10, 1, 25)",
 	).run(jobId, childId);
-	return { db, parentId, childId, tokenId, big, bigRef };
+	const caseId = Number(
+		db
+			.prepare(
+				`INSERT INTO investigation (title, summary, severity, status, notes, remediation, verdict, created_ms, updated_ms)
+		 VALUES ('golden case', 'proof case', 'high', 'retested', 'operator notes', 'fix it', 'vulnerable', 26, 27)`,
+			)
+			.run().lastInsertRowid,
+	);
+	const evidenceInsert = db.prepare(
+		`INSERT INTO evidence_link (investigation_id, kind, evidence_id, role, note, created_ms)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+	);
+	evidenceInsert.run(caseId, "flow", childId, "baseline", "baseline", 28);
+	evidenceInsert.run(
+		caseId,
+		"oast_interaction",
+		interactionId,
+		"proof",
+		"callback",
+		29,
+	);
+	evidenceInsert.run(caseId, "dom_sink_event", domSinkId, "proof", "dom", 30);
+	evidenceInsert.run(
+		caseId,
+		"passive_finding",
+		findingId,
+		"proof",
+		"finding",
+		31,
+	);
+	evidenceInsert.run(caseId, "repeater_poc", pendingPocId, "proof", "poc", 32);
+	db.prepare(
+		`INSERT INTO flow_relation (investigation_id, from_flow_id, to_flow_id, kind, created_ms)
+		 VALUES (?, ?, ?, 'derived_from', 33)`,
+	).run(caseId, childId, parentId);
+	return { db, parentId, childId, tokenId, caseId, big, bigRef };
 }

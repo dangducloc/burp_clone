@@ -4,6 +4,7 @@ import { BlobStore } from "../store/blobs.js";
 import { openSnapshot } from "./snapshot_io.js";
 import { mergeFlows } from "./snapshot_merge_flows.js";
 import {
+	mergeCaseTables,
 	mergeConfiguration,
 	mergeFlowTables,
 	mergeOastEvidence,
@@ -31,7 +32,7 @@ export function mergeProjectSnapshot(db, blobDir, snapshotPath) {
 		const mergeAll = db.transaction(() => {
 			for (const blob of blobs) store.write(blob.data);
 			const flows = mergeFlows(db, snap, manifest.formatVersion);
-			const tables = mergeFlowTables(
+			const { counts: tables, rowIds } = mergeFlowTables(
 				db,
 				snap,
 				manifest.formatVersion,
@@ -44,9 +45,17 @@ export function mergeProjectSnapshot(db, blobDir, snapshotPath) {
 				flows.idMap,
 			);
 			const config = mergeConfiguration(db, snap, manifest.formatVersion);
-			return { flows, tables, oast, config };
+			const cases = mergeCaseTables(
+				db,
+				snap,
+				manifest.formatVersion,
+				flows.idMap,
+				rowIds,
+				oast.interactionIds,
+			);
+			return { flows, tables, oast, config, cases };
 		});
-		const { flows, tables, oast, config } = mergeAll();
+		const { flows, tables, oast, config, cases } = mergeAll();
 		return {
 			flows: flows.count,
 			findings: tables.passive_finding ?? 0,
@@ -64,6 +73,9 @@ export function mergeProjectSnapshot(db, blobDir, snapshotPath) {
 			hooks: config.hook ?? 0,
 			macros: config.macro ?? 0,
 			remapped_exchange_ids: flows.remappedExchangeIds,
+			investigations: cases.investigations,
+			evidence_links: cases.evidence_links,
+			flow_relations: cases.flow_relations,
 			missing_blobs: manifest.missingBlobs.length,
 		};
 	} finally {

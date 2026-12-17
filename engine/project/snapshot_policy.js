@@ -1,7 +1,7 @@
 // Snapshot transport versioning and merge policy. The manifest is metadata,
 // not authority: table names and transformations remain hardcoded in code.
 
-export const SNAPSHOT_FORMAT_VERSION = 1;
+export const SNAPSHOT_FORMAT_VERSION = 2;
 
 /** @type {Record<string, { policy: string, reason: string }>} */
 export const SNAPSHOT_TABLE_POLICY = {
@@ -24,9 +24,9 @@ export const SNAPSHOT_TABLE_POLICY = {
 	intruder_result: { policy: "exclude", reason: "session execution state" },
 	audit_log: { policy: "exclude", reason: "session append-only history" },
 	flow_fts: { policy: "rebuild", reason: "derived from flow_text" },
-	investigation: { policy: "reserved", reason: "Stage 3 Case Files" },
-	evidence_link: { policy: "reserved", reason: "Stage 3 Case Files" },
-	flow_relation: { policy: "reserved", reason: "Stage 3 Case Files" },
+	investigation: { policy: "merge_new_ids", reason: "Case Files" },
+	evidence_link: { policy: "merge_remap_evidence", reason: "Case Files" },
+	flow_relation: { policy: "merge_remap_flows", reason: "Case Files" },
 };
 
 /**
@@ -125,7 +125,12 @@ export function snapshotRows(snap, table, formatVersion, orderBy = "id") {
 		throw new Error(`unknown snapshot table policy: ${table}`);
 	}
 	if (!snapshotTableExists(snap, table)) {
-		if (formatVersion > 0) {
+		// v1 snapshots shipped before Case Files; their absence is intentional.
+		const caseTables = ["investigation", "evidence_link", "flow_relation"];
+		if (
+			formatVersion > 1 ||
+			(formatVersion === 1 && caseTables.includes(table))
+		) {
 			throw new Error(`malformed project snapshot: missing table ${table}`);
 		}
 		return [];
