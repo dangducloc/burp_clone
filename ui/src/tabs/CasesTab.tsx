@@ -211,7 +211,7 @@ export function CasesTab({
 				<button
 					type="button"
 					key={investigation.id}
-					className={`case-item${investigation.id === bundle.investigation.id ? " is-active" : ""}`}
+					className={`case-item${investigation.id === bundle?.investigation.id ? " is-active" : ""}`}
 					onClick={() => run(openCase(investigation.id))}
 				>
 					<span className="case-name">
@@ -225,12 +225,12 @@ export function CasesTab({
 
 	if (bundle === null) {
 		return (
-			<div className="history-split">
+			<div className="cases-root">
 				<div className="cases-list">
 					{newCaseForm(true)}
 					{caseList}
 				</div>
-				<div className="detail-pane">
+				<div className="case-detail">
 					<div className="rep-empty">
 						<span className="rep-empty-title">No case open</span>
 						<span className="rep-empty-hint">
@@ -244,7 +244,7 @@ export function CasesTab({
 	}
 
 	return (
-		<div className="history-split">
+		<div className="cases-root">
 			<div className="cases-list">
 				{newCaseForm(false)}
 				{caseList}

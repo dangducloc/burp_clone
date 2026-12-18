@@ -1419,6 +1419,14 @@ textarea {
  * The investigation list reuses the nav's signal vocabulary: the active
  * case gets the same 2px phosphor edge instead of a filled slab, so the
  * accent stays reserved for state, not for area. */
+.cases-root {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	container-type: inline-size;
+	container-name: cases-root;
+}
 .cases-list {
 	display: flex;
 	flex-direction: column;
@@ -1570,6 +1578,22 @@ textarea {
 .role-chip.retest {
 	background: var(--warnBg);
 	color: var(--orange);
+}
+/* narrow windows: the dossier stacks above its case list */
+@container cases-root (max-width: 559px) {
+	.cases-root {
+		flex-direction: column;
+	}
+	.cases-list {
+		flex: 0 0 auto;
+		min-width: 0;
+		max-height: 40%;
+		border-right: none;
+		border-bottom: 1px solid var(--line);
+	}
+	.case-detail {
+		min-height: 0;
+	}
 }
 
 /* --- repeater --- */
