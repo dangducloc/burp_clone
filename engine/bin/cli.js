@@ -172,5 +172,12 @@ commands:
       [--dry-run]           report what would be deleted
   project prune             delete old event rows that lost their flow
       [--db data/proxy.sqlite]
-      [--older-than 30]     days (default 30)`);
+      [--older-than 30]     days (default 30)
+  control status            show the engine freeze state and in-flight work
+  control freeze            engage the kill switch (operator only — no MCP
+      --level network|global   tool can lift a freeze); network blocks agent
+      [--port N]            /automation sends, global blocks every engine send
+  control thaw              lift the freeze
+      [--port N]            target a specific engine (default: the single
+                            live one)`);
 }

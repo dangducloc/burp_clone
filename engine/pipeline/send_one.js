@@ -28,6 +28,12 @@ import {
 	resolveExecutionContext,
 } from "./execution.js";
 import { classifyFailure } from "./failure_cause.js";
+import {
+	assertSendAllowed,
+	registerInflight,
+	sendAbortSignal,
+	unregisterInflight,
+} from "./kill.js";
 import { matchScope } from "./scope.js";
 import {
 	AbortedError,
@@ -68,7 +74,13 @@ export async function sendOne(opts) {
 	const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const deadline = Date.now() + timeoutMs;
 	const execution = resolveExecutionContext(opts.execution, source);
-	const signal = opts.signal ?? execution.signal;
+	// Stage 1.4: the send's abort signal is the caller's (cancel/timeout) OR
+	// the kill switch's — either ends the flow `aborted`
+	const {
+		signal,
+		abort: freezeAbort,
+		unhook: unhookCaller,
+	} = sendAbortSignal(opts.signal ?? execution.signal);
 
 	if (findHeadEnd(raw) === -1) {
 		throw new InvalidRequestError(
@@ -138,8 +150,12 @@ export async function sendOne(opts) {
 		throw new OutOfScopeError(routedTarget);
 	}
 
+	// Stage 1.4: the operator kill switch — refused pre-socket, before any
+	// flow or budget is spent; the refusal is audited like every other block
+	assertSendAllowed(db, source);
+
 	// already aborted before anything was opened — no flow, no budget spent
-	if (signal?.aborted) {
+	if (signal.aborted) {
 		throw new AbortedError();
 	}
 
@@ -196,6 +212,15 @@ export async function sendOne(opts) {
 		target: routedTarget.path,
 	});
 
+	// Stage 1.4: in-flight registry — a freeze aborts this send (the flow ends
+	// `aborted` with the honest reason `frozen`) and the cut list reports it.
+	const inflightEntry = registerInflight({
+		label: () =>
+			`${req.method ?? "?"} ${routedTarget.host}:${routedTarget.port}${routedTarget.path}`,
+		flowId: () => flowId,
+		abort: freezeAbort,
+		done: () => false,
+	});
 	/** @type {net.Socket | null} */
 	let sock = null;
 	try {
@@ -355,5 +380,10 @@ export async function sendOne(opts) {
 			status: null,
 		});
 		throw err;
+	} finally {
+		// Stage 1.4: the send left the registry either way — the cut list
+		// only ever shows work that is still running
+		unregisterInflight(inflightEntry);
+		unhookCaller?.();
 	}
 }

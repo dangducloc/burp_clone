@@ -54,8 +54,10 @@ function sameDbPath(a, b) {
  */
 
 /**
- * Live engines whose runtime record matches the project db.
- * @param {{ dbPath: string, runtimeDir?: string }} opts
+ * Live engines whose runtime record matches the project db. Without
+ * `dbPath` every live engine matches (the control surface is engine-level,
+ * not project-level).
+ * @param {{ dbPath?: string, runtimeDir?: string }} opts
  * @returns {LiveEngine[]}
  */
 export function findLiveEngines(opts) {
@@ -79,7 +81,9 @@ export function findLiveEngines(opts) {
 		// rather than bridge `bc mcp` to an engine of unknown ownership
 		if (state.dbPath === undefined) continue;
 		if (!pidAlive(state.pid)) continue; // stale: the engine is gone
-		if (!sameDbPath(state.dbPath, opts.dbPath)) continue;
+		if (opts.dbPath !== undefined && !sameDbPath(state.dbPath, opts.dbPath)) {
+			continue;
+		}
 		found.push({
 			port,
 			pid: state.pid,

@@ -45,6 +45,7 @@ import net from "node:net";
 import tls from "node:tls";
 import { classifyFailure } from "../pipeline/failure_cause.js";
 import { applyRulesFraming } from "../pipeline/framing.js";
+import { getFreeze } from "../pipeline/kill.js";
 import { hasResponseRules } from "../pipeline/rules.js";
 import { matchScope } from "../pipeline/scope.js";
 import { decodeText, storeBody } from "../store/blobs.js";
@@ -249,6 +250,27 @@ export function createH2Bridge(opts) {
 		const exchangeId = randomUUID();
 		const method0 = String(headers[":method"] ?? "GET");
 		const target0 = String(headers[":path"] ?? "/");
+		// Stage 1.4: the global freeze refuses new h2 requests at the request
+		// boundary — no flow, no upstream. Streams already in flight are not
+		// cut mid-stream (they complete); every new one is refused.
+		if (getFreeze(opts.db)?.level === "global") {
+			addAuditEntry(opts.db, {
+				actor: "system",
+				action: "proxy-frozen-refused",
+				params: JSON.stringify({
+					host: context.host,
+					port: context.port,
+					path: target0,
+					transport: "h2",
+				}),
+				resultSummary: `refused h2 ${method0} ${context.host}:${context.port}${target0} — global freeze`,
+			});
+			if (!stream.destroyed) {
+				stream.respond({ ":status": "503" });
+				stream.end();
+			}
+			return;
+		}
 		const reqHead0 = requestHead(method0, target0, headers);
 		const poolKey = `${context.host}:${context.port}`;
 

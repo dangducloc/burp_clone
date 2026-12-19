@@ -13,6 +13,7 @@
 export { registerAuthzRoutes } from "./authz.js";
 export { registerBrowserRoutes } from "./browser.js";
 export { registerCaseRoutes } from "./cases.js";
+export { registerControlRoutes } from "./control.js";
 export { registerDataRoutes } from "./data.js";
 export { registerDiscoveryRoutes } from "./discovery.js";
 export { registerEventRoutes } from "./events.js";

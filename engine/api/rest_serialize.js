@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { isValidHookUrl } from "../pipeline/hooks.js";
 import {
+	FrozenError,
 	InvalidRequestError,
 	NetworkBudgetError,
 	OutOfScopeError,
@@ -172,6 +173,12 @@ export function sendFailure(reply, err) {
 		return reply
 			.code(422)
 			.send({ error: "target-ambiguous", message: err.message });
+	}
+	if (err instanceof FrozenError) {
+		// Stage 1.4: 423 Locked — the operator kill switch refuses the send
+		return reply
+			.code(423)
+			.send({ error: "frozen", level: err.level, message: err.message });
 	}
 	return reply.code(502).send({
 		error: "send-failed",

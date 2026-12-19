@@ -35,6 +35,28 @@ export class InvalidRequestError extends Error {
 }
 
 /**
+ * Thrown when the operator kill switch refuses a send (Phase 3 Stage 1.4).
+ * Refused before a socket opens, before any flow or budget is spent; only the
+ * operator UI/CLI can lift the freeze.
+ */
+export class FrozenError extends Error {
+	/**
+	 * @param {"network" | "global"} level
+	 */
+	constructor(level) {
+		super(
+			level === "global"
+				? "frozen: the engine is globally frozen (every engine send is refused); an operator must lift the freeze"
+				: "frozen: the engine network-freeze is active (agent/automation sends are refused); an operator must lift the freeze",
+		);
+		this.name = "FrozenError";
+		this.code = "frozen";
+		/** @type {"network" | "global"} */
+		this.level = level;
+	}
+}
+
+/**
  * Thrown when the target origin cannot be resolved without guessing
  * (Phase 3 Stage 0.2): origin-form request bytes carry no scheme, so the
  * caller must state one explicitly — an implicit `http` downgrade is never

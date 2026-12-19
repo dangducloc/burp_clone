@@ -1,6 +1,7 @@
 // Engine API routes: repeater. Split out of rest.js so no file crosses the
 // 400-line rule. Registered by createApiApp with the shared deps object.
 import {
+	FrozenError,
 	InvalidRequestError,
 	NetworkBudgetError,
 	OutOfScopeError,
@@ -108,6 +109,12 @@ export function registerRepeaterRoutes(app, deps) {
 				return reply
 					.code(422)
 					.send({ error: "target-ambiguous", message: err.message });
+			}
+			if (err instanceof FrozenError) {
+				// Stage 1.4: the operator kill switch refuses the send
+				return reply
+					.code(423)
+					.send({ error: "frozen", level: err.level, message: err.message });
 			}
 			return reply.code(502).send({
 				error: "send-failed",

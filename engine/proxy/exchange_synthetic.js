@@ -13,6 +13,9 @@ const BAD_GATEWAY = Buffer.from(
 const BAD_REQUEST = Buffer.from(
 	"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
 );
+const SERVICE_UNAVAILABLE = Buffer.from(
+	"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+);
 
 /**
  * The slice of the proxy Exchange the synthetic responders need. Structural:
@@ -123,6 +126,29 @@ export function synthetic400(x, reason) {
 		});
 	});
 	x.client.end(BAD_REQUEST);
+	x.onSettled(false);
+}
+
+/**
+ * Refuses a request while the operator's global freeze is active (Stage
+ * 1.4): synthetic 503, no origin connection, no flow row — the refusal is a
+ * statement about the engine state, not about the traffic. The conn event
+ * records it; the UI shows the freeze itself.
+ * @param {SyntheticExchange} x
+ * @param {{ host: string, port: number, path: string }} target
+ */
+export function synthetic503Frozen(x, target) {
+	x.finished = true;
+	if (x.connEvent !== null) {
+		x.connEvent(
+			"frozen",
+			"global freeze active — request refused",
+			target.host,
+			target.port,
+			null,
+		);
+	}
+	x.client.end(SERVICE_UNAVAILABLE);
 	x.onSettled(false);
 }
 

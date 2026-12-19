@@ -2,6 +2,7 @@
 import { usage } from "./cli.js";
 import {
 	browserOpen,
+	controlCommand,
 	mcpCommand,
 	projectCommand,
 	serve,
@@ -63,6 +64,10 @@ async function main() {
 	}
 	if (command === "project") {
 		projectCommand(args);
+		return;
+	}
+	if (command === "control") {
+		await controlCommand(args);
 		return;
 	}
 	usage();

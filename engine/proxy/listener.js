@@ -14,6 +14,7 @@ import {
 import { serializeForwardedRequest } from "../http/serializer.js";
 import { classifyFailure } from "../pipeline/failure_cause.js";
 import { applyRulesFraming } from "../pipeline/framing.js";
+import { getFreeze, wireExchangeInflight } from "../pipeline/kill.js";
 import { hasResponseRules } from "../pipeline/rules.js";
 import { matchScope } from "../pipeline/scope.js";
 import { BatchWriter } from "../store/batch_writer.js";
@@ -36,6 +37,7 @@ import {
 	refuseRequestFraming,
 	synthetic400,
 	synthetic502,
+	synthetic503Frozen,
 } from "./exchange_synthetic.js";
 import { createH2Bridge } from "./h2_bridge.js";
 import { LeafCertCache } from "./tls/certs.js";
@@ -546,6 +548,9 @@ class Exchange {
 		// fails so the UI never shows a stale hold (Stage 0.3)
 		/** @type {number[]} */
 		this.heldInterceptIds = [];
+		// Stage 1.4: kill switch — cuttable while running; the registry entry
+		// leaves when the exchange settles
+		wireExchangeInflight(this, ctx.onSettled);
 	}
 
 	/**
@@ -616,6 +621,11 @@ class Exchange {
 		}
 		if (this.isSelfTarget?.(target.host, target.port)) {
 			synthetic502(this, target, "self-loop");
+			return;
+		}
+		// Stage 1.4: the global freeze refuses new proxied traffic
+		if (getFreeze(this.db)?.level === "global") {
+			synthetic503Frozen(this, target);
 			return;
 		}
 
@@ -1148,7 +1158,10 @@ class Exchange {
 		// exchange is released (dropped) instead of hanging until its timeout
 		for (const id of this.heldInterceptIds) this.intercept?.drop(id);
 		const state =
-			reason === "client-disconnect" || reason === "dropped-in-intercept"
+			reason === "client-disconnect" ||
+			reason === "dropped-in-intercept" ||
+			// Stage 1.4: the operator freeze cut it — never a transport failure
+			reason === "frozen"
 				? "aborted"
 				: "error";
 		this.writer.enqueue(() => {

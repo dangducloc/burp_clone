@@ -11,6 +11,7 @@ import {
 	registerAuthzRoutes,
 	registerBrowserRoutes,
 	registerCaseRoutes,
+	registerControlRoutes,
 	registerDataRoutes,
 	registerDiscoveryRoutes,
 	registerEventRoutes,
@@ -123,6 +124,7 @@ export function createApiApp(opts) {
 		registerDataRoutes(app, deps);
 		registerBrowserRoutes(app, deps);
 		registerCaseRoutes(app, deps);
+		registerControlRoutes(app, deps);
 		registerAuthzRoutes(app, deps);
 		registerDiscoveryRoutes(app, deps);
 		registerRulesRoutes(app, deps);

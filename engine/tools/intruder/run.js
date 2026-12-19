@@ -3,6 +3,7 @@
 // sender, recording every result and emitting live progress. Macros are
 // refreshed before EVERY request (Stage 0.7) — a failed refresh records a
 // typed error and sends nothing, never a request with a stale token.
+import { getFreeze, sendFrozen } from "../../pipeline/kill.js";
 import { AbortedError, sendRaw } from "../../pipeline/sender.js";
 import { emitIntruderEvent } from "../../store/bus.js";
 import {
@@ -107,8 +108,28 @@ export async function runJob(opts) {
 		}
 	}
 
+	// Stage 1.4: a freeze stops the job instead of burning the queue with
+	// refusals — the abort rides the job's existing cancel path, audited once
+	let frozenStopped = false;
+	/** @returns {boolean} true when the job must stop now */
+	function frozenStop() {
+		if (!sendFrozen(getFreeze(db), "intruder")) return false;
+		if (!frozenStopped) {
+			frozenStopped = true;
+			addAuditEntry(db, {
+				actor: "system",
+				action: "intruder-frozen-stopped",
+				params: JSON.stringify({ jobId }),
+				resultSummary: `job #${jobId}: stopped — engine frozen, nothing further sent`,
+			});
+			controller.abort();
+		}
+		return true;
+	}
+
 	/** @param {number} seq @param {number} position @param {string} label @param {Buffer} raw */
 	const send = async (seq, position, label, raw) => {
+		if (frozenStop()) return;
 		try {
 			const fresh = await refreshMacros(raw);
 			if (fresh === null) {
@@ -192,8 +213,14 @@ export async function runJob(opts) {
 	};
 
 	try {
-		// baseline: the unmodified template, so the diff has a reference
-		if ((config.baseline ?? true) && parsed.positions.length > 0) {
+		// baseline: the unmodified template, so the diff has a reference.
+		// A freeze before the baseline skips it too — the job ends `cancelled`
+		// (the abort above) instead of erroring on the first refusal.
+		if (
+			(config.baseline ?? true) &&
+			parsed.positions.length > 0 &&
+			!frozenStop()
+		) {
 			const raw = await refreshMacros(renderTemplate(parsed, []));
 			if (raw !== null) {
 				const result = await sendRaw({

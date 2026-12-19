@@ -5,6 +5,7 @@ import { z } from "zod";
 import { decodedBody, FLOW_VIEW_MAX_OUTPUT_LENGTH } from "../http/flow_view.js";
 import { parseResponse } from "../http/parser.js";
 import {
+	FrozenError,
 	InvalidRequestError,
 	NetworkBudgetError,
 	OutOfScopeError,
@@ -106,11 +107,15 @@ export function registerActiveTools(server, { db, blobStore, hooks, gate }) {
 				const message =
 					err instanceof TargetAmbiguousError
 						? err.message
-						: err instanceof OutOfScopeError
-							? `out-of-scope: ${err.target.host}:${err.target.port}${err.target.path}`
-							: err instanceof InvalidRequestError
-								? `invalid request: ${err.message}`
-								: `send failed: ${err instanceof Error ? err.message : String(err)}`;
+						: err instanceof FrozenError
+							? // Stage 1.4: the operator freeze refuses agent sends —
+								// the message names the level and the way out
+								err.message
+							: err instanceof OutOfScopeError
+								? `out-of-scope: ${err.target.host}:${err.target.port}${err.target.path}`
+								: err instanceof InvalidRequestError
+									? `invalid request: ${err.message}`
+									: `send failed: ${err instanceof Error ? err.message : String(err)}`;
 				return { content: [{ type: "text", text: message }], isError: true };
 			}
 		},

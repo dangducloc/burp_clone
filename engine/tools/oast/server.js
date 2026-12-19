@@ -13,6 +13,7 @@
  */
 
 import { createServer } from "node:http";
+import { getFreeze } from "../../pipeline/kill.js";
 import {
 	OAST_MAX_BODY_BYTES,
 	OAST_MAX_HEADERS,
@@ -96,6 +97,13 @@ export async function startOastServer(opts) {
 				console.error(
 					`[oast] failed to record a callback: ${err instanceof Error ? err.message : String(err)}`,
 				);
+			}
+			// Stage 1.4: the global freeze stops engine replies — the callback
+			// is still recorded above (evidence never depends on the reply),
+			// but the socket ends without an answer
+			if (getFreeze(opts.manager.db)?.level === "global") {
+				res.destroy();
+				return;
 			}
 			res.writeHead(200, {
 				"content-type": "text/plain; charset=utf-8",

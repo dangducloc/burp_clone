@@ -145,7 +145,7 @@ async function call(client, name, args = {}) {
  */
 async function origin() {
 	let hits = 0;
-	const server = http.createServer((req, res) => {
+	const server = http.createServer((_req, res) => {
 		hits += 1;
 		const body = "<html><body>ok</body></html>";
 		res.socket?.end(

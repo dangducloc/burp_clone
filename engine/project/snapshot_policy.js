@@ -23,6 +23,11 @@ export const SNAPSHOT_TABLE_POLICY = {
 	intruder_job: { policy: "exclude", reason: "session execution state" },
 	intruder_result: { policy: "exclude", reason: "session execution state" },
 	audit_log: { policy: "exclude", reason: "session append-only history" },
+	control_freeze: {
+		policy: "exclude",
+		reason:
+			"operator runtime state — a restored/merged project starts unfrozen",
+	},
 	flow_fts: { policy: "rebuild", reason: "derived from flow_text" },
 	investigation: { policy: "merge_new_ids", reason: "Case Files" },
 	evidence_link: { policy: "merge_remap_evidence", reason: "Case Files" },

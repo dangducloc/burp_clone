@@ -91,6 +91,18 @@ export function restoreProjectSnapshot(snapshotPath, dbPath, blobDir) {
 			}
 			db.exec("DROP TABLE _export_blob");
 			db.exec("DROP TABLE IF EXISTS _export_manifest");
+			// Stage 1.4: the freeze is operator runtime state, not evidence —
+			// a restored project starts unfrozen. An old snapshot may not even
+			// have the table (migrations run on the next open).
+			if (
+				db
+					.prepare(
+						"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'control_freeze'",
+					)
+					.get() !== undefined
+			) {
+				db.exec("DELETE FROM control_freeze");
+			}
 		});
 		writeAll();
 		const flows = countOf(db, "SELECT COUNT(*) AS n FROM flow");
