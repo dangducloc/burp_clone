@@ -8,6 +8,8 @@ export interface FlowRow {
 	source: string;
 	state: "pending" | "complete" | "aborted" | "error";
 	error: string | null;
+	/** Typed failure cause (Stage 0.4, I-16); null unless the exchange failed. */
+	cause: string | null;
 	fidelity: "raw" | "reconstructed";
 	in_scope: 0 | 1;
 	scheme: string;

@@ -73,6 +73,7 @@ describe("Case Files MCP tools", () => {
 			"latin1",
 		);
 		const baseline = await sendRaw({
+			scheme: "http",
 			db,
 			blobStore: null,
 			raw,
@@ -111,6 +112,7 @@ describe("Case Files MCP tools", () => {
 	it("refuses out-of-scope retests and unknown evidence", async () => {
 		const client = await makeClient();
 		const baseline = await sendRaw({
+			scheme: "http",
 			db,
 			blobStore: null,
 			raw: Buffer.from(

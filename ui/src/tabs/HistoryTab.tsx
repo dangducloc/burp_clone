@@ -4,7 +4,7 @@ import { HtmlFrame } from "../components/HtmlView";
 import { HttpView } from "../components/HttpView";
 import { WsMessages } from "../components/WsMessages";
 import { api } from "../lib/api";
-import { statusColor } from "../lib/flowDisplay";
+import { causeHint, statusColor } from "../lib/flowDisplay";
 import { useHistoryPages } from "../lib/historyPages";
 import { b64ToText, pretty } from "../lib/text";
 import type { BrowserEvent, FlowDetail, HistoryFilters } from "../lib/types";
@@ -305,6 +305,15 @@ export function HistoryTab({
 									>
 										{selected.status ?? selected.state}
 									</span>
+									{selected.state === "error" && selected.cause !== null ? (
+										<span
+											className="badge"
+											title={causeHint(selected.cause)}
+											style={{ color: "var(--red)" }}
+										>
+											{selected.cause}
+										</span>
+									) : null}
 									{selected.in_scope === 1 ? (
 										<span className="badge in">in scope</span>
 									) : (

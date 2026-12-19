@@ -69,6 +69,7 @@ function raw(path = "/case") {
 
 async function baseline() {
 	return await sendRaw({
+		scheme: "http",
 		db,
 		blobStore: null,
 		raw: raw(),

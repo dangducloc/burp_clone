@@ -77,6 +77,7 @@ describe("advanced MCP tools", () => {
 			"latin1",
 		);
 		const baseline = await sendRaw({
+			scheme: "http",
 			db,
 			blobStore: null,
 			raw,

@@ -42,6 +42,7 @@ describe("Case Files REST", () => {
 	it("creates, inspects, updates, retests, and exports a case", async () => {
 		const app = createApiTestApp({ db, blobStore: null });
 		const base = await sendRaw({
+			scheme: "http",
 			db,
 			blobStore: null,
 			raw: Buffer.from(

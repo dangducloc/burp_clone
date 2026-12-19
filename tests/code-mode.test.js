@@ -99,6 +99,7 @@ async function facadeSend(client, port) {
 		client,
 		`const r = await bc.send_request({
 			request_b64: Buffer.from("GET / HTTP/1.1\\r\\nHost: 127.0.0.1:${port}\\r\\n\\r\\n", "latin1").toString("base64"),
+			scheme: "http",
 			port: ${port},
 		});
 		return r;`,
@@ -180,6 +181,7 @@ describe("code mode", () => {
 			client,
 			`const r = await bc.send_request({
 				 request_b64: Buffer.from("GET / HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\n\\r\\n", "latin1").toString("base64"),
+				 scheme: "http",
 			 });
 			 return { ok: r.ok, error: r.error.startsWith("out-of-scope") };`,
 		);
@@ -200,6 +202,7 @@ describe("code mode", () => {
 			 for (let i = 0; i < 5; i++) {
 				 const r = await bc.send_request({
 					 request_b64: Buffer.from("GET /?i=" + i + " HTTP/1.1\\r\\nHost: 127.0.0.1:${port}\\r\\n\\r\\n", "latin1").toString("base64"),
+					 scheme: "http",
 					 port: ${port},
 				 });
 				 outcomes.push(r.ok);
@@ -223,6 +226,7 @@ describe("code mode", () => {
 			client,
 			`const r = await bc.send_request({
 				 request_b64: Buffer.from("GET / HTTP/1.1\\r\\nHost: 127.0.0.1:${port}\\r\\n\\r\\n", "latin1").toString("base64"),
+				 scheme: "http",
 				 port: ${port},
 			 });
 			 return r.ok;`,
@@ -314,6 +318,7 @@ describe("code mode", () => {
 			client,
 			`const r = await bc.send_request({
 				 request_b64: Buffer.from("GET /slow HTTP/1.1\\r\\nHost: 127.0.0.1:${port}\\r\\n\\r\\n", "latin1").toString("base64"),
+				 scheme: "http",
 				 port: ${port},
 				 timeout_ms: 10000,
 			 });
