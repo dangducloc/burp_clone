@@ -44,7 +44,10 @@ Database**.
 ## Run it
 
 Both development entry points write to `data/proxy.sqlite` (created on first
-run and git-ignored):
+run and git-ignored). `start.ps1` reuses an existing engine when both the proxy
+and API ports are listening, so it starts only the UI; when both are absent it
+starts the full stack. A partial proxy/API listener is rejected as ambiguous.
+Use `-OastPort` alongside custom proxy/API ports when running a parallel stack.
 
 ```bash
 pnpm bc browser open                       # proxy :8080 + isolated Chrome + CDP

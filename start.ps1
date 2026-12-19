@@ -1,7 +1,8 @@
-﻿# start.ps1 - one command to bring up the whole burpclone stack.
+﻿# start.ps1 - start the BurpClone stack, or attach the UI to a running engine.
 #
 # Starts:
-#   1. the engine (bc serve): MITM proxy :8080 + REST/WS API :8081
+#   1. the engine (bc serve): MITM proxy :8080 + REST/WS API :8081,
+#      unless both ports already have a running engine
 #   2. the UI (vite dev)   : http://localhost:5175  (proxies /v1 -> :8081)
 #   3. optionally the lab containers (Juice Shop :3000, DVWA :4280) with -Lab
 #
@@ -9,7 +10,7 @@
 #   .\start.ps1                     # engine + UI, opens the browser
 #   .\start.ps1 -Lab                # also start the docker labs
 #   .\start.ps1 -NoUI               # engine only (headless use, MCP, CLI)
-#   .\start.ps1 -ProxyPort 8090 -ApiPort 8091
+#   .\start.ps1 -ProxyPort 8090 -ApiPort 8091 -OastPort 8095
 #   .\start.ps1 -Db data/test.sqlite
 #   .\start.ps1 -Force              # kill whatever occupies the ports first
 #
@@ -18,6 +19,7 @@
 param(
 	[int]$ProxyPort = 8080,
 	[int]$ApiPort = 8081,
+	[int]$OastPort = 8085,
 	[int]$UiPort = 5175,
 	[string]$Db = "data/proxy.sqlite",
 	[switch]$Lab,
@@ -40,6 +42,10 @@ $engineErr = Join-Path $logDir "engine-$stamp.err.log"
 $uiLog = Join-Path $logDir "ui-$stamp.log"
 
 $started = @()
+$engine = $null
+$ui = $null
+$engineStarted = $false
+$reuseEngine = $false
 
 function Stop-Started {
 	foreach ($p in $started) {
@@ -68,13 +74,18 @@ function Show-PortHolders([int[]]$Ports) {
 }
 
 try {
-	# 0. port pre-flight: an engine that dies with EADDRINUSE fails silently
-	#    (hidden window), so name the blocker before starting anything
-	$ports = @($ProxyPort, $ApiPort)
+	# 0. Port pre-flight. Proxy and API share one engine process: reuse it only
+	#    when both are present; a half-running stack is ambiguous and fails fast.
+	$proxyHolders = @(Get-PortOwners $ProxyPort)
+	$apiHolders = @(Get-PortOwners $ApiPort)
+	$oastHolders = @(Get-PortOwners $OastPort)
+	$uiHolders = @()
+	if (-not $NoUI) { $uiHolders = @(Get-PortOwners $UiPort) }
+	$ports = @($ProxyPort, $ApiPort, $OastPort)
 	if (-not $NoUI) { $ports += $UiPort }
-	$holders = @($ports | ForEach-Object { Get-PortOwners $_ } | Select-Object -Unique)
-	if ($holders.Count -gt 0) {
-		if ($Force) {
+	if ($Force) {
+		$holders = @($proxyHolders + $apiHolders + $oastHolders + $uiHolders | Select-Object -Unique)
+		if ($holders.Count -gt 0) {
 			Write-Host "[start] -Force: killing processes on ports $($ports -join ', ')" -ForegroundColor Cyan
 			foreach ($ownerPid in $holders) {
 				cmd /c "taskkill /PID $ownerPid /T /F" 2>$null | Out-Null
@@ -84,17 +95,36 @@ try {
 			if ($holders.Count -gt 0) {
 				Write-Host "[start] ports still occupied after -Force:" -ForegroundColor Red
 				Show-PortHolders $ports
-				Stop-Started
 				exit 1
 			}
-		} else {
-			Write-Host "[start] ports already in use:" -ForegroundColor Red
-			Show-PortHolders $ports
-			Write-Host ""
-			Write-Host "  another engine/UI is probably running (it serves the same DB)." -ForegroundColor Yellow
-			Write-Host "  stop it first, or re-run with -Force to kill the listeners." -ForegroundColor Yellow
+		}
+		$proxyHolders = @()
+		$apiHolders = @()
+		$oastHolders = @()
+		$uiHolders = @()
+	} else {
+		if (($proxyHolders.Count -eq 0) -xor ($apiHolders.Count -eq 0)) {
+			Write-Host "[start] only one of proxy/API is running; cannot reuse a partial engine:" -ForegroundColor Red
+			Show-PortHolders @($ProxyPort, $ApiPort)
+			Write-Host "  stop the listener, or re-run with -Force to start a clean stack." -ForegroundColor Yellow
 			exit 1
 		}
+		if ($proxyHolders.Count -eq 0 -and $oastHolders.Count -gt 0) {
+			Write-Host "[start] OAST port $OastPort is already in use:" -ForegroundColor Red
+			Show-PortHolders @($OastPort)
+			Write-Host "  choose -OastPort, stop the listener, or use -Force." -ForegroundColor Yellow
+			exit 1
+		}
+		if ($uiHolders.Count -gt 0) {
+			Write-Host "[start] UI port $UiPort is already in use:" -ForegroundColor Red
+			Show-PortHolders @($UiPort)
+			Write-Host "  stop it, choose -UiPort, or use -Force." -ForegroundColor Yellow
+			exit 1
+		}
+	}
+	$reuseEngine = -not $Force -and $proxyHolders.Count -gt 0 -and $apiHolders.Count -gt 0
+	if ($reuseEngine) {
+		Write-Host "[start] proxy + API already running; reusing engine and starting UI only" -ForegroundColor Cyan
 	}
 
 	# optional labs: the engine and UI do not depend on them, but the
@@ -109,39 +139,57 @@ try {
 		}
 	}
 
-	# 1. engine: node engine/bin/bc.js serve (no pnpm wrapper -> a clean PID)
-	Write-Host "[start] engine: proxy :$ProxyPort  api :$ApiPort  db $Db" -ForegroundColor Cyan
-	$engine = Start-Process -FilePath "node" `
-		-ArgumentList @("engine/bin/bc.js", "serve",
-			"--proxy-port", "$ProxyPort", "--api-port", "$ApiPort", "--db", $Db) `
-		-WorkingDirectory $root `
-		-WindowStyle Hidden -PassThru `
-		-RedirectStandardOutput $engineLog -RedirectStandardError $engineErr
-	$started += $engine
+	# 1. engine: start only when proxy + API are both absent.
+	if (-not $reuseEngine) {
+		Write-Host "[start] engine: proxy :$ProxyPort  api :$ApiPort  db $Db" -ForegroundColor Cyan
+		$engine = Start-Process -FilePath "node" `
+			-ArgumentList @("engine/bin/bc.js", "serve",
+				"--proxy-port", "$ProxyPort", "--api-port", "$ApiPort",
+				"--oast-port", "$OastPort", "--db", $Db) `
+			-WorkingDirectory $root `
+			-WindowStyle Hidden -PassThru `
+			-RedirectStandardOutput $engineLog -RedirectStandardError $engineErr
+		$started += $engine
+		$engineStarted = $true
+	}
 
-	# Vite reads this file when it starts. Wait for the record owned by this
-	# process so an old runtime file cannot pair the UI with stale credentials.
+	# Vite reads this file when it starts. For a new engine, wait for its own
+	# record; for reuse, require the record to belong to the current API listener
+	# so a stale runtime file cannot pair the UI with another process.
 	$runtimePath = Join-Path $root "data/runtime/api-$ApiPort.json"
 	$runtime = $null
-	$runtimeDeadline = (Get-Date).AddSeconds(30)
+	$runtimeDeadline = (Get-Date).AddSeconds($(if ($reuseEngine) { 5 } else { 30 }))
 	while ((Get-Date) -lt $runtimeDeadline -and $null -eq $runtime) {
 		try {
 			$candidate = Get-Content $runtimePath -Raw -ErrorAction Stop | ConvertFrom-Json
-			if ($candidate.pid -eq $engine.Id) { $runtime = $candidate }
+			if ($reuseEngine) {
+				if ($candidate.pid -in $apiHolders) { $runtime = $candidate }
+			} elseif ($candidate.pid -eq $engine.Id) {
+				$runtime = $candidate
+			}
 		} catch {
 			# not written yet (or an atomic rename is in progress)
 		}
 		if ($null -eq $runtime) {
-			if ($engine.HasExited) { break }
+			if ($engineStarted -and $engine.HasExited) { break }
 			Start-Sleep -Milliseconds 250
 		}
+	}
+	if ($null -eq $runtime) {
+		if ($reuseEngine) {
+			Write-Host "[start] cannot reuse API: missing/stale runtime credentials at $runtimePath" -ForegroundColor Red
+			Write-Host "  stop the existing engine and start a new one, or use -Force." -ForegroundColor Yellow
+			exit 1
+		}
+		Write-Warning "engine runtime was not written - check $engineErr"
 	}
 
 	# 2. UI: vite dev server (via cmd so taskkill /T can take the tree down)
 	if (-not $NoUI -and $null -ne $runtime) {
-		Write-Host "[start] ui: vite dev (waiting for the port)..." -ForegroundColor Cyan
+		Write-Host "[start] ui: vite dev on :$UiPort (waiting for the port)..." -ForegroundColor Cyan
+		$env:BC_API_PORT = "$ApiPort"
 		$ui = Start-Process -FilePath "cmd.exe" `
-			-ArgumentList "/c", "pnpm -C ui dev > `"$uiLog`" 2>&1" `
+			-ArgumentList "/c", "pnpm -C ui dev --port $UiPort --strictPort > `"$uiLog`" 2>&1" `
 			-WorkingDirectory $root `
 			-WindowStyle Hidden -PassThru
 		$started += $ui
@@ -162,14 +210,18 @@ try {
 			$apiUp = $true
 			break
 		} catch {
-			if ($engine.HasExited) { break }
+			if ($engineStarted -and $engine.HasExited) { break }
 			Start-Sleep -Milliseconds 500
 		}
 	}
 
 	if ($apiUp) {
 		Write-Host "[start] engine is up (api answered)" -ForegroundColor Green
-	} elseif ($engine.HasExited) {
+	} elseif ($reuseEngine) {
+		Write-Host "[start] existing API did not accept its runtime credential" -ForegroundColor Red
+		Write-Host "  stop the existing engine and start a new one, or use -Force." -ForegroundColor Yellow
+		exit 1
+	} elseif ($engineStarted -and $engine.HasExited) {
 		Write-Host "[start] ENGINE EXITED - last log lines:" -ForegroundColor Red
 		Get-Content $engineErr -ErrorAction SilentlyContinue | Select-Object -Last 10
 		Get-Content $engineLog -ErrorAction SilentlyContinue | Select-Object -Last 10
@@ -186,9 +238,12 @@ try {
 	if (-not $NoUI -and $null -ne $runtime) {
 		$deadline = (Get-Date).AddSeconds(30)
 		while ((Get-Date) -lt $deadline) {
-			# vite prints "Local:   http://localhost:5175/"
-			$m = Select-String -Path $uiLog -Pattern "localhost:(\d+)" -ErrorAction SilentlyContinue |
-				Select-Object -Last 1
+			# vite prints "Local:   http://localhost:5175/"; the redirected log
+			# may not exist yet during the first few polling iterations.
+			$m = if (Test-Path -LiteralPath $uiLog) {
+				Select-String -Path $uiLog -Pattern "localhost:(\d+)" -ErrorAction SilentlyContinue |
+					Select-Object -Last 1
+			}
 			if ($m) { $uiActual = $m.Matches[0].Groups[1].Value }
 			try {
 				$null = Invoke-WebRequest -UseBasicParsing `
@@ -245,11 +300,19 @@ try {
 	Write-Host ""
 	Write-Host "Ctrl+C to stop everything." -ForegroundColor Gray
 
-	# park here so Ctrl+C reaches the cleanup; also react to the engine dying
-	while (-not $engine.HasExited) {
-		Start-Sleep -Seconds 1
+	# Park only on processes owned by this script. Ctrl+C never stops a reused
+	# engine; when UI-only mode exits, the existing proxy/API stay available.
+	if ($engineStarted) {
+		while (-not $engine.HasExited) {
+			Start-Sleep -Seconds 1
+		}
+		Write-Host "[start] engine exited." -ForegroundColor Gray
+	} elseif (-not $NoUI -and $null -ne $ui) {
+		while (-not $ui.HasExited) {
+			Start-Sleep -Seconds 1
+		}
+		Write-Host "[start] UI exited; reused engine is still running." -ForegroundColor Gray
 	}
-	Write-Host "[start] engine exited." -ForegroundColor Gray
 } finally {
 	Stop-Started
 }
