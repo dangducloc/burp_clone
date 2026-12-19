@@ -155,7 +155,7 @@ describe("macro manager (M10)", () => {
 			extractions: [{ name: "csrf", pattern: 'name="csrf" value="([^"]+)"' }],
 		});
 
-		const run = await macros.run(id);
+		const run = await macros.run(id, { scheme: "http" });
 		expect(run.status).toBe(200);
 		expect(run.tokens.csrf).toBe("tok123");
 		expect(run.missing).toEqual([]);
@@ -191,7 +191,9 @@ describe("macro manager (M10)", () => {
 			),
 			extractions: [{ name: "csrf", pattern: "([a-z]+)" }],
 		});
-		await expect(macros.run(id)).rejects.toThrow(OutOfScopeError);
+		await expect(macros.run(id, { scheme: "http" })).rejects.toThrow(
+			OutOfScopeError,
+		);
 		expect(listFlows(db)).toHaveLength(0);
 		expect(macros.get(id)?.last_error).toContain("out-of-scope");
 	});
@@ -222,6 +224,7 @@ describe("macro manager (M10)", () => {
 				"latin1",
 			),
 			macroIds: [id],
+			scheme: "http",
 		});
 		expect(resolved.missing).toEqual([]);
 		expect(resolved.tokens.csrf).toBe("tok123");
@@ -286,6 +289,7 @@ describe("macros over REST (M10)", () => {
 		const ran = await app.inject({
 			method: "POST",
 			url: `/v1/macros/${macroId}/run`,
+			payload: { scheme: "http" },
 		});
 		expect(ran.statusCode).toBe(200);
 		expect(ran.json().tokens.csrf).toBe("tok123");
@@ -300,6 +304,7 @@ describe("macros over REST (M10)", () => {
 					"latin1",
 				).toString("base64"),
 				macro_ids: [macroId],
+				scheme: "http",
 			},
 		});
 		expect(resolved.statusCode).toBe(200);
@@ -348,6 +353,7 @@ describe("macros over REST (M10)", () => {
 					"latin1",
 				).toString("base64"),
 				macro_ids: [macroId],
+				scheme: "http",
 			},
 		});
 		expect(sent.statusCode).toBe(200);
@@ -396,6 +402,7 @@ describe("macros over REST (M10)", () => {
 					"latin1",
 				).toString("base64"),
 				macro_ids: [macroId],
+				scheme: "http",
 			},
 		});
 		expect(sent.statusCode).toBe(422);

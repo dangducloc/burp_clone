@@ -54,6 +54,7 @@ describe("authorization matrix", () => {
 			"latin1",
 		);
 		const baseline = await sendRaw({
+			scheme: "http",
 			db,
 			blobStore: null,
 			raw,
@@ -94,6 +95,7 @@ describe("authorization matrix", () => {
 			"latin1",
 		);
 		const baseline = await sendRaw({
+			scheme: "http",
 			db,
 			blobStore: null,
 			raw,

@@ -6,6 +6,7 @@ import {
 	InvalidRequestError,
 	NetworkBudgetError,
 	OutOfScopeError,
+	TargetAmbiguousError,
 } from "../pipeline/sender.js";
 import { getFlow, getFlowBody } from "../store/repo.js";
 import { MacroError } from "../tools/macro/manager.js";
@@ -165,6 +166,12 @@ export function sendFailure(reply, err) {
 		return reply
 			.code(400)
 			.send({ error: "invalid-request", message: err.message });
+	}
+	if (err instanceof TargetAmbiguousError) {
+		// Stage 0.2: an ambiguous target is a request problem, not a gateway one
+		return reply
+			.code(422)
+			.send({ error: "target-ambiguous", message: err.message });
 	}
 	return reply.code(502).send({
 		error: "send-failed",

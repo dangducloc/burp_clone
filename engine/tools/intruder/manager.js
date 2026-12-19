@@ -17,6 +17,7 @@
 
 import { parseRequest, resolveTarget } from "../../http/parser.js";
 import { matchScope } from "../../pipeline/scope.js";
+import { explicitPort } from "../../pipeline/send_io.js";
 import { emitIntruderEvent } from "../../store/bus.js";
 import {
 	addAuditEntry,
@@ -43,6 +44,12 @@ export { planRequests };
  * @property {boolean} [follow_redirects]
  * @property {number} [timeout_ms]
  * @property {boolean} [baseline] - send the unmodified template first (default true)
+ * @property {"http" | "https"} [scheme] - explicit target scheme (Stage 0.2);
+ *   required for origin-form templates, absolute-form templates state their own
+ * @property {number} [port] - explicit target port, used when the template
+ *   does not state one itself
+ * @property {number[]} [macro_ids] - macros refreshed before EVERY request
+ *   (Stage 0.7), so rotating CSRF tokens stay valid across iterations
  */
 
 /**
@@ -81,22 +88,28 @@ export class IntruderManager {
 	 * @param {import("../../store/blobs.js").BlobStore | null} [opts.blobStore]
 	 * @param {string} [opts.payloadDir] - where payload files are read from
 	 * @param {import("../../pipeline/hooks.js").HookRegistry} [opts.hooks]
+	 * @param {import("../macro/manager.js").MacroManager | null} [opts.macros]
+	 *   - owned by the engine; refreshes tokens before every request (0.7)
 	 */
 	constructor(opts) {
 		this.db = opts.db;
 		this.blobStore = opts.blobStore ?? null;
 		this.payloadDir = opts.payloadDir ?? "data/payloads";
 		this.hooks = opts.hooks ?? null;
+		this.macros = opts.macros ?? null;
 		/** @type {Map<number, { controller: AbortController, gate: PauseGate, done: Promise<void> }>} */
 		this.running = new Map();
 	}
 
 	/**
-	 * Validates the template and resolves its target.
+	 * Validates the template and resolves its target. An origin-form template
+	 * (no absolute-form request target) needs an explicit scheme hint — an
+	 * implicit http default would silently downgrade https targets (Stage 0.2).
 	 * @param {Buffer} raw
+	 * @param {{ scheme?: "http" | "https", port?: number }} [hints]
 	 * @returns {{ scheme: "http" | "https", host: string, port: number, method: string, target: string }}
 	 */
-	resolveTargetOf(raw) {
+	resolveTargetOf(raw, hints = {}) {
 		const headEnd = raw.indexOf("\r\n\r\n");
 		if (headEnd === -1) {
 			throw new IntruderError(
@@ -112,10 +125,25 @@ export class IntruderManager {
 				"invalid-template",
 			);
 		}
+		const absoluteForm =
+			req.target !== undefined && /^https?:\/\//i.test(req.target);
+		if (!absoluteForm && hints.scheme === undefined) {
+			throw new IntruderError(
+				"target-ambiguous: origin-form template needs an explicit scheme (config.scheme) or absolute-form target bytes",
+				"target-ambiguous",
+			);
+		}
+		const scheme =
+			!absoluteForm && hints.scheme !== undefined
+				? hints.scheme
+				: req.target?.startsWith("https://")
+					? "https"
+					: "http";
+		const explicit = explicitPort(req);
 		return {
-			scheme: req.target?.startsWith("https://") ? "https" : "http",
+			scheme,
 			host: target.host,
-			port: target.port,
+			port: explicit ?? hints.port ?? (scheme === "https" ? 443 : 80),
 			method: req.method ?? "GET",
 			target: target.path,
 		};
@@ -135,7 +163,21 @@ export class IntruderManager {
 				"no-position",
 			);
 		}
-		const resolved = this.resolveTargetOf(spec.raw);
+		const config = spec.config ?? {};
+		if (
+			config.macro_ids !== undefined &&
+			config.macro_ids.length > 0 &&
+			this.macros === null
+		) {
+			throw new IntruderError(
+				"macro refresh requested but the macro engine is not wired into this Intruder",
+				"macro-refresh-unavailable",
+			);
+		}
+		const resolved = this.resolveTargetOf(spec.raw, {
+			scheme: config.scheme,
+			port: config.port,
+		});
 		if (!matchScope(listScopeRules(this.db), resolved.host, resolved.target)) {
 			throw new IntruderError(
 				`target ${resolved.host}:${resolved.port}${resolved.target} is out of scope`,
@@ -156,7 +198,6 @@ export class IntruderManager {
 		if (planned.length === 0) {
 			throw new IntruderError("nothing to send", "no-requests");
 		}
-		const config = spec.config ?? {};
 		const jobId = createIntruderJob(this.db, {
 			state: "running",
 			mode: spec.mode,
@@ -175,6 +216,11 @@ export class IntruderManager {
 				follow_redirects: config.follow_redirects ?? false,
 				timeout_ms: config.timeout_ms ?? 30_000,
 				baseline: config.baseline ?? true,
+				...(config.scheme !== undefined ? { scheme: config.scheme } : {}),
+				...(config.port !== undefined ? { port: config.port } : {}),
+				...(config.macro_ids !== undefined && config.macro_ids.length > 0
+					? { macro_ids: config.macro_ids }
+					: {}),
 			},
 			processors,
 			payloads: spec.payload_sets,
@@ -205,6 +251,7 @@ export class IntruderManager {
 			matchPattern: spec.match_pattern ?? "",
 			controller,
 			gate,
+			macros: this.macros,
 		});
 		this.running.set(jobId, { controller, gate, done });
 		return jobId;
@@ -221,6 +268,7 @@ export class IntruderManager {
 	 * @param {string} opts.matchPattern
 	 * @param {AbortController} opts.controller
 	 * @param {PauseGate} opts.gate
+	 * @param {import("../macro/manager.js").MacroManager | null} [opts.macros]
 	 */
 	async run(opts) {
 		await runJob({

@@ -1,9 +1,12 @@
 // Intruder job run loop (extracted from manager.js so no file crosses the
 // 400-line rule): one baseline request, then the worker pool over the shared
-// sender, recording every result and emitting live progress.
+// sender, recording every result and emitting live progress. Macros are
+// refreshed before EVERY request (Stage 0.7) — a failed refresh records a
+// typed error and sends nothing, never a request with a stale token.
 import { AbortedError, sendRaw } from "../../pipeline/sender.js";
 import { emitIntruderEvent } from "../../store/bus.js";
 import {
+	addAuditEntry,
 	addIntruderResult,
 	fillIntruderDiffs,
 	updateIntruderJob,
@@ -30,6 +33,7 @@ import { renderTemplate } from "./template.js";
  * @param {string} opts.matchPattern
  * @param {AbortController} opts.controller
  * @param {import("./pool.js").PauseGate} opts.gate
+ * @param {import("../macro/manager.js").MacroManager | null} [opts.macros]
  * @param {() => void} opts.onSettled - release the caller's running handle
  */
 export async function runJob(opts) {
@@ -46,24 +50,90 @@ export async function runJob(opts) {
 		onSettled,
 	} = opts;
 	const re = compileMatchPattern(opts.matchPattern);
+	const macroIds = config.macro_ids ?? [];
+	const macros = opts.macros ?? null;
 	/** @type {number | null} */
 	let baselineLen = null;
 	/** @type {number | null} */
 	let baselineStatus = null;
 	let completed = 0;
 	let matched = 0;
+	let macroFailures = 0;
+
+	/**
+	 * Refreshes macro tokens for THIS request (Stage 0.7): the macros run
+	 * again, the placeholders get fresh values. Returns null when the refresh
+	 * failed — the caller records a typed error and sends nothing (never a
+	 * request carrying a stale or literal placeholder).
+	 * @param {Buffer} raw
+	 * @returns {Promise<Buffer | null>}
+	 */
+	const refreshMacros = async (raw) => {
+		if (macroIds.length === 0 || macros === null) return raw;
+		try {
+			const resolved = await macros.resolve({
+				raw,
+				macroIds,
+				followRedirects: config.follow_redirects ?? false,
+				// the macro runs against the same resolved origin as the job
+				...(config.scheme !== undefined ? { scheme: config.scheme } : {}),
+				...(config.port !== undefined ? { port: config.port } : {}),
+			});
+			if (resolved.missing.length > 0) {
+				recordMacroFailure(
+					`missing tokens after refresh: ${resolved.missing.join(", ")}`,
+				);
+				return null;
+			}
+			return resolved.raw;
+		} catch (err) {
+			recordMacroFailure(err instanceof Error ? err.message : String(err));
+			return null;
+		}
+	};
+
+	/** @param {string} detail */
+	function recordMacroFailure(detail) {
+		macroFailures += 1;
+		// audit once per job: the first failed refresh is the signal, the rest
+		// are the same broken macro hitting every queued request
+		if (macroFailures === 1) {
+			addAuditEntry(db, {
+				actor: "system",
+				action: "intruder-macro-refresh-failed",
+				params: JSON.stringify({ jobId, detail: detail.slice(0, 300) }),
+				resultSummary: `job #${jobId}: macro refresh failed — requests are not sent with stale tokens`,
+			});
+		}
+	}
 
 	/** @param {number} seq @param {number} position @param {string} label @param {Buffer} raw */
 	const send = async (seq, position, label, raw) => {
 		try {
+			const fresh = await refreshMacros(raw);
+			if (fresh === null) {
+				// typed failure, no silent stale-token send (Stage 0.7)
+				addIntruderResult(db, {
+					jobId,
+					seq,
+					position,
+					payload: label,
+					error: "macro-refresh-failed",
+				});
+				return;
+			}
 			const result = await sendRaw({
 				db,
 				blobStore,
-				raw,
+				raw: fresh,
 				source: "intruder",
 				followRedirects: config.follow_redirects ?? false,
 				timeoutMs: config.timeout_ms,
 				signal: controller.signal,
+				// the target scheme/port the job was started with (Stage 0.2):
+				// every rendered request resolves against the same origin
+				scheme: config.scheme,
+				port: config.port,
 				...(hooks !== null ? { hooks } : {}),
 			});
 			const { body } = splitResponse(result.resRaw);
@@ -124,24 +194,28 @@ export async function runJob(opts) {
 	try {
 		// baseline: the unmodified template, so the diff has a reference
 		if ((config.baseline ?? true) && parsed.positions.length > 0) {
-			const raw = renderTemplate(parsed, []);
-			const result = await sendRaw({
-				db,
-				blobStore,
-				raw,
-				source: "intruder",
-				followRedirects: config.follow_redirects ?? false,
-				timeoutMs: config.timeout_ms,
-				signal: controller.signal,
-				...(hooks !== null ? { hooks } : {}),
-			});
-			const { body } = splitResponse(result.resRaw);
-			baselineLen = body.length;
-			baselineStatus = result.status;
-			updateIntruderJob(db, jobId, {
-				baselineStatus,
-				baselineLen,
-			});
+			const raw = await refreshMacros(renderTemplate(parsed, []));
+			if (raw !== null) {
+				const result = await sendRaw({
+					db,
+					blobStore,
+					raw,
+					source: "intruder",
+					followRedirects: config.follow_redirects ?? false,
+					timeoutMs: config.timeout_ms,
+					signal: controller.signal,
+					scheme: config.scheme,
+					port: config.port,
+					...(hooks !== null ? { hooks } : {}),
+				});
+				const { body } = splitResponse(result.resRaw);
+				baselineLen = body.length;
+				baselineStatus = result.status;
+				updateIntruderJob(db, jobId, {
+					baselineStatus,
+					baselineLen,
+				});
+			}
 		}
 
 		await runPool(

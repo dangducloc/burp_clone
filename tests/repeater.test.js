@@ -85,7 +85,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /x?a=1 HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUser-Agent: bc-repeater\r\n\r\n`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw });
+		const result = await sendRaw({ scheme: "http", db, raw });
 		expect(result.status).toBe(200);
 		expect(result.resRaw.toString("latin1")).toContain("200 OK");
 		expect(seen).toContain("GET /x?a=1 HTTP/1.1");
@@ -133,7 +133,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		await sendRaw({ db, raw, hooks });
+		await sendRaw({ scheme: "http", db, raw, hooks });
 		expect(seen.map((event) => event.event)).toEqual([
 			"on_request",
 			"on_response",
@@ -151,7 +151,9 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		await expect(sendRaw({ db, raw })).rejects.toThrow(OutOfScopeError);
+		await expect(sendRaw({ scheme: "http", db, raw })).rejects.toThrow(
+			OutOfScopeError,
+		);
 		expect(originSawAnything).toBe(false); // no connection was ever opened
 		expect(listFlows(db)).toHaveLength(0); // nothing recorded either
 
@@ -170,7 +172,9 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		await expect(sendRaw({ db, raw })).rejects.toThrow(OutOfScopeError);
+		await expect(sendRaw({ scheme: "http", db, raw })).rejects.toThrow(
+			OutOfScopeError,
+		);
 	});
 
 	it("completes HEAD and no-body responses without waiting for a body", async () => {
@@ -187,6 +191,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			const db = openDb(":memory:");
 			scopeAll(db);
 			const result = await sendRaw({
+				scheme: "http",
 				db,
 				raw: Buffer.from(
 					`${method} /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
@@ -208,6 +213,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 		const db = openDb(":memory:");
 		scopeAll(db);
 		const result = await sendRaw({
+			scheme: "http",
 			db,
 			raw: Buffer.from(
 				`POST /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 0\r\n\r\n`,
@@ -230,6 +236,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 		const db = openDb(":memory:");
 		scopeAll(db);
 		const result = await sendRaw({
+			scheme: "http",
 			db,
 			raw: Buffer.from(
 				`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
@@ -271,6 +278,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 		scopeAll(db);
 		await expect(
 			sendRaw({
+				scheme: "http",
 				db,
 				raw: Buffer.from(
 					`GET /slow HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
@@ -299,7 +307,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /x  HTTP/1.1\r\nHost:   127.0.0.1:${port}\r\nX-Weird: a   b\r\nContent-Length: 999\r\n\r\nshort`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw });
+		const result = await sendRaw({ scheme: "http", db, raw });
 		expect(result.status).toBe(400);
 		expect(seen).toBe(raw.toString("latin1")); // byte-for-byte what the user wrote
 	});
@@ -321,7 +329,12 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /first HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw, followRedirects: true });
+		const result = await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+		});
 		expect(result.status).toBe(200);
 		expect(result.hops).toHaveLength(2);
 
@@ -355,7 +368,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			"latin1",
 		);
 		await expect(
-			sendRaw({ db, raw, followRedirects: true, execution }),
+			sendRaw({ scheme: "http", db, raw, followRedirects: true, execution }),
 		).rejects.toThrow(NetworkBudgetError);
 		expect(listFlows(db, { source: "repeater" })).toHaveLength(1);
 		expect(execution.networkRequests).toBe(1);
@@ -384,7 +397,12 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /first HTTP/1.1\r\nHost: 127.0.0.1:${firstPort}\r\nAuthorization: Bearer secret\r\nProxy-Authorization: Basic secret\r\nCookie: sid=secret\r\n\r\n`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw, followRedirects: true });
+		const result = await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+		});
 		expect(result.status).toBe(200);
 		expect(secondSeen).not.toContain("Authorization:");
 		expect(secondSeen).not.toContain("Cookie:");
@@ -404,9 +422,9 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /first HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		await expect(sendRaw({ db, raw, followRedirects: true })).rejects.toThrow(
-			OutOfScopeError,
-		);
+		await expect(
+			sendRaw({ scheme: "http", db, raw, followRedirects: true }),
+		).rejects.toThrow(OutOfScopeError);
 		// the in-scope first hop was still recorded
 		expect(listFlows(db, { source: "repeater" })).toHaveLength(1);
 	});
@@ -424,7 +442,7 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /first HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw });
+		const result = await sendRaw({ scheme: "http", db, raw });
 		expect(result.status).toBe(302);
 		expect(result.hops).toHaveLength(1);
 	});
@@ -449,7 +467,12 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /a/b/c HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw, followRedirects: true });
+		const result = await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+		});
 		expect(result.status).toBe(200);
 		// ../up climbs one segment from /a/b/c -> /a/up (not the literal /../up)
 		expect(seens[1]).toContain("GET /a/up HTTP/1.1");
@@ -478,7 +501,12 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /search?q=1 HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw, followRedirects: true });
+		const result = await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+		});
 		expect(result.status).toBe(200);
 		expect(seens[1]).toContain("GET /search?q=2 HTTP/1.1");
 	});
@@ -543,7 +571,12 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`PATCH /doc HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nContent-Length: 13\r\n\r\n{"edit":true}`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw, followRedirects: true });
+		const result = await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+		});
 		expect(result.status).toBe(200);
 		// method AND body survive the 307 — previously the body was dropped
 		expect(seens[1]).toContain("PATCH /doc!edit HTTP/1.1");
@@ -564,7 +597,12 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /loop HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		const result = await sendRaw({ db, raw, followRedirects: true });
+		const result = await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+		});
 		expect(result.status).toBe(302);
 		// /loop -> /loop repeats: the second visit to the same target stops the
 		// chain (previously all 9 requests of the budget went out)
@@ -586,7 +624,12 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			"latin1",
 		);
 		// previously `new URL("http://")` threw a TypeError out of sendRaw
-		const result = await sendRaw({ db, raw, followRedirects: true });
+		const result = await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+		});
 		expect(result.status).toBe(302);
 		expect(result.hops).toHaveLength(1);
 	});
@@ -611,11 +654,17 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /login HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		await sendRaw({ db, raw, followRedirects: true });
+		await sendRaw({ scheme: "http", db, raw, followRedirects: true });
 		// jar off (default): hop 2 goes out without the session cookie
 		expect(seens[1]).not.toContain("Cookie:");
 
-		await sendRaw({ db, raw, followRedirects: true, cookieJar: true });
+		await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+			cookieJar: true,
+		});
 		// jar on: the Set-Cookie of hop 1 rides on hop 2
 		expect(seens[3]).toContain("Cookie: SID=abc");
 	});
@@ -640,7 +689,13 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /login HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: U=me\r\n\r\n`,
 			"latin1",
 		);
-		await sendRaw({ db, raw, followRedirects: true, cookieJar: true });
+		await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+			cookieJar: true,
+		});
 		// the user's own cookie AND the server-issued one, merged
 		expect(seens[1]).toContain("Cookie: U=me; SID=x");
 	});
@@ -665,7 +720,13 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 			`GET /login HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 			"latin1",
 		);
-		await sendRaw({ db, raw, followRedirects: true, cookieJar: true });
+		await sendRaw({
+			scheme: "http",
+			db,
+			raw,
+			followRedirects: true,
+			cookieJar: true,
+		});
 		expect(seens[1]).not.toContain("S=1");
 		expect(seens[1]).not.toContain("Cookie:");
 	});
@@ -689,6 +750,9 @@ describe("repeater + decoder over REST", () => {
 					`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 					"latin1",
 				).toString("base64"),
+				// Stage 0.2: the UI derives the scheme from the recorded flow and
+				// sends it explicitly; a send without one is refused pre-socket
+				scheme: "http",
 			},
 		});
 		expect(ok.statusCode).toBe(200);
@@ -709,6 +773,7 @@ describe("repeater + decoder over REST", () => {
 					`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 					"latin1",
 				).toString("base64"),
+				scheme: "http",
 			},
 		});
 		expect(blocked.statusCode).toBe(403);

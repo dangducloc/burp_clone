@@ -256,7 +256,8 @@ export class MacroManager {
 	/**
 	 * Runs a macro: sends its request and captures the tokens.
 	 * @param {number} id
-	 * @param {{ followRedirects?: boolean, timeoutMs?: number }} [opts]
+	 * @param {{ followRedirects?: boolean, timeoutMs?: number,
+	 *   scheme?: "http" | "https", port?: number }} [opts]
 	 * @returns {Promise<{
 	 *   macro: import("../../store/repo.js").MacroRow,
 	 *   tokens: Record<string, string>,
@@ -279,6 +280,10 @@ export class MacroManager {
 				raw,
 				source: "macro",
 				followRedirects: opts.followRedirects ?? false,
+				// Stage 0.2: an origin-form macro request needs an explicit
+				// target scheme — the caller (operator/Intruder job) states it
+				...(opts.scheme !== undefined ? { scheme: opts.scheme } : {}),
+				...(opts.port !== undefined ? { port: opts.port } : {}),
 				timeoutMs: opts.timeoutMs,
 				...(this.hooks !== null ? { hooks: this.hooks } : {}),
 			});
@@ -332,6 +337,9 @@ export class MacroManager {
 	 * @param {Buffer} opts.raw - the request that may carry `{{token}}`
 	 * @param {number[]} [opts.macroIds]
 	 * @param {boolean} [opts.followRedirects]
+	 * @param {"http" | "https"} [opts.scheme] - explicit target scheme for the
+	 *   macro requests (Stage 0.2); origin-form macro bytes refuse without it
+	 * @param {number} [opts.port]
 	 * @returns {Promise<{
 	 *   raw: Buffer,
 	 *   tokens: Record<string, string>,
@@ -348,6 +356,8 @@ export class MacroManager {
 		for (const id of opts.macroIds ?? []) {
 			const run = await this.run(id, {
 				followRedirects: opts.followRedirects ?? false,
+				...(opts.scheme !== undefined ? { scheme: opts.scheme } : {}),
+				...(opts.port !== undefined ? { port: opts.port } : {}),
 			});
 			runs.push({
 				macro_id: id,

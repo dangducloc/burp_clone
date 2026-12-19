@@ -211,6 +211,7 @@ async function send(client, port, path = "/") {
 	const raw = `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`;
 	const out = await call(client, "send_request", {
 		request_b64: Buffer.from(raw, "latin1").toString("base64"),
+		scheme: "http",
 		port,
 	});
 	return /** @type {{ flow_id: number, status: number }} */ (out.json);
@@ -436,6 +437,7 @@ describe("traffic tools", () => {
 		const raw = `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`;
 		const out = await call(client, "send_request", {
 			request_b64: Buffer.from(raw, "latin1").toString("base64"),
+			scheme: "http",
 			port,
 		});
 		expect(out.isError).toBe(false);
@@ -472,6 +474,7 @@ describe("traffic tools", () => {
 		const raw = `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`;
 		const out = await call(client, "send_request", {
 			request_b64: Buffer.from(raw, "latin1").toString("base64"),
+			scheme: "http",
 			port,
 		});
 		expect(out.isError).toBe(false);
@@ -491,6 +494,7 @@ describe("traffic tools", () => {
 		const raw = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
 		const out = await call(client, "send_request", {
 			request_b64: Buffer.from(raw, "latin1").toString("base64"),
+			scheme: "http",
 		});
 		expect(out.isError).toBe(true);
 		expect(out.text.startsWith("out-of-scope")).toBe(true);
@@ -545,6 +549,7 @@ describe("traffic tools", () => {
 		const out = await call(client, "save_poc_to_repeater", {
 			name: "SQLi ?id",
 			request_b64: Buffer.from(raw, "latin1").toString("base64"),
+			scheme: "http",
 			notes: "quote probe",
 		});
 		expect(out.isError).toBe(false);
@@ -565,6 +570,7 @@ describe("mutation tool", () => {
 		const raw = `GET /search?q=hello HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`;
 		const sent = await call(client, "send_request", {
 			request_b64: Buffer.from(raw, "latin1").toString("base64"),
+			scheme: "http",
 			port,
 		});
 		const flowId = /** @type {{ flow_id: number }} */ (sent.json).flow_id;

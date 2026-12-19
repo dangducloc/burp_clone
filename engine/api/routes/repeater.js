@@ -5,6 +5,7 @@ import {
 	NetworkBudgetError,
 	OutOfScopeError,
 	sendRaw,
+	TargetAmbiguousError,
 } from "../../pipeline/sender.js";
 import { addAuditEntry } from "../../store/repo.js";
 import { transform } from "../../tools/decoder.js";
@@ -41,7 +42,16 @@ export function registerRepeaterRoutes(app, deps) {
 		const macroIds = parsed.data.macro_ids ?? [];
 		if (macroIds.length > 0) {
 			try {
-				const resolved = await macros.resolve({ raw, macroIds });
+				// the macro's own requests resolve against the same explicit
+				// target as the send itself (Stage 0.2)
+				const resolved = await macros.resolve({
+					raw,
+					macroIds,
+					...(parsed.data.scheme !== undefined
+						? { scheme: parsed.data.scheme }
+						: {}),
+					...(parsed.data.port !== undefined ? { port: parsed.data.port } : {}),
+				});
 				if (resolved.missing.length > 0) {
 					return reply
 						.code(422)
@@ -91,6 +101,13 @@ export function registerRepeaterRoutes(app, deps) {
 				return reply
 					.code(400)
 					.send({ error: "invalid-request", message: err.message });
+			}
+			if (err instanceof TargetAmbiguousError) {
+				// Stage 0.2: the UI derives the scheme from the recorded flow;
+				// a call without one is refused pre-socket
+				return reply
+					.code(422)
+					.send({ error: "target-ambiguous", message: err.message });
 			}
 			return reply.code(502).send({
 				error: "send-failed",

@@ -53,6 +53,10 @@ export function registerMacroRoutes(app, deps) {
 			const resolved = await macros.resolve({
 				raw: Buffer.from(parsed.data.raw_b64, "base64"),
 				macroIds: parsed.data.macro_ids,
+				...(parsed.data.scheme !== undefined
+					? { scheme: parsed.data.scheme }
+					: {}),
+				...(parsed.data.port !== undefined ? { port: parsed.data.port } : {}),
 			});
 			return {
 				raw_b64: resolved.raw.toString("base64"),
@@ -123,8 +127,20 @@ export function registerMacroRoutes(app, deps) {
 		if (!Number.isInteger(id) || id <= 0) {
 			return reply.code(400).send({ error: "invalid-id" });
 		}
+		// Stage 0.2: an origin-form macro request needs an explicit scheme
+		const body = /** @type {Record<string, unknown>} */ (request.body ?? {});
+		const scheme =
+			body.scheme === "https"
+				? "https"
+				: body.scheme === "http"
+					? "http"
+					: undefined;
+		const port = typeof body.port === "number" ? body.port : undefined;
 		try {
-			const result = await macros.run(id);
+			const result = await macros.run(id, {
+				...(scheme !== undefined ? { scheme } : {}),
+				...(port !== undefined ? { port } : {}),
+			});
 			return {
 				macro: serializeMacro(result.macro),
 				tokens: result.tokens,

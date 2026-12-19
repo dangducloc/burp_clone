@@ -3,14 +3,13 @@
 import { z } from "zod";
 import { IntruderError } from "../../tools/intruder/index.js";
 import { INTRUDER_JOB, INTRUDER_RESULTS_QUERY } from "../rest_schemas.js";
-import { sendFailure } from "../rest_serialize.js";
 
 /**
  * @param {import("fastify").FastifyInstance} app
  * @param {import("./index.js").RouteDeps} deps
  */
 export function registerIntruderRoutes(app, deps) {
-	const { intruder, macros } = deps;
+	const { intruder } = deps;
 
 	app.post("/v1/intruder/jobs", async (request, reply) => {
 		const parsed = INTRUDER_JOB.safeParse(request.body);
@@ -19,21 +18,13 @@ export function registerIntruderRoutes(app, deps) {
 				.code(400)
 				.send({ error: "invalid-request", message: parsed.error.message });
 		}
-		/** @type {Buffer} */
-		let raw = Buffer.from(parsed.data.raw_b64, "base64");
+		const raw = Buffer.from(parsed.data.raw_b64, "base64");
+		// Stage 0.7: macros are NOT resolved once here — they travel with the
+		// job config and refresh before every request inside the run loop
 		const macroIds = parsed.data.macro_ids ?? [];
+		const config = { ...(parsed.data.config ?? {}) };
 		if (macroIds.length > 0) {
-			try {
-				const resolved = await macros.resolve({ raw, macroIds });
-				if (resolved.missing.length > 0) {
-					return reply
-						.code(422)
-						.send({ error: "missing-tokens", missing: resolved.missing });
-				}
-				raw = resolved.raw;
-			} catch (err) {
-				return sendFailure(reply, err);
-			}
+			config.macro_ids = macroIds;
 		}
 		try {
 			const jobId = intruder.start({
@@ -41,7 +32,7 @@ export function registerIntruderRoutes(app, deps) {
 				mode: parsed.data.mode,
 				payload_sets: parsed.data.payload_sets,
 				processors: parsed.data.processors ?? {},
-				config: parsed.data.config ?? {},
+				config,
 				match_pattern: parsed.data.match_pattern ?? "",
 			});
 			const job = intruder.getJob(jobId);

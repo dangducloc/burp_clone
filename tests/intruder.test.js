@@ -308,6 +308,7 @@ describe("intruder manager (M9)", () => {
 			raw: templateFor(port),
 			mode: "sniper",
 			payload_sets: [{ type: "manual", values: ["one", "two"] }],
+			config: { scheme: "http" },
 		});
 		await manager.wait(jobId);
 
@@ -356,6 +357,7 @@ describe("intruder manager (M9)", () => {
 				{ type: "manual", values: ["u1", "u2"] },
 				{ type: "manual", values: ["p1", "p2", "p3"] },
 			],
+			config: { scheme: "http" },
 		});
 		await manager.wait(jobId);
 
@@ -409,6 +411,7 @@ describe("intruder manager (M9)", () => {
 			mode: "sniper",
 			payload_sets: [{ type: "manual", values: ["root", "guest"] }],
 			match_pattern: "Welcome",
+			config: { scheme: "http" },
 		});
 		await manager.wait(jobId);
 
@@ -434,6 +437,7 @@ describe("intruder manager (M9)", () => {
 			mode: "sniper",
 			payload_sets: [{ type: "manual", values: ["x"] }],
 			match_pattern: "Location: /index\\.php",
+			config: { scheme: "http" },
 		});
 		await manager.wait(jobId);
 
@@ -454,6 +458,7 @@ describe("intruder manager (M9)", () => {
 			mode: "sniper",
 			payload_sets: [{ type: "manual", values: ["x"] }],
 			match_pattern: "uid=(\\d+)",
+			config: { scheme: "http" },
 		});
 		await manager.wait(jobId);
 
@@ -474,6 +479,7 @@ describe("intruder manager (M9)", () => {
 				raw: templateFor(port),
 				mode: "sniper",
 				payload_sets: [{ type: "manual", values: ["x"] }],
+				config: { scheme: "http" },
 			}),
 		).toThrow(/out of scope/);
 		expect(originSawAnything).toBe(false);
@@ -492,7 +498,7 @@ describe("intruder manager (M9)", () => {
 			raw: templateFor(port),
 			mode: "sniper",
 			payload_sets: [{ type: "range", from: 1, to: 5000 }],
-			config: { concurrency: 2, delay_ms: 50 },
+			config: { scheme: "http", concurrency: 2, delay_ms: 50 },
 		});
 		const started = Date.now();
 		expect(manager.cancel(jobId)).toBe(true);
@@ -517,7 +523,7 @@ describe("intruder manager (M9)", () => {
 			raw: templateFor(port),
 			mode: "sniper",
 			payload_sets: [{ type: "range", from: 1, to: 500 }],
-			config: { concurrency: 1, delay_ms: 30_000 },
+			config: { scheme: "http", concurrency: 1, delay_ms: 30_000 },
 		});
 		await new Promise((resolve) => setTimeout(resolve, 200));
 		const started = Date.now();
@@ -541,7 +547,7 @@ describe("intruder manager (M9)", () => {
 			raw: templateFor(port),
 			mode: "sniper",
 			payload_sets: [{ type: "range", from: 1, to: 40 }],
-			config: { concurrency: 1, delay_ms: 20 },
+			config: { scheme: "http", concurrency: 1, delay_ms: 20 },
 		});
 		expect(manager.pause(jobId)).toBe(true);
 		await new Promise((resolve) => setTimeout(resolve, 120));
@@ -565,7 +571,7 @@ describe("intruder manager (M9)", () => {
 			raw: templateFor(port),
 			mode: "sniper",
 			payload_sets: [{ type: "range", from: 1, to: 1000 }],
-			config: { concurrency: 8 },
+			config: { scheme: "http", concurrency: 8 },
 		});
 		await manager.wait(jobId);
 
@@ -594,6 +600,7 @@ describe("intruder over REST (M9)", () => {
 				raw_b64: templateFor(port).toString("base64"),
 				mode: "sniper",
 				payload_sets: [{ type: "manual", values: ["a", "b"] }],
+				config: { scheme: "http" },
 			},
 		});
 		expect(created.statusCode).toBe(201);
@@ -633,6 +640,7 @@ describe("intruder over REST (M9)", () => {
 				raw_b64: templateFor(port).toString("base64"),
 				mode: "sniper",
 				payload_sets: [{ type: "manual", values: ["a"] }],
+				config: { scheme: "http" },
 			},
 		});
 		expect(blocked.statusCode).toBe(403);

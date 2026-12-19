@@ -9,6 +9,7 @@ import {
 	NetworkBudgetError,
 	OutOfScopeError,
 	sendRaw,
+	TargetAmbiguousError,
 } from "../pipeline/sender.js";
 import { decodeText } from "../store/blobs.js";
 import {
@@ -25,7 +26,9 @@ const SEND_SHAPE = {
 		.string()
 		.max(4 * 1024 * 1024)
 		.describe("full request wire bytes (head + body), base64-encoded"),
-	scheme: z.enum(["http", "https"]).default("http"),
+	// no default on purpose (Stage 0.2): an origin-form request without an
+	// explicit scheme is refused `target-ambiguous` instead of guessing http
+	scheme: z.enum(["http", "https"]).optional(),
 	port: z.number().int().min(1).max(65535).optional(),
 	timeout_ms: z.number().int().min(100).max(30000).default(10000),
 };
@@ -57,7 +60,7 @@ export function registerActiveTools(server, { db, blobStore, hooks }) {
 		async ({ request_b64, scheme, port, timeout_ms }) => {
 			const raw = Buffer.from(request_b64, "base64");
 			try {
-				const { flowId, status } = await sendRaw({
+				const { flowId, status, target } = await sendRaw({
 					db,
 					blobStore,
 					raw,
@@ -76,8 +79,8 @@ export function registerActiveTools(server, { db, blobStore, hooks }) {
 					params: JSON.stringify({
 						flow_id: flowId,
 						bytes: raw.length,
-						scheme,
-						...(port !== undefined ? { port } : {}),
+						scheme: target.scheme,
+						port: target.port,
 					}),
 					resultSummary: `sent via MCP, status ${status ?? "none"}`,
 					flowId,
@@ -86,17 +89,23 @@ export function registerActiveTools(server, { db, blobStore, hooks }) {
 					content: [
 						{
 							type: "text",
-							text: JSON.stringify({ flow_id: flowId, status }, null, 2),
+							text: JSON.stringify(
+								{ flow_id: flowId, status, resolved_target: target },
+								null,
+								2,
+							),
 						},
 					],
 				};
 			} catch (err) {
 				const message =
-					err instanceof OutOfScopeError
-						? `out-of-scope: ${err.target.host}:${err.target.port}${err.target.path}`
-						: err instanceof InvalidRequestError
-							? `invalid request: ${err.message}`
-							: `send failed: ${err instanceof Error ? err.message : String(err)}`;
+					err instanceof TargetAmbiguousError
+						? err.message
+						: err instanceof OutOfScopeError
+							? `out-of-scope: ${err.target.host}:${err.target.port}${err.target.path}`
+							: err instanceof InvalidRequestError
+								? `invalid request: ${err.message}`
+								: `send failed: ${err instanceof Error ? err.message : String(err)}`;
 				return { content: [{ type: "text", text: message }], isError: true };
 			}
 		},

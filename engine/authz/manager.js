@@ -7,7 +7,7 @@ import { attachCaseEvidence } from "../cases/service.js";
 import { parseResponse } from "../http/parser.js";
 import { createExecutionContext } from "../pipeline/execution.js";
 import { sendRaw } from "../pipeline/sender.js";
-import { addAuditEntry } from "../store/repo.js";
+import { addAuditEntry, getFlow } from "../store/repo.js";
 import { compareMessages } from "../tools/comparer.js";
 import { stripCredentials, withRoleCredentials } from "./request.js";
 
@@ -78,6 +78,11 @@ export async function runAuthzMatrix(db, blobStore, input) {
 		"req",
 	);
 	if (baselineRequest === null) throw new Error("baseline flow not found");
+	// Stage 0.2: the baseline flow pins the target origin — replaying over a
+	// guessed scheme would silently downgrade https to http
+	const baselineFlow = getFlow(db, input.baselineFlowId);
+	const baselineScheme = baselineFlow?.scheme === "https" ? "https" : "http";
+	const baselinePort = baselineFlow?.port;
 	const baselineResponse =
 		flowMessage(db, blobStore, input.baselineFlowId, "res") ?? Buffer.alloc(0);
 	const baselineParsed = parseResponse(baselineResponse);
@@ -104,6 +109,8 @@ export async function runAuthzMatrix(db, blobStore, input) {
 			raw,
 			source: "authz",
 			execution,
+			scheme: baselineScheme,
+			...(baselinePort !== undefined ? { port: baselinePort } : {}),
 			timeoutMs: input.timeoutMs,
 			...(input.hooks === undefined ? {} : { hooks: input.hooks }),
 		});

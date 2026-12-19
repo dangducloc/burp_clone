@@ -172,6 +172,9 @@ export const MACRO_RESOLVE = z.object({
 		.min(1)
 		.max(4 * 1024 * 1024),
 	macro_ids: z.array(z.number().int().positive()).max(16).default([]),
+	// Stage 0.2: explicit target scheme for the macro's own requests
+	scheme: z.enum(["http", "https"]).optional(),
+	port: z.number().int().min(1).max(65535).optional(),
 });
 
 export const COMPARE_SIDE = z.object({
@@ -235,6 +238,12 @@ export const INTRUDER_CONFIG = z.object({
 	follow_redirects: z.boolean().optional(),
 	timeout_ms: z.number().int().min(100).max(300000).optional(),
 	baseline: z.boolean().optional(),
+	// Stage 0.2: explicit target resolution — an origin-form template
+	// without a scheme is refused `target-ambiguous`
+	scheme: z.enum(["http", "https"]).optional(),
+	port: z.number().int().min(1).max(65535).optional(),
+	// Stage 0.7: macros refreshed before every request, not once per job
+	macro_ids: z.array(z.number().int().positive()).max(16).optional(),
 });
 
 export const INTRUDER_JOB = z.object({

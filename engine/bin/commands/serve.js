@@ -24,6 +24,7 @@ import { BlobStore } from "../../store/blobs.js";
 import { checkpointWal, optimizeSearchIndex } from "../../store/maintenance.js";
 import { openDb } from "../../store/repo.js";
 import { IntruderManager } from "../../tools/intruder/manager.js";
+import { MacroManager } from "../../tools/macro/manager.js";
 import { OastManager } from "../../tools/oast/manager.js";
 import { startOastServer } from "../../tools/oast/server.js";
 import {
@@ -65,11 +66,15 @@ export async function serve(argv) {
 	const writer = new BatchWriter(db);
 	const intercept = new InterceptQueue();
 	const hooks = new HookRegistry({ db });
+	// the macro engine is shared: Repeater/Macro routes resolve through it and
+	// the Intruder refreshes its tokens before every request (Stage 0.7)
+	const macroManager = new MacroManager({ db, blobStore, hooks });
 	const intruder = new IntruderManager({
 		db,
 		blobStore,
 		payloadDir: "data/payloads",
 		hooks,
+		macros: macroManager,
 	});
 	// the extension copy the browser loads points at this process's API port
 	const extensionDir = prepareExtensionDir(apiPort, auth.credential);
@@ -116,6 +121,7 @@ export async function serve(argv) {
 		intercept,
 		hooks,
 		intruder,
+		macros: macroManager,
 		oast,
 		browser: {
 			open: async (openUrl) => {

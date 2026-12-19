@@ -87,6 +87,13 @@ export function createApiApp(opts) {
 	const hooks = opts.hooks ?? new HookRegistry({ db: opts.db });
 	const oast =
 		opts.oast ?? new OastManager({ db: opts.db, port: opts.oastPort ?? 8085 });
+	const macros =
+		opts.macros ??
+		new MacroManager({
+			db: opts.db,
+			blobStore: opts.blobStore ?? null,
+			hooks,
+		});
 	const intruder =
 		opts.intruder ??
 		new IntruderManager({
@@ -94,13 +101,8 @@ export function createApiApp(opts) {
 			blobStore: opts.blobStore ?? null,
 			payloadDir: opts.payloadDir ?? "data/payloads",
 			hooks,
-		});
-	const macros =
-		opts.macros ??
-		new MacroManager({
-			db: opts.db,
-			blobStore: opts.blobStore ?? null,
-			hooks,
+			// Stage 0.7: macros refresh before every Intruder request
+			macros,
 		});
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
