@@ -132,7 +132,12 @@ describe("advanced MCP tools", () => {
 			target_url: "http://app.local/",
 		});
 		expect(missing.isError).toBe(true);
-		expect(missing.text).toBe("discovery-not-configured");
+		// Stage 0.6: a typed capability error naming the prerequisite, not the
+		// legacy bare `discovery-not-configured` string
+		expect(JSON.parse(missing.text)).toMatchObject({
+			code: "capability-unavailable",
+			prerequisite: "run bc serve",
+		});
 		await unavailable.close();
 	});
 });

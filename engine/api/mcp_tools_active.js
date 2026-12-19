@@ -46,9 +46,12 @@ function defaultPortFor(scheme) {
 /**
  * Registers the traffic-touching / state-writing tools on an MCP server.
  * @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server
- * @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx
+ * @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null, hooks?: import("../pipeline/hooks.js").HookRegistry, gate?: (tool: string) => { content: Array<{ type: "text", text: string }>, isError: true } | null }} ctx
  */
-export function registerActiveTools(server, { db, blobStore, hooks }) {
+export function registerActiveTools(server, { db, blobStore, hooks, gate }) {
+	/** Standalone servers gate the engine tools; null = may run (Stage 0.6). */
+	const noGate = /** @param {string} _tool */ (_tool) => null;
+	const refuse = gate ?? noGate;
 	server.registerTool(
 		"send_request",
 		{
@@ -58,6 +61,8 @@ export function registerActiveTools(server, { db, blobStore, hooks }) {
 			inputSchema: SEND_SHAPE,
 		},
 		async ({ request_b64, scheme, port, timeout_ms }) => {
+			const refused = refuse("send_request");
+			if (refused !== null) return refused;
 			const raw = Buffer.from(request_b64, "base64");
 			try {
 				const { flowId, status, target } = await sendRaw({
@@ -272,6 +277,8 @@ export function registerActiveTools(server, { db, blobStore, hooks }) {
 			},
 		},
 		async ({ target_url, max_depth, max_pages }) => {
+			const refused = refuse("crawl_target");
+			if (refused !== null) return refused;
 			const start = new URL(target_url);
 			const visited = new Set();
 			const queue = [{ url: target_url, depth: 0 }];

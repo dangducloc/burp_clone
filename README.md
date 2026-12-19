@@ -165,6 +165,13 @@ second time.
 Every send uses the shared engine sender, so scope enforcement, flow recording,
 and audit logging are identical to the web UI's behavior.
 
+`bc mcp` adapts to what is running: with a live engine for the same project it
+bridges stdio to the engine's Streamable HTTP MCP endpoint (full tool set,
+browser-backed discovery, sends), and without one it serves the same tool list
+standalone — engine tools then answer a typed `capability-unavailable` error
+instead of sending. The engine also hosts the endpoint directly at
+`/v1/mcp` behind the local API auth.
+
 Setup, client configuration, the complete tool reference, and troubleshooting:
 [docs/mcp.md](./docs/mcp.md).
 

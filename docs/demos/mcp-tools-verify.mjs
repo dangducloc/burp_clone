@@ -5,8 +5,12 @@
 // script launches a real `bc mcp` child process and talks to it over stdio,
 // exactly like an MCP client does.
 //
-// It starts a throw-away local origin, seeds a temporary database with one
-// scope rule, calls every tool, and prints a PASS/FAIL table.
+// Since Stage 0.6 the sweep runs the PRODUCTION topology: an engine API app
+// is hosted in this process (the `bc serve` role) and `bc mcp` discovers it
+// through the runtime record and bridges to it — so the child exercises the
+// stdio↔HTTP bridge, the engine-hosted MCP endpoint, and every tool, in one
+// run. A throw-away local origin and a temporary database back the traffic;
+// the script prints a PASS/FAIL table.
 //
 // Usage: node docs/demos/mcp-tools-verify.mjs
 
@@ -16,7 +20,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { generateApiAuth } from "../../engine/api/auth.js";
+import { createApiApp } from "../../engine/api/rest.js";
+import {
+	apiRuntimePath,
+	writeApiRuntimeState,
+} from "../../engine/api/runtime.js";
 import { addScopeRule, openDb } from "../../engine/store/repo.js";
+import { EXPECTED_TOOLS } from "../../tests/mcp-expected-tools.js";
 
 /** @type {Array<[string, boolean, string]>} */
 const results = [];
@@ -108,6 +119,16 @@ addScopeRule(db, { kind: "include", hostRegex: "127\\.0\\.0\\.1" });
  */
 const raw = (text) => Buffer.from(text, "latin1").toString("base64");
 
+// --- the engine: the `bc serve` role, hosted in this process ----------------
+// `bc mcp` discovers it through the runtime record (PID liveness + db match)
+// and bridges to its /v1/mcp endpoint — the production topology.
+const auth = generateApiAuth();
+const engine = createApiApp({ db, auth, blobStore: null });
+await engine.listen({ port: 0, host: "127.0.0.1" });
+const engineAddress = /** @type {{ port: number }} */ (engine.server.address());
+const runtimeFile = apiRuntimePath(engineAddress.port);
+writeApiRuntimeState(engineAddress.port, auth, dbPath);
+
 // --- the MCP server, in its own process ------------------------------------
 const transport = new StdioClientTransport({
 	command: process.execPath,
@@ -149,23 +170,27 @@ try {
 	const toolNames = tools.map((t) => t.name).sort();
 	check(
 		"the server registers the full tool set",
-		toolNames.length === 27,
+		JSON.stringify(toolNames) === JSON.stringify([...EXPECTED_TOOLS].sort()),
 		`${toolNames.length} tools registered`,
 	);
 
 	// --- traffic: the flow every read tool works from ------------------------
+	// (origin-form bytes carry no scheme — Stage 0.2 makes it explicit)
 	const sent = await callJson("send_request", {
 		request_b64: raw(`GET /data HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`),
+		scheme: "http",
 		port,
 	});
 	const flowId = /** @type {number} */ (sent.flow_id);
 	const second = await callJson("send_request", {
 		request_b64: raw(`GET /page2 HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`),
+		scheme: "http",
 		port,
 	});
 	const flowId2 = /** @type {number} */ (second.flow_id);
 	const home = await callJson("send_request", {
 		request_b64: raw(`GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`),
+		scheme: "http",
 		port,
 	});
 	const flowIdHome = /** @type {number} */ (home.flow_id);
@@ -173,6 +198,7 @@ try {
 		request_b64: raw(
 			`GET /search?q=hello HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
 		),
+		scheme: "http",
 		port,
 	});
 	const flowIdQuery = /** @type {number} */ (query.flow_id);
@@ -379,6 +405,8 @@ try {
 } finally {
 	await client.close().catch(() => undefined);
 	server.close();
+	await engine.close();
+	rmSync(runtimeFile, { force: true });
 	db.close();
 	rmSync(dir, { recursive: true, force: true });
 }

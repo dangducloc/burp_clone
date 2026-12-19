@@ -1,5 +1,6 @@
 // Browser-backed SPA discovery. The composition root owns browser launching;
 // this route only validates and delegates to the engine-owned capability.
+import { capabilityError } from "../capability.js";
 import { DISCOVERY_SPA } from "../discovery_schemas.js";
 
 /** @param {import("fastify").FastifyInstance} app @param {import("./index.js").RouteDeps} deps */
@@ -9,7 +10,16 @@ export function registerDiscoveryRoutes(app, deps) {
 	app.post("/v1/discovery/spa", async (request, reply) => {
 		const discovery = opts.browser?.discovery;
 		if (discovery === undefined) {
-			return reply.code(501).send({ error: "discovery-not-configured" });
+			// typed capability error (Stage 0.6) — the same vocabulary the MCP
+			// tools use, replacing the legacy `discovery-not-configured` string
+			return reply
+				.code(503)
+				.send(
+					capabilityError(
+						"run bc serve",
+						"SPA discovery needs the engine's browser capability; start the engine with `bc serve`",
+					),
+				);
 		}
 		const parsed = DISCOVERY_SPA.safeParse(request.body);
 		if (!parsed.success) {

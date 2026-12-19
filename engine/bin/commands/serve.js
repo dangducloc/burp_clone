@@ -212,7 +212,9 @@ export async function serve(argv) {
 	const apiAddr = api.server.address();
 	const apiBound =
 		typeof apiAddr === "object" && apiAddr !== null ? apiAddr.port : apiPort;
-	const runtime = writeApiRuntimeState(apiBound, auth);
+	// the db path travels in the runtime record so `bc mcp` can match a live
+	// engine to the project it was asked about (Stage 0.6)
+	const runtime = writeApiRuntimeState(apiBound, auth, dbPath);
 	if (shouldOpenUi && uiDir !== undefined) {
 		openUi(
 			`${runtime.engineUrl}/#bootstrap=${encodeURIComponent(auth.bootstrapSecret)}`,
@@ -220,7 +222,9 @@ export async function serve(argv) {
 	}
 
 	console.log(`proxy : 127.0.0.1:${proxy.port}`);
-	console.log(`api   : http://127.0.0.1:${apiBound} (REST + /v1/events)`);
+	console.log(
+		`api   : http://127.0.0.1:${apiBound} (REST + /v1/events + /v1/mcp)`,
+	);
 	console.log(`CA SPKI: ${spkiPin}`);
 	console.log("payloads: data/payloads");
 	console.log(

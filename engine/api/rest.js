@@ -5,6 +5,7 @@ import { IntruderManager } from "../tools/intruder/manager.js";
 import { MacroManager } from "../tools/macro/manager.js";
 import { OastManager } from "../tools/oast/manager.js";
 import { registerApiAuth } from "./auth.js";
+import { registerMcpHttpRoute } from "./mcp_http.js";
 import { DEFAULT_BODY_LIMIT } from "./rest_schemas.js";
 import {
 	registerAuthzRoutes,
@@ -132,6 +133,17 @@ export function createApiApp(opts) {
 		registerViewRoutes(app, deps);
 		registerHookRoutes(app, deps);
 		registerEventRoutes(app, deps);
+	});
+
+	// Stage 0.6: the engine hosts the MCP tool set over Streamable HTTP too —
+	// behind the same ADR-27 auth hook (plus the route's bearer-only rule),
+	// so `bc mcp` can bridge stdio clients and HTTP clients get the identical
+	// tool list. Not a websocket route: it lives outside the nested plugin.
+	registerMcpHttpRoute(app, {
+		db: opts.db,
+		blobStore: opts.blobStore ?? null,
+		hooks,
+		discovery: opts.discovery ?? opts.browser?.discovery,
 	});
 
 	return app;

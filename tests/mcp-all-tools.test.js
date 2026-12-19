@@ -29,44 +29,7 @@ import {
 	openDb,
 	recordBrowserEvent,
 } from "../engine/store/repo.js";
-
-/** Every tool the MCP server must expose. */
-const EXPECTED_TOOLS = [
-	"attach_evidence",
-	"check_scope",
-	"compare",
-	"crawl_target",
-	"create_case",
-	"decode",
-	"discover_spa",
-	"export_case",
-	"export_request",
-	"get_case",
-	"get_code_api",
-	"get_endpoint_context",
-	"get_flow",
-	"get_flow_body",
-	"get_intruder_results",
-	"get_sitemap",
-	"list_audit_entries",
-	"list_browser_events",
-	"list_dom_sinks",
-	"list_flows",
-	"list_intruder_jobs",
-	"list_macros",
-	"list_oast_interactions",
-	"list_oast_payloads",
-	"list_passive_findings",
-	"list_scope_rules",
-	"mutate_flow",
-	"record_retest",
-	"run_authz_matrix",
-	"run_code",
-	"run_passive_scan",
-	"save_poc_to_repeater",
-	"search_flows",
-	"send_request",
-];
+import { EXPECTED_TOOLS } from "./mcp-expected-tools.js";
 
 /** @type {Array<() => Promise<void>>} */
 const cleanups = [];

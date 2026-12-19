@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { HookRegistry } from "../pipeline/hooks.js";
+import { engineGate } from "./capability.js";
 import { registerCodeModeTools } from "./code_mode/index.js";
 import { registerActiveTools } from "./mcp_tools_active.js";
 import { registerAuthzTools } from "./mcp_tools_authz.js";
@@ -35,6 +36,9 @@ import { registerSpaTools } from "./mcp_tools_spa.js";
  * @property {Partial<import("./code_mode/runtime.js").CodeModeCaps>} [codeMode]
  * @property {import("../pipeline/hooks.js").HookRegistry} [hooks]
  * @property {(input: { targetUrl: string, maxPages: number, maxRequests: number, timeoutMs: number, caseId?: number, actor: "user" | "agent" }) => Promise<unknown>} [discovery]
+ * @property {boolean} [standalone] - no live engine (Stage 0.6): the same
+ *   tool list is served, but engine tools answer typed
+ *   `capability-unavailable` errors; this process never sends
  */
 
 /**
@@ -47,15 +51,18 @@ export function createMcpServer(opts, inner = {}) {
 	const db = opts.db;
 	const blobStore = opts.blobStore ?? null;
 	const hooks = opts.hooks ?? new HookRegistry({ db });
+	// Stage 0.6: standalone serves the full tool list, but the engine tools
+	// refuse with a typed capability error instead of opening sockets
+	const gate = engineGate(opts.standalone === true);
 	const server = new McpServer({ name: "burpclone", version: "0.1.0" });
 	registerReadTools(server, { db, blobStore });
-	registerActiveTools(server, { db, blobStore, hooks });
+	registerActiveTools(server, { db, blobStore, hooks, gate });
 	registerPocTools(server, { db, blobStore });
 	registerMutateTools(server, { db, blobStore });
 	registerDiscoveryTools(server, { db, blobStore });
 	registerCaseTools(server, { db, blobStore, hooks });
-	registerAuthzTools(server, { db, blobStore, hooks });
-	registerSpaTools(server, { discovery: opts.discovery });
+	registerAuthzTools(server, { db, blobStore, hooks, gate });
+	registerSpaTools(server, { discovery: opts.discovery, gate });
 	if (inner.withCodeMode !== false) {
 		registerCodeModeTools(server, {
 			db,

@@ -4,8 +4,8 @@ import { z } from "zod";
 import { runAuthzMatrix } from "../authz/manager.js";
 import { errorResult, jsonResult } from "./mcp_result.js";
 
-/** @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx */
-export function registerAuthzTools(server, { db, blobStore, hooks }) {
+/** @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null, hooks?: import("../pipeline/hooks.js").HookRegistry, gate?: (tool: string) => { content: Array<{ type: "text", text: string }>, isError: true } | null }} ctx */
+export function registerAuthzTools(server, { db, blobStore, hooks, gate }) {
 	server.registerTool(
 		"run_authz_matrix",
 		{
@@ -31,6 +31,9 @@ export function registerAuthzTools(server, { db, blobStore, hooks }) {
 			},
 		},
 		async ({ baseline_flow_id, roles, case_id, timeout_ms }) => {
+			// standalone servers refuse: the matrix replays through the sender
+			const refused = gate === undefined ? null : gate("run_authz_matrix");
+			if (refused !== null) return refused;
 			try {
 				return jsonResult(
 					await runAuthzMatrix(db, blobStore, {

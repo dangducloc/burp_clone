@@ -12,7 +12,7 @@ context, protocol correctness and production wiring, versioned snapshot
 parity, bounded MCP access, measured History improvements, packaged
 verification, and Case Files evidence workflows (ADR-27–32). Stage 4 adds
 bounded SPA discovery and authorization replay as an optional follow-up
-(ADR-33). The current phase plan is in [PLAN.phase2.md](./PLAN.phase2.md).
+(ADR-33). The current phase plan is in [PLAN.phase3.md](./PLAN.phase3.md).
 
 The v5 roadmap below is preserved as the implementation history that produced
 the current product. Historical Chat/agent milestones remain in the record,

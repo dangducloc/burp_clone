@@ -147,8 +147,12 @@ commands:
       [--oast-port 8085] [--oast-host 127.0.0.1] [--oast-base-url URL]
                             out-of-band listener for OAST callbacks; the base
                             URL is what payloads carry (env BC_OAST_BASE_URL)
-  mcp                       MCP server (stdio) over the same project database
-      [--db data/proxy.sqlite]
+  mcp                       MCP server (stdio) — bridges to a live engine for
+      [--db data/proxy.sqlite]   this project db when one is running; otherwise
+                            serves the same tool list standalone (engine tools
+                            answer typed capability-unavailable errors)
+      [--port N]            bridge to the engine on this API port instead of
+                            discovering it (required when several run)
       [--code-timeout-ms 30000] [--code-max-sends 20]
       [--code-max-tool-calls 500] [--code-max-output-bytes 65536]
       [--code-max-log-bytes 16384]

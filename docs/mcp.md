@@ -1,8 +1,9 @@
 # MCP server
 
 BurpClone exposes its HTTP analysis tools through the Model Context Protocol
-(MCP) over stdio. Any standard MCP client can drive the same engine used by
-the web UI and REST API.
+(MCP). Any standard MCP client can drive the same engine used by the web UI
+and REST API — over stdio (`bc mcp`), over the engine's Streamable HTTP
+endpoint (`/v1/mcp`), or both at once.
 
 The project ships the **MCP server**, not a custom client-side automation
 script. A client such as an MCP-compatible desktop assistant or coding agent
@@ -18,7 +19,40 @@ Use absolute paths in an MCP client configuration. A desktop client may start
 the server with a different working directory, so relative paths for the CLI
 entry point or database are not reliable.
 
-## Start the server
+## Launch modes
+
+`bc mcp` speaks MCP over stdio. What runs *behind* that stdio pipe is decided
+by what is actually running — the same command, the same 34 tools, in every
+mode:
+
+1. **Bridge (default with a live engine).** When a `bc serve` engine for the
+   same project database is running, `bc mcp` discovers it through the
+   runtime record (`data/runtime/api-<port>.json`: PID liveness + project db
+   match) and bridges stdio to the engine's `/v1/mcp` endpoint. Tool calls
+   execute in the engine: full tool set, browser-backed discovery, sends,
+   flow recording, audit. Stale runtime records are ignored.
+2. **Standalone (no live engine).** Without a matching engine, `bc mcp`
+   serves the **same tool list** from the project database directly. Local
+   tools (reads, mutations, POC parking, passive scans, code mode) work;
+   the engine tools (`send_request`, `crawl_target`, `discover_spa`,
+   `run_authz_matrix`) answer a typed `capability-unavailable` error naming
+   the prerequisite — this process never sends and never approves.
+3. **Direct HTTP.** The engine itself hosts the tool set over Streamable
+   HTTP at `http://127.0.0.1:<api-port>/v1/mcp`, behind the local API auth:
+   loopback Host/Origin allowlist plus the per-run bearer credential. Cookie
+   auth is deliberately not an MCP path (no CSRF surface). Advanced clients
+   can connect directly; `bc mcp` is the documented, session-preserving
+   route.
+
+Selection details:
+
+- `--port N` bridges to the engine on that API port instead of discovering
+  it. A port with no live engine is an error (`engine-not-running`), never a
+  silent fallback.
+- Several live engines matching the same db require `--port`; guessing is
+  refused with `multiple-engines`.
+- A record for a different project database is ignored (wrong engine); an
+  explicit `--port` pointing at one fails with `project-mismatch`.
 
 From the repository root:
 
@@ -28,7 +62,11 @@ node engine/bin/bc.js mcp --db data/proxy.sqlite
 
 The server stays in the foreground and speaks newline-delimited JSON-RPC on
 stdin/stdout. Standard output is reserved for the MCP protocol; diagnostics
-are written to standard error.
+are written to standard error. In bridge mode the connection survives an
+engine restart: a call in flight during the restart may fail with
+`engine-unavailable` (a request the bridge cannot prove was not processed is
+never replayed), and the next call reconnects — re-reading the runtime
+record, so a rotated credential is picked up.
 
 A client configuration normally launches the process itself. This generic
 shape is suitable for clients that use the conventional `mcpServers` key:
@@ -226,16 +264,24 @@ The sandbox budgets can be tightened per server with
 
 ## Verify the tools
 
-Two suites cover the tool set, and they are complementary:
+Three suites cover the tool set, and they are complementary:
 
 - `tests/mcp-all-tools.test.js` drives the server in-process over an
   in-memory transport against a local origin. It calls every tool and
   asserts on the answer. Two guards keep the set honest: a new tool that is
   not in the expected list fails the suite, and a tool that is not mentioned
   in this document fails it too.
+- `tests/mcp-modes.test.js` proves the launch-mode parity (Stage 0.6): the
+  engine-hosted HTTP endpoint, the stdio bridge, and standalone serve the
+  same list; standalone refuses the engine tools with typed
+  `capability-unavailable` errors and sends nothing; elicitation is relayed
+  through the bridge; engine discovery rules (multiple-engines, stale
+  records, project mismatch, credential rotation) hold.
 - `docs/demos/mcp-tools-verify.mjs` runs the same sweep over the **real
   stdio transport** — a separate `bc mcp` process, a temporary database and
-  a throw-away local origin. Run it from the repository root:
+  a throw-away local origin, with an engine hosted in the script so the run
+  exercises the bridge → engine topology end to end. Run it from the
+  repository root:
 
   ```bash
   node docs/demos/mcp-tools-verify.mjs
@@ -393,6 +439,23 @@ Clients should check `isError` before parsing tool text as JSON. For example,
 an out-of-scope `send_request` returns plain text beginning with
 `out-of-scope`, not a JSON object.
 
+Missing capabilities answer with a **typed error object** as the tool text —
+never an empty or silent success, and the tool never disappears from the
+list:
+
+```json
+{
+  "code": "capability-unavailable",
+  "prerequisite": "run bc serve",
+  "message": "send_request needs the running engine …"
+}
+```
+
+`capability-unavailable` means the tool exists but this launch mode cannot
+run it (standalone `bc mcp`: start the engine). `engine-unavailable` means
+the bridge lost the engine (it restarts it, or pass `--port`). The same
+vocabulary is used by the REST discovery route, so a client sees one schema.
+
 ## Safety and audit guarantees
 
 MCP is a thin wrapper around the existing engine logic (ADR-14), not a second
@@ -447,8 +510,13 @@ body together.
 
 ## Implementation references
 
-- `engine/bin/bc.js` — `bc mcp` command entry point
+- `engine/bin/commands/mcp.js` — `bc mcp` command: discovery → bridge or standalone
 - `engine/api/mcp_server.js` — MCP server and stdio transport
+- `engine/api/mcp_bridge.js` — the stdio↔HTTP bridge (relay, reconnect, elicitation)
+- `engine/api/mcp_http.js` — the engine-hosted Streamable HTTP endpoint (`/v1/mcp`)
+- `engine/api/mcp_discovery.js` — runtime-record engine discovery (`bc mcp`)
+- `engine/api/capability.js` — typed capability errors and the engine-tool gate
+- `engine/api/runtime.js` — the per-run runtime record (PID, URL, credential, db path)
 - `engine/api/code_mode/` — the run_code sandbox, mirror server and facade doc
 - `engine/api/mcp_tools_read.js` — read-only tools
 - `engine/api/mcp_tools_active.js` — crawl, passive scan, and raw send tools
@@ -459,9 +527,12 @@ body together.
 - `engine/tools/repeater.js` — parking a POC (shared by MCP and REST)
 - `engine/pipeline/sender.js` — shared scope-enforced sender
 - `tests/mcp-all-tools.test.js` — every tool, called end to end
+- `tests/mcp-modes.test.js` — launch-mode parity: HTTP, bridge, standalone, discovery
+- `tests/mcp-expected-tools.js` — the expected tool list (shared guard fixture)
 - `tests/code-mode.test.js` — the run_code sandbox: budgets, isolation, scope, audit
 - `tests/mcp-stdio.test.js` — the stdio server exits cleanly when the client hangs up
 - `docs/demos/mcp-tools-verify.mjs` — the same sweep over the real stdio transport
 - `docs/adr/adr-014-mcp-observe-only-hooks.md` — architecture decision
 - `docs/adr/adr-024-mcp-repeater-poc-handoff.md` — POC hand-off decision
 - `docs/adr/adr-025-mcp-materialize-and-discover.md` — mutate/discovery decision
+- `docs/adr/adr-027-local-api-trust-boundary.md` — the auth the HTTP MCP endpoint sits behind

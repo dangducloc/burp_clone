@@ -1,6 +1,6 @@
 # Burpclone Phase 3 — Accountable Autonomy
 
-**Date:** 2026-12-19 · **Status:** planned; Rev 3 locks operator decisions; no stage started
+**Date:** 2026-12-19 · **Status:** Stage 0 complete (Gate 3A met 2026-12-20: 0.1–0.8 shipped, 623/623 tests, lint/typecheck clean, `docs/demos/mcp-tools-verify.mjs` 28/28 through the bridge topology); Stage 1 next
 **Supersedes:** nothing; `PLAN.md` and `PLAN.phase2.md` remain the delivery history
 **Direction:** make conclusions evidence-grade and let a bounded agent run the investigation-to-attack chain inside an operator-approved contract — without turning the tool into an unattended exploit runner.
 
@@ -110,6 +110,8 @@ Stage 6 Retest pack → 3G | Stage 7 Deliverable → 3H
 - **0.8 Dedupe passive findings across flows.** Group by versioned stable root-cause signature `(check_id, signature_version, root_cause_key)` derived deterministically from stable rule/evidence fields (not raw free-text `detail`), retaining per-flow occurrence provenance; rescan idempotent; read tools/UI show grouped summary + occurrences; snapshot inputs preserved and merge remaps provenance. **Tests:** 904-style duplicates collapse to ~6 groups with all flow links; distinct causes stay separate; rescan no duplicate; snapshot/merge.
 
 **Gate 3A:** chunked replacement survives or refuses safely; ambiguous target impossible everywhere incl. MCP; every failed exchange (flow or `conn_event`) has lifecycle + typed cause; requested UI port verified; MCP same list + typed capability errors with bridge discovery; rotating-token Intruder works; passive dedupe preserves provenance.
+
+**Gate 3A — ✅ PASS 2026-12-20.** 0.1–0.8 shipped on `feature/phase-3` (commits `53edf48`, `1257fc8`, `a88391b`, `d08b4aa` + the Stage 0.6 commit). Evidence: 623/623 tests (new: `tests/rules-framing.test.js`, `tests/target-resolution.test.js`, `tests/failure-cause.test.js`, `tests/intruder-macro-refresh.test.js`, `tests/passive-dedupe.test.js`, `tests/mcp-modes.test.js`, UI-port smoke in `tests/smoke.test.js`); Biome + `tsc --noEmit` clean; `docs/demos/mcp-tools-verify.mjs` 28/28 over the real stdio transport through the bridge → engine HTTP MCP topology. Notes: the code-mode mirror inherits the standalone gate (no approval surface exists yet — the `pending-approval` mirror behavior lands with Stage 4 approvals); ADR-34 (single MCP surface + bridge) is written with Stage 4 per the plan's ADR order.
 
 ---
 
