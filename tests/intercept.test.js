@@ -401,3 +401,107 @@ describe("intercept + rules API", () => {
 		expect(gone.json()).toEqual({ deleted: 1 });
 	});
 });
+
+describe("intercept byte-exactness (Stage 0.3)", () => {
+	it("forwards unedited bytes verbatim: the origin sees exactly the held bytes", async () => {
+		/** @type {string | undefined} */
+		let seen;
+		const originPort = await echoOrigin((s) => {
+			seen = s;
+		});
+		const { queue, proxy } = await setup();
+		queue.setEnabled(true);
+		const responsePromise = viaProxy(proxy.port, originPort);
+		const draining = drainResponses(queue);
+		await new Promise((r) => setTimeout(r, 150));
+		const id = /** @type {number} */ (queue.list()[0]?.id);
+		const heldBytes = Buffer.from(queue.get(id)?.raw ?? Buffer.alloc(0));
+		queue.forward(id);
+		await responsePromise;
+		void draining;
+		expect(Buffer.from(seen ?? "", "latin1").equals(heldBytes)).toBe(true);
+	}, 10000);
+
+	it("a body edit reframes Content-Length to the new length", async () => {
+		/** @type {string | undefined} */
+		let seen;
+		const originPort = await echoOrigin((s) => {
+			seen = s;
+		});
+		const { queue, proxy } = await setup();
+		queue.setEnabled(true);
+
+		const raw = Buffer.from(
+			`POST http://127.0.0.1:${originPort}/post HTTP/1.1\r\nHost: 127.0.0.1:${originPort}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nhello`,
+			"latin1",
+		);
+		const client = net.connect(proxy.port, "127.0.0.1");
+		const responsePromise = new Promise((resolve) => {
+			/** @type {Buffer[]} */
+			const parts = [];
+			client.on("data", (d) => parts.push(/** @type {Buffer} */ (d)));
+			client.on("close", () => resolve(Buffer.concat(parts)));
+		});
+		client.write(raw);
+		const draining = drainResponses(queue);
+		await new Promise((r) => setTimeout(r, 150));
+		const id = /** @type {number} */ (queue.list()[0]?.id);
+		const edited = Buffer.from(
+			raw
+				.toString("latin1")
+				.replace("Content-Length: 5", "Content-Length: 99")
+				.replace("hello", "hello world"),
+			"latin1",
+		);
+		queue.forward(id, edited);
+		await responsePromise;
+		void draining;
+		// CL was reframed to the real body length, not the (stale) edit
+		expect(seen).toContain("Content-Length: 11");
+		expect(seen?.endsWith("hello world")).toBe(true);
+	}, 10000);
+
+	it("a head edit that ate CRLFs is restored before the origin sees it", async () => {
+		/** @type {string | undefined} */
+		let seen;
+		const originPort = await echoOrigin((s) => {
+			seen = s;
+		});
+		const { queue, proxy } = await setup();
+		queue.setEnabled(true);
+
+		const responsePromise = viaProxy(proxy.port, originPort, "/lf");
+		const draining = drainResponses(queue);
+		await new Promise((r) => setTimeout(r, 150));
+		const id = /** @type {number} */ (queue.list()[0]?.id);
+		const raw = queue.get(id)?.raw.toString("latin1") ?? "";
+		// an editor that writes bare LFs into the head
+		const edited = Buffer.from(raw.replaceAll("\r\n", "\n"), "latin1");
+		queue.forward(id, edited);
+		await responsePromise;
+		void draining;
+		expect(seen).toContain("Host: 127.0.0.1");
+		expect(seen).not.toContain("GET /lf HTTP/1.1\nHost:");
+	}, 10000);
+
+	it("the client receives exactly the forwarded response bytes", async () => {
+		const originPort = await echoOrigin(() => {});
+		const { queue, proxy } = await setup();
+		queue.setEnabled(true);
+
+		const responsePromise = viaProxy(proxy.port, originPort);
+		await new Promise((r) => setTimeout(r, 150));
+		queue.forward(/** @type {number} */ (queue.list()[0]?.id));
+		await new Promise((r) => setTimeout(r, 150));
+		const held = queue.list().find((i) => i.kind === "response");
+		const id = /** @type {number} */ (held?.id);
+		const heldBytes = Buffer.from(queue.get(id)?.raw ?? Buffer.alloc(0));
+		const marker = Buffer.from(
+			heldBytes.toString("latin1").replace("X-Origin: yes", "X-Origin: exact"),
+			"latin1",
+		);
+		queue.forward(id, marker);
+		const res = await responsePromise;
+		expect(res.equals(marker)).toBe(true);
+	}, 10000);
+});

@@ -35,6 +35,22 @@ export class InvalidRequestError extends Error {
 }
 
 /**
+ * Thrown when the target origin cannot be resolved without guessing
+ * (Phase 3 Stage 0.2): origin-form request bytes carry no scheme, so the
+ * caller must state one explicitly — an implicit `http` downgrade is never
+ * acceptable. Refused before a socket opens.
+ */
+export class TargetAmbiguousError extends Error {
+	constructor() {
+		super(
+			"target-ambiguous: origin-form request bytes need an explicit scheme (http/https) or absolute-form target bytes",
+		);
+		this.name = "TargetAmbiguousError";
+		this.code = "target-ambiguous";
+	}
+}
+
+/**
  * Thrown when a send is aborted through its `AbortSignal` (Intruder cancel,
  * pause). The socket is destroyed, the flow is finished as `aborted`, and no
  * response bytes are recorded.

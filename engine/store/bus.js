@@ -42,6 +42,7 @@ export function emitFlowEvent(payload) {
  * @property {number | null} [port]
  * @property {string} kind
  * @property {string | null} [detail]
+ * @property {string} [cause] - typed failure cause (Stage 0.4)
  */
 
 /**

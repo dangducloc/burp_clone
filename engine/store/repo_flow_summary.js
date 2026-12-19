@@ -10,6 +10,7 @@ const SUMMARY_COLUMNS = [
 	"source",
 	"state",
 	"error",
+	"cause",
 	"fidelity",
 	"in_scope",
 	"scheme",

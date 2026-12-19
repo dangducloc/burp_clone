@@ -62,6 +62,7 @@ export function listAuditEntries(db, limit = 100) {
  * @property {string} kind - tls_handshake_fail / client_reject / ws_upgrade / passthrough / timeout
  * @property {string | null} [detail]
  * @property {number | null} [flowId]
+ * @property {import("../pipeline/failure_cause.js").FailureCause | null} [cause]
  * @property {number} [tsMs]
  */
 
@@ -73,7 +74,7 @@ export function listAuditEntries(db, limit = 100) {
 export function addConnEvent(db, event) {
 	const info = db
 		.prepare(
-			"INSERT INTO conn_event (ts_ms, host, port, kind, detail, flow_id) VALUES (@tsMs, @host, @port, @kind, @detail, @flowId)",
+			"INSERT INTO conn_event (ts_ms, host, port, kind, detail, flow_id, cause) VALUES (@tsMs, @host, @port, @kind, @detail, @flowId, @cause)",
 		)
 		.run({
 			tsMs: event.tsMs ?? Date.now(),
@@ -82,6 +83,7 @@ export function addConnEvent(db, event) {
 			kind: event.kind,
 			detail: event.detail ?? null,
 			flowId: event.flowId ?? null,
+			cause: event.cause ?? null,
 		});
 	return Number(info.lastInsertRowid);
 }

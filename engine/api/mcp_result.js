@@ -33,6 +33,7 @@ const FLOW_SUMMARY_FIELDS = [
 	"source",
 	"state",
 	"error",
+	"cause",
 	"fidelity",
 	"in_scope",
 	"scheme",

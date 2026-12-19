@@ -12,7 +12,9 @@ import {
 	responseComplete,
 } from "../http/parser.js";
 import { serializeForwardedRequest } from "../http/serializer.js";
-import { applyRules, hasResponseRules } from "../pipeline/rules.js";
+import { classifyFailure } from "../pipeline/failure_cause.js";
+import { applyRulesFraming } from "../pipeline/framing.js";
+import { hasResponseRules } from "../pipeline/rules.js";
 import { matchScope } from "../pipeline/scope.js";
 import { BatchWriter } from "../store/batch_writer.js";
 import { decodeText, storeBody } from "../store/blobs.js";
@@ -24,10 +26,17 @@ import {
 	finishFlow,
 	listRules,
 	listScopeRules,
+	markFlowFidelity,
 	recordFlowText,
 	recordResponseHead,
 } from "../store/repo.js";
 import { hostNeedsPassthrough, parseConnectTarget } from "./connect.js";
+import {
+	answerResponseFramingRefusal,
+	refuseRequestFraming,
+	synthetic400,
+	synthetic502,
+} from "./exchange_synthetic.js";
 import { createH2Bridge } from "./h2_bridge.js";
 import { LeafCertCache } from "./tls/certs.js";
 import { WsHistory } from "./ws_history.js";
@@ -135,8 +144,16 @@ export async function startProxyListener(opts) {
 	 * @param {string | null} [host]
 	 * @param {number | null} [connPort]
 	 * @param {number | null} [flowId]
+	 * @param {import("../pipeline/failure_cause.js").FailureCause | null} [cause]
 	 */
-	function connEvent(kind, detail, host, connPort, flowId = null) {
+	function connEvent(
+		kind,
+		detail,
+		host,
+		connPort,
+		flowId = null,
+		cause = null,
+	) {
 		writer.enqueue(() => {
 			addConnEvent(db, {
 				host: host ?? "unknown",
@@ -144,12 +161,14 @@ export async function startProxyListener(opts) {
 				kind,
 				detail: detail ?? null,
 				flowId,
+				cause,
 			});
 			emitConnEvent({
 				host: host ?? "unknown",
 				port: connPort,
 				kind,
 				detail: detail ?? null,
+				...(cause !== null ? { cause } : {}),
 			});
 		});
 	}
@@ -323,6 +342,8 @@ export async function startProxyListener(opts) {
 							`cert-gen: ${e instanceof Error ? e.message : String(e)}`,
 							servername,
 							target.port,
+							null,
+							classifyFailure(e),
 						);
 						cb(/** @type {Error} */ (e));
 					});
@@ -361,6 +382,8 @@ export async function startProxyListener(opts) {
 					`alpn ${alpn} unsupported (h2 and HTTP/1.1 only)`,
 					target.host,
 					target.port,
+					null,
+					"tls-handshake",
 				);
 				tlsSock.destroy();
 				return;
@@ -376,6 +399,8 @@ export async function startProxyListener(opts) {
 						? tlsSock.servername
 						: target.host,
 					target.port,
+					null,
+					classifyFailure(e),
 				);
 			}
 		});
@@ -467,7 +492,7 @@ class Exchange {
 	 * @param {net.Socket} client
 	 * @param {import("../http/model.js").HttpHead} req
 	 * @param {Buffer} rawRequest - exact client bytes for this message
-	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, idleTimeoutMs: number, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null) => void, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx
+	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, idleTimeoutMs: number, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null, cause?: import("../pipeline/failure_cause.js").FailureCause | null) => void, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx
 	 */
 	constructor(client, req, rawRequest, ctx) {
 		this.client = client;
@@ -517,6 +542,10 @@ class Exchange {
 		this.upstreamClosed = false;
 		/** @type {net.Socket | null} */
 		this.upstream = null;
+		// intercept items this exchange holds — dropped when the exchange
+		// fails so the UI never shows a stale hold (Stage 0.3)
+		/** @type {number[]} */
+		this.heldInterceptIds = [];
 	}
 
 	/**
@@ -575,18 +604,18 @@ class Exchange {
 			};
 		}
 		if (target === null) {
-			this.respond400AndClose("missing-target");
+			synthetic400(this, "missing-target");
 			return;
 		}
 		if (
 			this.req.bodyKind === "chunked" &&
 			findChunkedEnd(this.req.bodyRaw) < 0
 		) {
-			this.respond400AndClose("malformed-chunked-request");
+			synthetic400(this, "malformed-chunked-request");
 			return;
 		}
 		if (this.isSelfTarget?.(target.host, target.port)) {
-			this.respond502AndClose(target, "self-loop");
+			synthetic502(this, target, "self-loop");
 			return;
 		}
 
@@ -636,12 +665,24 @@ class Exchange {
 			});
 		});
 
-		// outgoing bytes: M&R first, then the intercept gate
-		const outBytes = applyRules(
+		// outgoing bytes: M&R first (chunked-framing aware, I-15), then the
+		// intercept gate. A framing refusal never opens a socket to the origin.
+		const ruled = applyRulesFraming(
 			rules,
 			"request",
 			serializeForwardedRequest(this.req),
 		);
+		if (ruled.refused !== null) {
+			refuseRequestFraming(this, ruled.refused, target);
+			return;
+		}
+		if (ruled.fidelity === "reconstructed") {
+			// the wire bytes diverge from the stored raw record — label it
+			this.writer.enqueue(() => {
+				markFlowFidelity(this.db, this.holder.id, "reconstructed");
+			});
+		}
+		const outBytes = ruled.bytes;
 		// M12 hooks: observe-only and dispatched *here* — after M&R (the bytes
 		// the origin will really see) and before the request leaves the proxy.
 		// The flow row is still queued in the batch writer, so flow_id may be
@@ -662,6 +703,7 @@ class Exchange {
 				},
 				outBytes,
 			);
+			this.heldInterceptIds.push(item.id);
 			item.settled.then((outcome) => {
 				if (this.client.destroyed) return;
 				if (outcome.action === "drop") {
@@ -743,6 +785,8 @@ class Exchange {
 					`origin: ${e.message}`,
 					this.targetHost,
 					this.targetPort,
+					null,
+					classifyFailure(e),
 				);
 			}
 			this.fail("upstream-error");
@@ -827,24 +871,47 @@ class Exchange {
 		const resBodyRaw = buf.subarray(res.headEnd);
 		const storedRes = storeBody(this.blobStore, resBodyRaw);
 		const status = res.statusCode;
-		this.writer.enqueue(() => {
-			finishFlow(this.db, this.holder.id, {
-				state: "complete",
-				status: Number.isFinite(status) ? status : null,
-				durationMs: Date.now() - this.startedAt,
-				resHead,
-				resBody: storedRes,
-				resContentType: findHeader(res.headers, "content-type"),
+		// M5: response M&R runs before the record is frozen, so a reframed
+		// response can be marked fidelity=reconstructed on the same row (I-15).
+		const ruled = this.bufferResponse
+			? applyRulesFraming(
+					this.inScope ? listRules(this.db) : [],
+					"response",
+					buf,
+				)
+			: { bytes: buf, fidelity: /** @type {"raw"} */ ("raw"), refused: null };
+		/** @type {() => void} */
+		const finishComplete = () => {
+			this.writer.enqueue(() => {
+				finishFlow(this.db, this.holder.id, {
+					state: "complete",
+					status: Number.isFinite(status) ? status : null,
+					durationMs: Date.now() - this.startedAt,
+					resHead,
+					resBody: storedRes,
+					resContentType: findHeader(res.headers, "content-type"),
+					// only a reframed RESPONSE upgrades fidelity; null keeps the
+					// request-side mark (COALESCE)
+					fidelity: ruled.fidelity === "reconstructed" ? "reconstructed" : null,
+				});
+				this.recordText(resHead, resBodyRaw.subarray(0, storedRes.len));
+				emitFlowEvent({
+					kind: "done",
+					id: this.holder.id,
+					state: "complete",
+					status: Number.isFinite(status) ? status : null,
+					length: storedRes.len,
+				});
 			});
-			this.recordText(resHead, resBodyRaw.subarray(0, storedRes.len));
-			emitFlowEvent({
-				kind: "done",
-				id: this.holder.id,
-				state: "complete",
-				status: Number.isFinite(status) ? status : null,
-				length: storedRes.len,
-			});
-		});
+		};
+		if (ruled.refused !== null) {
+			// the record keeps the origin's bytes; the client gets a synthetic
+			// 502 and no rewritten bytes are delivered
+			finishComplete();
+			answerResponseFramingRefusal(this, ruled.refused);
+			return;
+		}
+		finishComplete();
 		const closeRequested =
 			connectionWants(this.req.headers, "close") ||
 			connectionWants(res.headers, "close");
@@ -884,13 +951,10 @@ class Exchange {
 			settle();
 			return;
 		}
-		// M5: response M&R -> intercept gate -> buffered delivery.
-		// Same scope gate as the request side (ADR-9).
-		const outRes = applyRules(
-			this.inScope ? listRules(this.db) : [],
-			"response",
-			buf,
-		);
+		// M5: response M&R (computed above, before the record froze) ->
+		// intercept gate -> buffered delivery. Same scope gate as the request
+		// side (ADR-9).
+		const outRes = ruled.bytes;
 		// M12 hooks: post-M&R bytes, before delivery
 		this.dispatchHook(
 			"on_response",
@@ -920,6 +984,7 @@ class Exchange {
 				},
 				outRes,
 			);
+			this.heldInterceptIds.push(item.id);
 			item.settled.then((outcome) => {
 				if (outcome.action === "drop") {
 					this.client.destroy();
@@ -1079,6 +1144,9 @@ class Exchange {
 			return;
 		}
 		this.finished = true;
+		// surface the engine error in the UI: any held intercept item for this
+		// exchange is released (dropped) instead of hanging until its timeout
+		for (const id of this.heldInterceptIds) this.intercept?.drop(id);
 		const state =
 			reason === "client-disconnect" || reason === "dropped-in-intercept"
 				? "aborted"
@@ -1087,6 +1155,8 @@ class Exchange {
 			finishFlow(this.db, this.holder.id, {
 				state,
 				error: reason,
+				// I-16: typed cause on every failed exchange; aborts keep null
+				cause: state === "error" ? classifyFailure(reason) : null,
 				durationMs: Date.now() - this.startedAt,
 			});
 			this.recordText(null, null);
@@ -1099,90 +1169,6 @@ class Exchange {
 		});
 		this.client.destroy();
 		this.upstream?.destroy();
-		this.onSettled(false);
-	}
-
-	/** @param {string} reason */
-	/**
-	 * Records the flow with its real target and answers 502 without ever
-	 * connecting upstream — used by the self-loop guard.
-	 * @param {{ host: string, port: number, path: string }} target
-	 * @param {string} reason
-	 */
-	respond502AndClose(target, reason) {
-		this.finished = true;
-		const storedReq = storeBody(this.blobStore, this.reqBodyRaw);
-		this.storedReqLen = storedReq.len;
-		const holder = /** @type {{ id: number }} */ ({ id: -1 });
-		this.holder = holder;
-		this.writer.enqueue(() => {
-			holder.id = createFlow(this.db, {
-				source: "proxy",
-				scheme: this.scheme,
-				host: target.host,
-				port: target.port,
-				method: this.req.method ?? "",
-				target: target.path,
-				reqHead: this.reqHead,
-				reqBody: storedReq,
-				tlsInfo: this.tlsInfo === null ? null : JSON.stringify(this.tlsInfo),
-				inScope: false,
-			});
-			finishFlow(this.db, holder.id, { state: "error", error: reason });
-			this.recordText(null, null);
-			emitFlowEvent({
-				kind: "done",
-				id: holder.id,
-				state: "error",
-				error: reason,
-			});
-		});
-		if (this.connEvent !== null) {
-			this.connEvent("self_loop", reason, target.host, target.port, null);
-		}
-		this.client.end(
-			Buffer.from(
-				"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-			),
-		);
-		this.onSettled(false);
-	}
-
-	/**
-	 * @param {string} reason
-	 */
-	respond400AndClose(reason) {
-		this.finished = true;
-		const storedReq = storeBody(this.blobStore, this.reqBodyRaw);
-		this.storedReqLen = storedReq.len;
-		const holder = /** @type {{ id: number }} */ ({ id: -1 });
-		this.holder = holder;
-		this.writer.enqueue(() => {
-			holder.id = createFlow(this.db, {
-				source: "proxy",
-				scheme: this.scheme,
-				host: "unknown",
-				port: 0,
-				method: this.req.method ?? "",
-				target: this.req.target ?? "",
-				reqHead: this.reqHead,
-				reqBody: storedReq,
-				inScope: false,
-			});
-			finishFlow(this.db, holder.id, { state: "error", error: reason });
-			this.recordText(null, null);
-			emitFlowEvent({
-				kind: "done",
-				id: holder.id,
-				state: "error",
-				error: reason,
-			});
-		});
-		this.client.end(
-			Buffer.from(
-				"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-			),
-		);
 		this.onSettled(false);
 	}
 }

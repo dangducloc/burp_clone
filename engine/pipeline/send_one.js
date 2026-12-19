@@ -27,11 +27,13 @@ import {
 	consumeNetworkRequest,
 	resolveExecutionContext,
 } from "./execution.js";
+import { classifyFailure } from "./failure_cause.js";
 import { matchScope } from "./scope.js";
 import {
 	AbortedError,
 	InvalidRequestError,
 	OutOfScopeError,
+	TargetAmbiguousError,
 } from "./send_errors.js";
 import {
 	explicitPort,
@@ -84,6 +86,18 @@ export async function sendOne(opts) {
 	// hint (a captured flow's scheme) beats the http default
 	const absoluteForm =
 		req.target !== undefined && /^https?:\/\//i.test(req.target);
+	if (!absoluteForm && opts.scheme === undefined) {
+		// Stage 0.2: an origin-form request without a scheme hint is ambiguous
+		// — silently defaulting to http would downgrade https targets. Refused
+		// pre-socket, before any flow or budget is spent.
+		addAuditEntry(db, {
+			actor: "system",
+			action: "send-blocked-target-ambiguous",
+			params: JSON.stringify({ source }),
+			resultSummary: "refused send with ambiguous target (no scheme hint)",
+		});
+		throw new TargetAmbiguousError();
+	}
 	const scheme =
 		!absoluteForm && opts.scheme !== undefined
 			? opts.scheme
@@ -323,6 +337,11 @@ export async function sendOne(opts) {
 		finishFlow(db, flowId, {
 			state: aborted ? "aborted" : "error",
 			error: reason,
+			// I-16: a typed cause next to the lifecycle state; aborts keep a
+			// null cause (cancel is not a transport failure)
+			cause: aborted
+				? null
+				: classifyFailure(err instanceof Error ? err : String(err)),
 			durationMs: Date.now() - startedAt,
 		});
 		auditNetworkRequest(db, execution, flowId, {

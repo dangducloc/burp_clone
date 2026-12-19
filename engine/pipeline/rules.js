@@ -51,10 +51,32 @@ export function isValidRuleRegex(pattern) {
  * @param {"request" | "response"} side
  * @returns {boolean}
  */
-function appliesTo(rule, side) {
+export function appliesTo(rule, side) {
 	return (
 		rule.target === side || rule.target === "header" || rule.target === "body"
 	);
+}
+
+/**
+ * Runs one rule against a plain byte slice — no head framing logic and no
+ * Content-Length fixup. Used by the chunked reframing path (framing.js),
+ * where framing is split from payload and re-encoded separately.
+ * @param {MrrRule} rule
+ * @param {Buffer} slice
+ * @returns {Buffer}
+ */
+export function applyRuleToSlice(rule, slice) {
+	if (slice.length === 0 || slice.length > RULE_MAX_BYTES) return slice;
+	let re;
+	try {
+		re = new RE2(rule.regex, "g");
+	} catch {
+		return slice;
+	}
+	const text = slice.toString("latin1");
+	const replaced = text.replace(re, rule.replacement);
+	if (replaced === text) return slice;
+	return Buffer.from(replaced, "latin1");
 }
 
 /**
@@ -105,11 +127,12 @@ function repairHeadFraming(head) {
 
 /**
  * Applies one rule to the buffer; returns the (possibly) modified buffer.
+ * (Exported for the chunked reframing path in ./framing.js.)
  * @param {MrrRule} rule
  * @param {Buffer} buf
  * @returns {Buffer}
  */
-function applyOne(rule, buf) {
+export function applyOne(rule, buf) {
 	const headEnd = findHeadEnd(buf);
 	const hasHead = headEnd !== -1;
 	let start = 0;

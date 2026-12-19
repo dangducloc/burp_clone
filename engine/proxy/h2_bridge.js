@@ -43,12 +43,14 @@ import http2 from "node:http2";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
-import { findHeadEnd } from "../http/parser.js";
-import { applyRules, hasResponseRules } from "../pipeline/rules.js";
+import { classifyFailure } from "../pipeline/failure_cause.js";
+import { applyRulesFraming } from "../pipeline/framing.js";
+import { hasResponseRules } from "../pipeline/rules.js";
 import { matchScope } from "../pipeline/scope.js";
 import { decodeText, storeBody } from "../store/blobs.js";
 import { emitFlowEvent } from "../store/bus.js";
 import {
+	addAuditEntry,
 	addFlowTrailers,
 	createFlow,
 	finishFlow,
@@ -63,19 +65,14 @@ import {
 	responseHeadBytes,
 } from "./h2_hooks.js";
 import { createH2SessionPool } from "./h2_pool.js";
-
-/** Headers that never survive an h2 → HTTP/1.1 translation. */
-const HOP_BY_HOP = new Set([
-	"connection",
-	"keep-alive",
-	"proxy-connection",
-	"transfer-encoding",
-	"upgrade",
-	"te",
-	"trailer",
-	"proxy-authenticate",
-	"proxy-authorization",
-]);
+import {
+	headerOf,
+	parseMessage,
+	responseHead,
+	toH1Headers,
+	toH2Headers,
+	trailerCount,
+} from "./h2_wire.js";
 
 /**
  * @typedef {Object} H2Context
@@ -87,126 +84,6 @@ const HOP_BY_HOP = new Set([
  * @property {number} [idleTimeoutMs] - the timeout to restore after a hold
  * @property {number} [holds] - internal: active intercept holds on this socket
  */
-
-/**
- * Lenient parse of a reconstructed h1.1-shaped message back into fields. The
- * rule engine rewrites bytes, so after every rewrite the result is read back
- * the same way it was written. The version token is ignored for requests
- * (`HTTP/2` in our reconstructed line) and IS the status carrier for
- * responses (`HTTP/2 200`). Returns null when no head end exists — a rule
- * that broke the framing falls back to the untouched message.
- * @param {Buffer} buf
- * @returns {{ isResponse: boolean, method: string | null, target: string | null, status: number | null, headers: Record<string, string | string[]>, body: Buffer } | null}
- */
-function parseMessage(buf) {
-	const headEnd = findHeadEnd(buf);
-	if (headEnd === -1) return null;
-	const head = buf.toString("latin1", 0, headEnd);
-	const lines = head.split(/\r?\n/);
-	const first = lines[0] ?? "";
-	const parts = first.split(" ");
-	const isResponse = /^HTTP\//.test(parts[0] ?? "");
-	/** @type {Record<string, string | string[]>} */
-	const headers = {};
-	for (const line of lines.slice(1)) {
-		if (line === "") continue;
-		const idx = line.indexOf(":");
-		if (idx === -1) continue;
-		const name = line.slice(0, idx).trim().toLowerCase();
-		const value = line.slice(idx + 1).trim();
-		const existing = headers[name];
-		if (existing === undefined) headers[name] = value;
-		else if (Array.isArray(existing)) existing.push(value);
-		else headers[name] = [existing, value];
-	}
-	return {
-		isResponse,
-		method: isResponse ? null : (parts[0] ?? null),
-		target: isResponse
-			? null
-			: parts.length >= 3
-				? parts.slice(1, -1).join(" ")
-				: (parts[1] ?? null),
-		status: isResponse ? Number(parts[1] ?? 0) || null : null,
-		headers,
-		body: buf.subarray(headEnd),
-	};
-}
-
-/**
- * @param {Record<string, unknown>} headers
- * @returns {number}
- */
-function trailerCount(headers) {
-	return Object.keys(headers).length;
-}
-
-/**
- * @param {Record<string, unknown>} headers
- * @param {string} name
- * @returns {string | null}
- */
-function headerOf(headers, name) {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) {
-			return Array.isArray(value) ? value.join(", ") : String(value);
-		}
-	}
-	return null;
-}
-
-/**
- * @param {number} status
- * @param {Record<string, unknown>} headers
- * @returns {Buffer}
- */
-function responseHead(status, headers) {
-	/** @type {string[]} */
-	const lines = [`HTTP/2 ${status}`];
-	for (const [name, value] of Object.entries(headers)) {
-		if (name.startsWith(":")) continue;
-		if (Array.isArray(value)) {
-			for (const item of value) lines.push(`${name}: ${String(item)}`);
-		} else if (value !== undefined) {
-			lines.push(`${name}: ${String(value)}`);
-		}
-	}
-	return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
-}
-
-/**
- * @param {Record<string, unknown>} headers
- * @returns {Record<string, string>}
- */
-function toH1Headers(headers) {
-	/** @type {Record<string, string>} */
-	const out = {};
-	for (const [name, value] of Object.entries(headers)) {
-		if (name.startsWith(":")) continue;
-		if (HOP_BY_HOP.has(name.toLowerCase())) continue;
-		out[name] = Array.isArray(value) ? value.join(", ") : String(value);
-	}
-	return out;
-}
-
-/**
- * @param {Record<string, unknown>} headers
- * @returns {Record<string, string | string[]>}
- */
-function toH2Headers(headers) {
-	/** @type {Record<string, string | string[]>} */
-	const out = {};
-	for (const [name, value] of Object.entries(headers)) {
-		if (name.startsWith(":")) continue;
-		if (HOP_BY_HOP.has(name.toLowerCase())) continue;
-		if (value === undefined) continue;
-		out[name.toLowerCase()] = Array.isArray(value)
-			? /** @type {string[]} */ (value).map(String)
-			: String(value);
-	}
-	return out;
-}
 
 /**
  * Trailer access for the two origin response shapes: an h2 stream delivers
@@ -433,6 +310,9 @@ export function createH2Bridge(opts) {
 				finishFlow(opts.db, id, {
 					state,
 					error,
+					// I-16: typed cause on failed exchanges (Stage 0.4)
+					cause:
+						state === "error" && error !== null ? classifyFailure(error) : null,
 					status: finishStatus,
 					durationMs: Date.now() - startedAt,
 					resHead: finishHead,
@@ -591,9 +471,34 @@ export function createH2Bridge(opts) {
 			});
 			settle("complete", null);
 
-			// M5 pipeline on the reconstructed response bytes
+			// M5 pipeline on the reconstructed response bytes; h2 never carries
+			// chunked framing — a rule that would introduce it is refused (I-15)
 			const raw0 = Buffer.concat([head, raw]);
-			const outRes = applyRules(rules, "response", raw0);
+			const ruled = applyRulesFraming(rules, "response", raw0, {
+				transport: "h2",
+			});
+			if (ruled.refused !== null) {
+				addAuditEntry(opts.db, {
+					actor: "system",
+					action: "rule-framing-refused",
+					params: JSON.stringify({
+						host: context.host,
+						port: context.port,
+						path: target0,
+						transport: "h2",
+						side: "response",
+						reason: ruled.refused,
+					}),
+					resultSummary: `refused h2 response rewrite for ${context.host}:${context.port}${target0} — ${ruled.refused}`,
+				});
+				// the record keeps the origin's bytes; the client gets 502
+				if (!stream.destroyed) {
+					stream.respond({ ":status": "502" });
+					stream.end();
+				}
+				return;
+			}
+			const outRes = ruled.bytes;
 			let toDeliver = outRes;
 			if (interceptOn && intercept !== null) {
 				suspendIdle(context);
@@ -712,11 +617,34 @@ export function createH2Bridge(opts) {
 
 		// M5 pipeline: capture -> scope -> match&replace -> intercept -> forward.
 		// The gates run on the reconstructed message (the bytes the flow stores);
-		// what flies may differ, exactly like the h1.1 path.
+		// what flies may differ, exactly like the h1.1 path. h2 never carries
+		// chunked framing — a rule that would introduce it is refused (I-15).
 		const rules = inScope ? listRules(opts.db) : [];
 		const interceptOn = intercept?.enabled ?? false;
 		const reqFull0 = Buffer.concat([reqHead0, reqBodyRaw]);
-		const outReq = applyRules(rules, "request", reqFull0);
+		const ruled = applyRulesFraming(rules, "request", reqFull0, {
+			transport: "h2",
+		});
+		if (ruled.refused !== null) {
+			addAuditEntry(opts.db, {
+				actor: "system",
+				action: "rule-framing-refused",
+				params: JSON.stringify({
+					host: context.host,
+					port: context.port,
+					path: target0,
+					transport: "h2",
+					reason: ruled.refused,
+				}),
+				resultSummary: `refused h2 ${method0} ${context.host}:${context.port}${target0} — ${ruled.refused}`,
+			});
+			if (!stream.destroyed) {
+				stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
+			}
+			settle("error", ruled.refused);
+			return;
+		}
+		const outReq = ruled.bytes;
 
 		/** @param {Buffer} buf */
 		const buildDispatch = (buf) => {

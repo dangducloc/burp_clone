@@ -14,6 +14,7 @@ const MIGRATIONS_DIR = join(__dirname, "migrations");
  * @property {string} source
  * @property {"pending" | "complete" | "aborted" | "error"} state
  * @property {string | null} error
+ * @property {string | null} cause - typed failure cause (Stage 0.4, I-16)
  * @property {"raw" | "reconstructed"} fidelity
  * @property {0 | 1} in_scope
  * @property {string} scheme
@@ -67,12 +68,17 @@ const MIGRATIONS_DIR = join(__dirname, "migrations");
  * @typedef {Object} FlowFinish
  * @property {"complete" | "aborted" | "error"} [state] - defaults to "complete"
  * @property {string | null} [error]
+ * @property {import("../pipeline/failure_cause.js").FailureCause | null} [cause]
+ *   typed failure cause; null for completed/aborted exchanges
  * @property {number | null} [status]
  * @property {number | null} [durationMs]
  * @property {Buffer | null} [resHead] - response head bytes, stored once at finish
  * @property {import("./blobs.js").StoredBody | null} [resBody] - stored response body form
  * @property {string | null} [reqContentType] - Content-Type of the request body
  * @property {string | null} [resContentType] - Content-Type of the response body
+ * @property {"raw" | "reconstructed" | null} [fidelity] - set when Match &
+ *   Replace re-framed the wire bytes so they diverge from the stored raw
+ *   record; null keeps the value already on the row
  */
 
 /**
@@ -107,6 +113,7 @@ const MIGRATIONS_DIR = join(__dirname, "migrations");
  * @property {string} kind
  * @property {string | null} detail
  * @property {number | null} flow_id
+ * @property {string | null} cause - typed failure cause (Stage 0.4)
  */
 
 /**

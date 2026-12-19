@@ -80,7 +80,9 @@ export function finishFlow(db, id, patch = {}) {
 			     res_body_len = @resBodyLen, res_body_seen = @resBodySeen,
 			     res_body_truncated = @resBodyTruncated,
 			     req_content_type = COALESCE(@reqContentType, req_content_type),
-			     res_content_type = COALESCE(@resContentType, res_content_type)
+			     res_content_type = COALESCE(@resContentType, res_content_type),
+			     fidelity = COALESCE(@fidelity, fidelity),
+			     cause = COALESCE(@cause, cause)
 			 WHERE id = @id AND state = 'pending'`,
 		)
 		.run({
@@ -97,7 +99,28 @@ export function finishFlow(db, id, patch = {}) {
 			resBodyTruncated: body.truncated,
 			reqContentType: patch.reqContentType ?? null,
 			resContentType: patch.resContentType ?? null,
+			fidelity: patch.fidelity ?? null,
+			cause: patch.cause ?? null,
 		});
+	return info.changes === 1;
+}
+
+/**
+ * Marks a still-pending flow's fidelity — used when Match & Replace re-framed
+ * the request so the wire bytes diverge from the stored raw record (the raw
+ * bytes themselves stay original). Fails silently on an already-finished
+ * flow: the wire record is frozen there.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {"raw" | "reconstructed"} fidelity
+ * @returns {boolean} true when applied
+ */
+export function markFlowFidelity(db, id, fidelity) {
+	const info = db
+		.prepare(
+			"UPDATE flow SET fidelity = @fidelity WHERE id = @id AND state = 'pending'",
+		)
+		.run({ id, fidelity });
 	return info.changes === 1;
 }
 

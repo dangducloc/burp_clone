@@ -1,4 +1,5 @@
 import { emitInterceptEvent } from "../store/bus.js";
+import { normalizeEditedMessage } from "./intercept_edit.js";
 
 /**
  * The intercept queue (M5): with intercept enabled, the proxy holds each
@@ -101,7 +102,10 @@ export class InterceptQueue {
 	}
 
 	/**
-	 * Releases a held message, optionally with edited bytes.
+	 * Releases a held message, optionally with edited bytes. Edited bytes are
+	 * normalized first: head CRLF framing is restored and Content-Length is
+	 * reframed after a body edit (Stage 0.3) — a text-editor edit can never
+	 * silently corrupt the wire.
 	 * @param {number} id
 	 * @param {Buffer | null} [newRaw] - edited bytes; null = forward original
 	 * @returns {boolean} true when the item existed
@@ -111,7 +115,11 @@ export class InterceptQueue {
 		if (item === undefined) return false;
 		this.items.delete(id);
 		clearTimeout(item.timer);
-		item.resolve({ action: "forward", raw: newRaw ?? item.raw });
+		item.resolve({
+			action: "forward",
+			raw:
+				newRaw === null ? item.raw : normalizeEditedMessage(newRaw, item.raw),
+		});
 		emitInterceptEvent({ event: "forward", id });
 		return true;
 	}

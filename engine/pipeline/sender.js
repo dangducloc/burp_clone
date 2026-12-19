@@ -65,7 +65,10 @@ export { sendOne } from "./send_one.js";
  *   request does not state a port itself
  * @param {import("./hooks.js").HookRegistry} [opts.hooks] - observe-only
  *   hooks fired for this send as well (M12)
- * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer, hops: number[] }>}
+ * @returns {Promise<{ flowId: number, status: number | null, resRaw: Buffer, hops: number[],
+ *   target: { scheme: "http" | "https", host: string, port: number, path: string } }>}
+ *   `target` is where the final hop actually went — the resolved origin the
+ *   caller's hints (or the request's own absolute-form bytes) produced
  */
 export async function sendRaw(opts) {
 	const source = opts.source ?? "repeater";
@@ -144,5 +147,11 @@ export async function sendRaw(opts) {
 		status: last.status,
 		resRaw: last.resRaw,
 		hops,
+		target: {
+			scheme: last.routed.scheme,
+			host: last.routed.host,
+			port: last.routed.port,
+			path: last.routed.path,
+		},
 	};
 }
