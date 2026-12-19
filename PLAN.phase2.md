@@ -724,6 +724,15 @@ flows can be attached as case proof. Covered by `tests/authz.test.js` and
 `tests/advanced-tools.test.js` against a local multi-role fixture. The full
 suite passes **557/557 tests across 55 files**, with lint and typecheck clean.
 
+**Live verification hardening (2026-12-17):** two reruns of the real-Chromium
+SPA demo exposed startup races: navigation could outrun `Fetch.enable`, and a
+fast loopback load event could arrive before its waiter was registered. CDP now
+awaits attachment setup before tool-driven navigation, and discovery subscribes
+to `load` before navigating. Two regression tests were added; the demo passes
+with 2 pages, 5 allowed requests, and 1 out-of-scope request blocked. The final
+suite is **559/559 across 55 files**, with lint and typecheck clean. See
+[the local verification report](./docs/reports/2026-12-17-local-verification.md).
+
 ---
 
 ## 5. Testing strategy for Phase 2

@@ -100,6 +100,25 @@ describe("SPA discovery service", () => {
 		});
 	});
 
+	it("subscribes to the load event before starting navigation", async () => {
+		const session = new FakeSpaSession();
+		let waitingForLoad = false;
+		session.waitForLoad = async () => {
+			waitingForLoad = true;
+		};
+		session.navigate = async () => {
+			if (!waitingForLoad) throw new Error("load event was missed");
+		};
+
+		const result = await discoverSpa(db, {
+			targetUrl: "http://app.local/",
+			maxPages: 1,
+			session,
+		});
+		expect(result.pages).toEqual(["http://app.local/"]);
+		expect(result.blocked).toEqual([]);
+	});
+
 	it("stops further requests when the request budget is exhausted", async () => {
 		const session = new FakeSpaSession([
 			{

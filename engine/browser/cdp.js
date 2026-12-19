@@ -69,6 +69,8 @@ export class CdpBrowserSession {
 		this.activeSessionId = null;
 		/** @type {Array<() => void>} */
 		this.loadWaiters = [];
+		/** @type {Map<string, Promise<void>>} */
+		this.pendingAttachments = new Map();
 	}
 
 	/** Live tab list (CDP targets of type "page"). */
@@ -82,10 +84,17 @@ export class CdpBrowserSession {
 		conn.on("Target.targetInfoChanged", (p) => this.upsertTarget(p.targetInfo));
 		conn.on("Target.targetDestroyed", (p) => this.pages.delete(p.targetId));
 		conn.on("Target.attachedToTarget", (p) => {
-			void this.attached(p);
+			const pending = this.attached(p);
+			this.pendingAttachments.set(p.sessionId, pending);
+			void pending.finally(() => {
+				if (this.pendingAttachments.get(p.sessionId) === pending) {
+					this.pendingAttachments.delete(p.sessionId);
+				}
+			});
 		});
 		conn.on("Target.detachedFromTarget", (p) => {
 			this.sessionToTab.delete(p.sessionId);
+			this.pendingAttachments.delete(p.sessionId);
 		});
 		conn.on("Network.requestWillBeSent", (p, sessionId) => {
 			this.requestWillBeSent(p, sessionId);
@@ -252,6 +261,9 @@ export class CdpBrowserSession {
 				([, targetId]) => page !== undefined && targetId === page.targetId,
 			);
 			if (page !== undefined && entry !== undefined) {
+				// Tool-driven navigation must not outrun Fetch.enable, or the first
+				// document and its resources can escape the discovery gate.
+				await this.pendingAttachments.get(entry[0]);
 				await this.connection.send("Page.navigate", { url }, entry[0]);
 				return;
 			}

@@ -268,6 +268,44 @@ describe("CdpBrowserSession", () => {
 		expect(cache.params).toEqual({ cacheDisabled: true });
 	});
 
+	it("finishes attachment setup before tool-driven navigation", async () => {
+		const { socket, session } = sessionHarness({
+			fetchPatterns: [{ requestStage: "Request" }],
+		});
+		await session.start();
+		const send = socket.send.bind(socket);
+		socket.send = (data) => {
+			const msg = JSON.parse(data);
+			if (msg.method === "Network.enable") socket.sent.push(msg);
+			else send(data);
+		};
+		socket.deliver({
+			method: "Target.targetCreated",
+			params: {
+				targetInfo: { targetId: "T1", type: "page", url: "about:blank" },
+			},
+		});
+		socket.deliver({
+			method: "Target.attachedToTarget",
+			params: {
+				sessionId: "s1",
+				targetInfo: { targetId: "T1", type: "page", url: "about:blank" },
+			},
+		});
+
+		const navigation = session.navigate("http://a/");
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const networkEnable = socket.sentCalls("Network.enable")[0];
+		socket.deliver({ id: networkEnable.id, result: {} });
+		await navigation;
+
+		const methods = socket.sent.map((call) => call.method);
+		expect(methods.indexOf("Fetch.enable")).toBeGreaterThanOrEqual(0);
+		expect(methods.indexOf("Fetch.enable")).toBeLessThan(
+			methods.indexOf("Page.navigate"),
+		);
+	});
+
 	it("observes without Fetch in the production recorder configuration", async () => {
 		const { socket, session } = sessionHarness({});
 		await session.start();

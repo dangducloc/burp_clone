@@ -12,6 +12,7 @@ let originPort = 0;
 
 beforeEach(async () => {
 	const server = http.createServer((_req, res) => {
+		res.sendDate = false; // identical retests must not differ at a second boundary
 		res.writeHead(200, { "content-type": "text/plain", "content-length": 10 });
 		res.end("vulnerable");
 	});

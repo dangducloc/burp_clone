@@ -161,8 +161,12 @@ export async function discoverSpa(db, input) {
 				continue;
 			}
 			try {
-				await input.session.navigate(url);
-				await input.session.waitForLoad(timeoutMs);
+				// Register first: a loopback page can fire load before Page.navigate
+				// returns, which would otherwise leave this waiter stuck until timeout.
+				await Promise.all([
+					input.session.waitForLoad(timeoutMs),
+					input.session.navigate(url),
+				]);
 				pages.push(url);
 				// Let post-load XHR/fetch traffic land before moving on.
 				await new Promise((resolve) => setTimeout(resolve, 150));

@@ -29,4 +29,5 @@ tests/fuzz/corpus/
 
 .claude/
 docs/reports/*
+!docs/reports/2026-12-17-local-verification.md
 docs/demos/diagrams/*
