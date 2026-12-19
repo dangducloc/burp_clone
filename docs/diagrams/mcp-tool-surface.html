@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MCP tools · Architecture</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f1f2ef;   /* bench paper (.th-light --bg) */
+      --color-ink:     #24292b;   /* .th-light --text */
+      --color-muted:   #5c6663;   /* .th-light --text2 */
+      --color-soft:    #606a66;   /* derived from --ph, AA-fixed */
+      --color-accent:  #0c6e5a;   /* deep teal (.th-light --accent) */
+      --color-link:    #2470ad;   /* .th-light --blue */
+      --font-sans:     'IBM Plex Sans', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · burpclone</p>
+    <h1>MCP — 34 tools, one guarded path</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="mcp-tool-surface-title mcp-tool-surface-desc">
+        <title id="mcp-tool-surface-title">MCP tool surface — 34 tools, one guarded sender</title>
+        <desc id="mcp-tool-surface-desc">Architecture diagram showing an MCP client calling 34 tools in four groups over stdio, with only the active guarded tools reaching targets through the one shared sender, and reads and records hitting the project store.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#5c6663"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#0c6e5a"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2470ad"/>
+          </marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f1f2ef"/>
+
+        <!-- Zone: MCP server (drawn before arrows and nodes) -->
+        <rect x="272" y="208" width="752" height="128" rx="8"
+              fill="rgba(36,41,43,0.02)" stroke="rgba(36,44,41,0.10)" stroke-width="0.8"/>
+        <rect x="586" y="212" width="124" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="648" y="221" fill="#606a66" font-size="7" font-family="'IBM Plex Mono', monospace"
+              text-anchor="middle" letter-spacing="0.14em">MCP SERVER · 34 TOOLS</text>
+
+        <!-- Arrows first (behind nodes) -->
+        <!-- client -> server -->
+        <line x1="200" y1="280" x2="272" y2="280" stroke="#2470ad" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- code mode drives the real guarded tools (below-box corridor) -->
+        <path d="M 738,312 V 316 Q 738,324 746,324 H 910 Q 918,324 918,316 V 312"
+              fill="none" stroke="#5c6663" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- active & guarded -> shared sender (the only network path) -->
+        <line x1="1000" y1="280" x2="1064" y2="280" stroke="#5c6663" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- sender -> targets (headline guarded path) -->
+        <line x1="1144" y1="312" x2="1144" y2="384" stroke="#0c6e5a" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <!-- sender -> store record line -->
+        <path d="M 1128,312 V 356 Q 1128,364 1120,364 H 648 Q 640,364 640,372 V 384"
+              fill="none" stroke="#5c6663" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- read & inspect -> store -->
+        <path d="M 378,312 V 408 Q 378,416 386,416 H 460"
+              fill="none" stroke="#5c6663" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- case files -> store -->
+        <line x1="558" y1="312" x2="558" y2="384" stroke="#5c6663" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Arrow labels -->
+        <rect x="210" y="262" width="52" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="236" y="271" fill="#2470ad" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">JSON-RPC</text>
+
+        <rect x="1006" y="262" width="52" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="1032" y="271" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">NETWORK</text>
+
+        <rect x="1152" y="342" width="76" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="1190" y="351" fill="#0c6e5a" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">IN SCOPE ONLY</text>
+
+        <rect x="860" y="346" width="72" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="896" y="355" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RECORDS FLOW</text>
+
+        <rect x="404" y="398" width="40" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="424" y="407" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READS</text>
+
+        <rect x="566" y="342" width="52" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="592" y="351" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">EVIDENCE</text>
+
+        <!-- Node: MCP client (input) -->
+        <rect x="40" y="248" width="160" height="64" rx="6" fill="#f1f2ef"/>
+        <rect x="40" y="248" width="160" height="64" rx="6" fill="rgba(92,102,99,0.10)" stroke="#606a66" stroke-width="1"/>
+        <text x="120" y="276" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">MCP client</text>
+        <text x="120" y="292" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">AI assistant · stdio</text>
+
+        <!-- Node: Read & inspect (tool group) -->
+        <rect x="296" y="248" width="164" height="64" rx="6" fill="#f1f2ef"/>
+        <rect x="296" y="248" width="164" height="64" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="378" y="276" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Read &amp; inspect</text>
+        <text x="378" y="292" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">20 tools · flows · audit</text>
+
+        <!-- Node: Case Files (tool group) -->
+        <rect x="476" y="248" width="164" height="64" rx="6" fill="#f1f2ef"/>
+        <rect x="476" y="248" width="164" height="64" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="558" y="276" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Case Files</text>
+        <text x="558" y="292" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">5 · evidence · retests</text>
+
+        <!-- Node: Code mode (tool group) -->
+        <rect x="656" y="248" width="164" height="64" rx="6" fill="#f1f2ef"/>
+        <rect x="656" y="248" width="164" height="64" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="738" y="276" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Code mode</text>
+        <text x="738" y="292" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">sandbox child · 1:1 tools</text>
+
+        <!-- Node: Active & guarded (tool group) -->
+        <rect x="836" y="248" width="164" height="64" rx="6" fill="#f1f2ef"/>
+        <rect x="836" y="248" width="164" height="64" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="918" y="276" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Active &amp; guarded</text>
+        <text x="918" y="292" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">7 · send · crawl · mutate</text>
+
+        <!-- Node: Shared sender (focal) -->
+        <rect x="1064" y="248" width="160" height="64" rx="6" fill="#f1f2ef"/>
+        <rect x="1064" y="248" width="160" height="64" rx="6" fill="rgba(12,110,90,0.10)" stroke="#0c6e5a" stroke-width="1"/>
+        <text x="1144" y="276" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Shared sender</text>
+        <text x="1144" y="292" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">scope · budgets · audit</text>
+
+        <!-- Node: Project store (store) -->
+        <rect x="460" y="384" width="360" height="64" rx="6" fill="#f1f2ef"/>
+        <rect x="460" y="384" width="360" height="64" rx="6" fill="rgba(36,41,43,0.05)" stroke="#5c6663" stroke-width="1"/>
+        <text x="640" y="412" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Project store</text>
+        <text x="640" y="428" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">flows · findings · cases · audit log</text>
+
+        <!-- Node: Target servers (external) -->
+        <rect x="1064" y="384" width="160" height="64" rx="6" fill="#f1f2ef"/>
+        <rect x="1064" y="384" width="160" height="64" rx="6" fill="rgba(36,41,43,0.03)" stroke="rgba(36,41,43,0.30)" stroke-width="1"/>
+        <text x="1144" y="412" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Target servers</text>
+        <text x="1144" y="428" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">in-scope hosts</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="560" x2="1240" y2="560" stroke="rgba(36,44,41,0.10)" stroke-width="0.8"/>
+        <text x="40" y="576" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="40" y="592" width="14" height="10" rx="2" fill="rgba(92,102,99,0.10)" stroke="#606a66" stroke-width="1"/>
+        <text x="60" y="600" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">MCP client</text>
+
+        <rect x="170" y="592" width="14" height="10" rx="2" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="190" y="600" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Tool group</text>
+
+        <rect x="300" y="592" width="14" height="10" rx="2" fill="rgba(12,110,90,0.10)" stroke="#0c6e5a" stroke-width="1"/>
+        <text x="320" y="600" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Focal · sender</text>
+
+        <rect x="450" y="592" width="14" height="10" rx="2" fill="rgba(36,41,43,0.05)" stroke="#5c6663" stroke-width="1"/>
+        <text x="470" y="600" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Store</text>
+
+        <rect x="540" y="592" width="14" height="10" rx="2" fill="rgba(36,41,43,0.03)" stroke="rgba(36,41,43,0.30)" stroke-width="1"/>
+        <text x="560" y="600" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">External</text>
+
+        <line x1="660" y1="598" x2="688" y2="598" stroke="#2470ad" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="696" y="600" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Client call</text>
+
+        <line x1="820" y1="598" x2="848" y2="598" stroke="#0c6e5a" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="856" y="600" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Guarded path</text>
+
+        <line x1="990" y1="598" x2="1018" y2="598" stroke="#5c6663" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="1026" y="600" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Internal</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

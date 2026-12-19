@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Use case map &mdash; Use cases</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f1f2ef;   /* bench paper (.th-light --bg) */
+      --color-ink:     #24292b;   /* .th-light --text */
+      --color-muted:   #5c6663;   /* .th-light --text2 */
+      --color-soft:    #606a66;   /* derived from --ph, AA-fixed */
+      --color-accent:  #0c6e5a;   /* deep teal (.th-light --accent) */
+      --color-link:    #2470ad;   /* .th-light --blue */
+      --font-sans:     'IBM Plex Sans', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Use cases &middot; burpclone</p>
+    <h1>Who does what &mdash; and what guards every send</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="use-case-map-title use-case-map-desc">
+        <title id="use-case-map-title">Use case map &mdash; three actors, five jobs, one guarded system boundary</title>
+        <desc id="use-case-map-desc">Use case diagram showing a pentester, an AI assistant over MCP, and in-scope target systems participating in five jobs inside the burpclone boundary: capture, intercept and rewrite, replay and crawl, case files, and the focal explicit retest.</desc>
+
+        <rect width="100%" height="100%" fill="#f1f2ef"/>
+
+        <!-- Zone: burpclone boundary (drawn before arrows and nodes) -->
+        <rect x="400" y="56" width="480" height="516" rx="8"
+              fill="rgba(36,41,43,0.02)" stroke="rgba(36,44,41,0.10)" stroke-width="0.8"/>
+        <rect x="556" y="60" width="168" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="640" y="69" fill="#606a66" font-size="7" font-family="'IBM Plex Mono', monospace"
+              text-anchor="middle" letter-spacing="0.14em">BURPCLONE &middot; SYSTEM BOUNDARY</text>
+
+        <!-- Associations (drawn first, behind nodes) -->
+        <!-- Pentester -> Capture / Intercept / Replay / Case -->
+        <path d="M 224,128 H 288 Q 296,128 296,120 V 118 Q 296,110 304,110 H 480"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+        <path d="M 224,144 H 272 Q 280,144 280,152 V 202 Q 280,210 288,210 H 480"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+        <path d="M 224,160 H 256 Q 264,160 264,168 V 294 Q 264,302 272,302 H 480"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+        <path d="M 224,176 H 240 Q 248,176 248,184 V 386 Q 248,394 256,394 H 480"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+
+        <!-- AI assistant -> Replay (hops Pentester -> Case) / Case / Retest -->
+        <path d="M 224,348 H 240 A 8,8 0 0,1 256,348 H 336 Q 344,348 344,340 V 338 Q 344,330 352,330 H 480"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+        <path d="M 224,410 H 480" fill="none" stroke="#5c6663" stroke-width="1.2"/>
+        <path d="M 176,426 V 486 Q 176,494 184,494 H 480"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+
+        <!-- Target systems -> Capture / Replay / Retest -->
+        <path d="M 1056,152 H 952 Q 944,152 944,144 V 140 Q 944,132 936,132 H 800"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+        <path d="M 1056,168 H 968 Q 960,168 960,176 V 308 Q 960,316 952,316 H 800"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+        <path d="M 1056,184 H 984 Q 976,184 976,192 V 500 Q 976,508 968,508 H 800"
+              fill="none" stroke="#5c6663" stroke-width="1.2"/>
+
+        <!-- Arrow label on the focal retest path -->
+        <rect x="896" y="502" width="56" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="924" y="511" fill="#0c6e5a" font-size="8" font-family="'IBM Plex Mono', monospace"
+              text-anchor="middle" letter-spacing="0.06em">IN SCOPE</text>
+
+        <!-- Editorial aside -->
+        <text x="64" y="612" fill="#5c6663" font-size="14" font-style="italic"
+              font-family="'Instrument Serif', 'Noto Serif', serif">Scope lives in the engine: every send is checked, and out-of-scope tool traffic is hard-blocked and audited.</text>
+
+        <!-- Node: Pentester (input actor) -->
+        <rect x="64" y="108" width="160" height="96" rx="6" fill="#f1f2ef"/>
+        <rect x="64" y="108" width="160" height="96" rx="6" fill="rgba(92,102,99,0.10)" stroke="#606a66" stroke-width="1"/>
+        <g transform="translate(134,124) scale(0.83333)" color="#24292b" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/>
+          <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/>
+        </g>
+        <text x="144" y="172" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Pentester</text>
+        <text x="144" y="188" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">Web UI &middot; :3000</text>
+
+        <!-- Node: AI assistant (input actor) -->
+        <rect x="64" y="330" width="160" height="96" rx="6" fill="#f1f2ef"/>
+        <rect x="64" y="330" width="160" height="96" rx="6" fill="rgba(92,102,99,0.10)" stroke="#606a66" stroke-width="1"/>
+        <g transform="translate(134,346) scale(0.83333)" color="#24292b" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -4"/>
+          <path d="M12 2v2"/>
+          <path d="M9 12v9"/>
+          <path d="M15 12v9"/>
+          <path d="M5 16l4 -2"/>
+          <path d="M15 14l4 2"/>
+          <path d="M9 18h6"/>
+          <path d="M10 8v.01"/>
+          <path d="M14 8v.01"/>
+        </g>
+        <text x="144" y="394" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">AI assistant</text>
+        <text x="144" y="410" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">MCP client &middot; stdio</text>
+
+        <!-- Node: Target systems (external actor) -->
+        <rect x="1056" y="108" width="160" height="96" rx="6" fill="#f1f2ef"/>
+        <rect x="1056" y="108" width="160" height="96" rx="6" fill="rgba(36,41,43,0.03)" stroke="rgba(36,41,43,0.30)" stroke-width="1"/>
+        <g transform="translate(1126,124) scale(0.83333)" color="#24292b" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3"/>
+          <path d="M3 15a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3l0 -2"/>
+          <path d="M7 8l0 .01"/>
+          <path d="M7 16l0 .01"/>
+        </g>
+        <text x="1136" y="172" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Target systems</text>
+        <text x="1136" y="188" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">in-scope hosts</text>
+
+        <!-- Node: Capture & record -->
+        <rect x="480" y="88" width="320" height="72" rx="20" fill="#f1f2ef"/>
+        <rect x="480" y="88" width="320" height="72" rx="20" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="640" y="120" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Capture &amp; record</text>
+        <text x="640" y="136" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">MITM proxy &middot; browser &middot; flows</text>
+
+        <!-- Node: Intercept & rewrite -->
+        <rect x="480" y="184" width="320" height="72" rx="20" fill="#f1f2ef"/>
+        <rect x="480" y="184" width="320" height="72" rx="20" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="640" y="216" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Intercept &amp; rewrite</text>
+        <text x="640" y="232" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">hold &amp; edit &middot; RE2 match &amp; replace</text>
+
+        <!-- Node: Replay, fuzz & crawl -->
+        <rect x="480" y="280" width="320" height="72" rx="20" fill="#f1f2ef"/>
+        <rect x="480" y="280" width="320" height="72" rx="20" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="640" y="312" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Replay, fuzz &amp; crawl</text>
+        <text x="640" y="328" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">Repeater &middot; Intruder &middot; crawler</text>
+
+        <!-- Node: Case file & evidence -->
+        <rect x="480" y="376" width="320" height="72" rx="20" fill="#f1f2ef"/>
+        <rect x="480" y="376" width="320" height="72" rx="20" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="640" y="408" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Case file &amp; evidence</text>
+        <text x="640" y="424" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">baseline &middot; proof &middot; redacted export</text>
+
+        <!-- Node: Retest & verify (focal) -->
+        <rect x="480" y="472" width="320" height="72" rx="20" fill="#f1f2ef"/>
+        <rect x="480" y="472" width="320" height="72" rx="20" fill="rgba(12,110,90,0.10)" stroke="#0c6e5a" stroke-width="1"/>
+        <text x="640" y="504" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif" text-anchor="middle">Retest &amp; verify</text>
+        <text x="640" y="520" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="middle">record_retest &middot; operator verdict</text>
+
+        <!-- Legend strip -->
+        <line x1="64" y1="638" x2="1216" y2="638" stroke="rgba(36,44,41,0.10)" stroke-width="0.8"/>
+        <text x="64" y="658" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="64" y="668" width="18" height="12" rx="2" fill="rgba(92,102,99,0.10)" stroke="#606a66" stroke-width="1"/>
+        <text x="90" y="677" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Actor</text>
+
+        <rect x="160" y="668" width="22" height="12" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="190" y="677" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Use case</text>
+
+        <rect x="268" y="668" width="22" height="12" rx="6" fill="rgba(12,110,90,0.10)" stroke="#0c6e5a" stroke-width="1"/>
+        <text x="298" y="677" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Focal use case</text>
+
+        <rect x="404" y="668" width="22" height="12" rx="3" fill="rgba(36,41,43,0.02)" stroke="rgba(36,44,41,0.10)" stroke-width="0.8"/>
+        <text x="434" y="677" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">System boundary</text>
+
+        <line x1="556" y1="674" x2="584" y2="674" stroke="#5c6663" stroke-width="1.2"/>
+        <text x="592" y="677" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Actor participates</text>
+
+        <path d="M 720,674 H 732 A 8,8 0 0,1 748,674 H 760" fill="none" stroke="#5c6663" stroke-width="1.2"/>
+        <text x="768" y="677" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Bridge (no join)</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
