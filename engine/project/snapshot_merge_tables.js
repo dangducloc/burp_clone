@@ -22,7 +22,15 @@ const FLOW_TABLES = [
 	},
 	{
 		table: "passive_finding",
-		columns: ["ts_ms", "check_id", "severity", "title", "detail"],
+		columns: [
+			"ts_ms",
+			"check_id",
+			"severity",
+			"title",
+			"detail",
+			"signature_version",
+			"root_cause_key",
+		],
 	},
 	{
 		table: "browser_event",

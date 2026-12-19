@@ -8,16 +8,24 @@ import { findHeader, headerValues } from "../../http/model.js";
  *
  * Two rules keep the findings storable and meaningful:
  * - `detail` is unique per occurrence (the cookie index / header index is
- *   part of it), because the store keys findings by (flow, check, detail) —
+ *   part of it), because the store keys findings by (flow, check, detail) -
  *   two cookies with the same name must not collide.
  * - scheme-aware checks (HSTS, cookie `Secure`) only fire on https: they
  *   would be noise on a plain-HTTP lab response.
+ *
+ * Cross-flow dedupe (Stage 0.8): every finding also carries a
+ * `root_cause_key` — a stable, deterministic evidence key (header name,
+ * cookie name, leaking component) that groups occurrences across flows.
+ * The free-text `detail` stays per-occurrence provenance and never feeds
+ * the key.
  *
  * @typedef {Object} PassiveFinding
  * @property {string} id - stable check id, e.g. "cookie-missing-secure"
  * @property {"low" | "medium" | "high"} severity
  * @property {string} title
  * @property {string} detail - what was observed, safe to display
+ * @property {string} [root_cause_key] - stable group key for dedupe
+ * @property {number} [signature_version] - bumps when the key semantics change
  */
 
 /**
@@ -69,14 +77,16 @@ const VERSION_HEADERS = ["server", "x-powered-by", "x-aspnet-version"];
 /**
  * Body patterns that leak versions. Kept narrow: a browser User-Agent
  * (AppleWebKit/Chrome…) says nothing about the server, so it is not a
- * version disclosure.
+ * version disclosure. The name is the stable root-cause key part — the
+ * version digits themselves vary per deployment and must not.
+ * @type {Array<{ name: string, re: RegExp }>}
  */
 const VERSION_BODY_PATTERNS = [
-	/ PHP\/[\d.]+/,
-	/ Apache\/[\d.]+/,
-	/ nginx\/[\d.]+/,
-	/ Express\/[\d.]+/,
-	/ Tomcat\/[\d.]+/,
+	{ name: "php", re: / PHP\/[\d.]+/ },
+	{ name: "apache", re: / Apache\/[\d.]+/ },
+	{ name: "nginx", re: / nginx\/[\d.]+/ },
+	{ name: "express", re: / Express\/[\d.]+/ },
+	{ name: "tomcat", re: / Tomcat\/[\d.]+/ },
 ];
 
 /**
@@ -133,6 +143,9 @@ export function runPassiveChecks(res, bodyText = "", opts = {}) {
 				detail: isHtml
 					? "no such header on an HTML response"
 					: "no such header on the response",
+				// the missing header name IS the root cause
+				root_cause_key: `header:${check.name}`,
+				signature_version: 1,
 			});
 		}
 	}
@@ -141,7 +154,8 @@ export function runPassiveChecks(res, bodyText = "", opts = {}) {
 	cookies.forEach((value, index) => {
 		const cookie = parseSetCookie(value);
 		if (cookie === null) return;
-		// the index keeps the detail unique per occurrence
+		// the index keeps the detail unique per occurrence; the cookie NAME
+		// (not the index or value) is the stable root-cause key
 		const where = `cookie "${cookie.name}" (#${index + 1})`;
 		if (!cookie.attrs.includes("httponly")) {
 			findings.push({
@@ -149,6 +163,8 @@ export function runPassiveChecks(res, bodyText = "", opts = {}) {
 				severity: "medium",
 				title: "Cookie without HttpOnly",
 				detail: `${where} is readable from JavaScript`,
+				root_cause_key: `cookie:${cookie.name}`,
+				signature_version: 1,
 			});
 		}
 		if (scheme === "https" && !cookie.attrs.includes("secure")) {
@@ -157,6 +173,8 @@ export function runPassiveChecks(res, bodyText = "", opts = {}) {
 				severity: "medium",
 				title: "Cookie without Secure",
 				detail: `${where} may travel over plain HTTP`,
+				root_cause_key: `cookie:${cookie.name}`,
+				signature_version: 1,
 			});
 		}
 	});
@@ -169,19 +187,24 @@ export function runPassiveChecks(res, bodyText = "", opts = {}) {
 				severity: "low",
 				title: "Version disclosure in header",
 				detail: `${name}: ${value} (#${index + 1})`,
+				// which header leaks (not which version) is the root cause
+				root_cause_key: `header-version:${name}`,
+				signature_version: 1,
 			});
 		});
 	});
 
 	if (bodyText !== "") {
 		for (const pattern of VERSION_BODY_PATTERNS) {
-			const match = pattern.exec(bodyText);
+			const match = pattern.re.exec(bodyText);
 			if (match !== null) {
 				findings.push({
 					id: "version-disclosure-body",
 					severity: "low",
 					title: "Version disclosure in body",
 					detail: match[0],
+					root_cause_key: `body-version:${pattern.name}`,
+					signature_version: 1,
 				});
 				break;
 			}

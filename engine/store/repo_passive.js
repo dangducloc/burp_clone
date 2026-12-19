@@ -8,6 +8,8 @@
  * @property {"low" | "medium" | "high"} severity
  * @property {string} title
  * @property {string} detail
+ * @property {string} [root_cause_key] - stable group key (Stage 0.8)
+ * @property {number} [signature_version]
  */
 
 /**
@@ -29,8 +31,8 @@ export function savePassiveFindings(db, flowId, findings) {
 				flowId,
 			});
 			const insert = db.prepare(
-				`INSERT INTO passive_finding (flow_id, ts_ms, check_id, severity, title, detail)
-				 VALUES (@flowId, @tsMs, @checkId, @severity, @title, @detail)`,
+				`INSERT INTO passive_finding (flow_id, ts_ms, check_id, severity, title, detail, signature_version, root_cause_key)
+				 VALUES (@flowId, @tsMs, @checkId, @severity, @title, @detail, @signatureVersion, @rootCauseKey)`,
 			);
 			const tsMs = Date.now();
 			for (const f of findings) {
@@ -41,6 +43,10 @@ export function savePassiveFindings(db, flowId, findings) {
 					severity: f.severity,
 					title: f.title,
 					detail: f.detail,
+					// Stage 0.8: versioned root-cause signature for cross-flow
+					// dedupe; legacy findings without one group per check_id
+					signatureVersion: f.signature_version ?? 1,
+					rootCauseKey: f.root_cause_key ?? "",
 				});
 			}
 		},
@@ -58,6 +64,8 @@ export function savePassiveFindings(db, flowId, findings) {
  * @property {"low" | "medium" | "high"} severity
  * @property {string} title
  * @property {string} detail
+ * @property {number} signature_version
+ * @property {string} root_cause_key
  * @property {string} [host]
  * @property {string} [target]
  */
@@ -97,6 +105,88 @@ export function listPassiveFindings(db, opts = {}) {
 			f.ts_ms DESC, f.id DESC
 		LIMIT @limit OFFSET @offset`;
 	return /** @type {PassiveFindingRow[]} */ (db.prepare(sql).all(params));
+}
+
+/**
+ * @typedef {Object} PassiveGroupRow
+ * @property {string} check_id
+ * @property {number} signature_version
+ * @property {string} root_cause_key
+ * @property {"low" | "medium" | "high"} severity
+ * @property {string} title
+ * @property {number} occurrences - finding rows in the group
+ * @property {number} flows - distinct flows affected
+ * @property {number} first_seen_ms
+ * @property {number} last_seen_ms
+ */
+
+/**
+ * Cross-flow dedupe view (Stage 0.8): one row per versioned root-cause
+ * signature. Occurrence provenance stays in the finding rows — use
+ * {@link listPassiveGroupOccurrences} for the per-flow links of a group.
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ limit?: number, severity?: "low" | "medium" | "high" }} [opts]
+ * @returns {PassiveGroupRow[]}
+ */
+export function listPassiveFindingGroups(db, opts = {}) {
+	const limit = opts.limit ?? 200;
+	const where =
+		opts.severity !== undefined ? "WHERE f.severity = @severity" : "";
+	const sql = `SELECT f.check_id, f.signature_version, f.root_cause_key,
+			MAX(CASE f.severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END) AS sev_rank,
+			CAST(MAX(CASE f.severity WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END) AS TEXT) AS severity,
+			MIN(f.title) AS title,
+			COUNT(*) AS occurrences,
+			COUNT(DISTINCT f.flow_id) AS flows,
+			MIN(f.ts_ms) AS first_seen_ms,
+			MAX(f.ts_ms) AS last_seen_ms
+		FROM passive_finding f
+		${where}
+		GROUP BY f.check_id, f.signature_version, f.root_cause_key
+		ORDER BY sev_rank DESC, occurrences DESC, f.check_id ASC
+		LIMIT @limit`;
+	const rows = /** @type {any[]} */ (
+		db.prepare(sql).all({ limit, severity: opts.severity ?? null })
+	);
+	// map the numeric rank back to the severity vocabulary
+	const rankToSeverity = { 3: "high", 2: "medium", 1: "low" };
+	return rows.map((r) => ({
+		check_id: r.check_id,
+		signature_version: r.signature_version,
+		root_cause_key: r.root_cause_key,
+		severity: /** @type {"low" | "medium" | "high"} */ (
+			rankToSeverity[/** @type {1 | 2 | 3} */ (r.sev_rank)] ?? "low"
+		),
+		title: r.title,
+		occurrences: r.occurrences,
+		flows: r.flows,
+		first_seen_ms: r.first_seen_ms,
+		last_seen_ms: r.last_seen_ms,
+	}));
+}
+
+/**
+ * Per-flow occurrence provenance for one root-cause group, newest first.
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ checkId: string, signatureVersion: number, rootCauseKey: string, limit?: number }} group
+ * @returns {Array<{ flow_id: number, host: string, target: string, ts_ms: number, detail: string }>}
+ */
+export function listPassiveGroupOccurrences(db, group) {
+	const limit = group.limit ?? 100;
+	const sql = `SELECT f.flow_id, fl.host, fl.target, f.ts_ms, f.detail
+		FROM passive_finding f JOIN flow fl ON fl.id = f.flow_id
+		WHERE f.check_id = @checkId AND f.signature_version = @signatureVersion
+			AND f.root_cause_key = @rootCauseKey
+		ORDER BY f.ts_ms DESC, f.id DESC
+		LIMIT @limit`;
+	return /** @type {any[]} */ (
+		db.prepare(sql).all({
+			checkId: group.checkId,
+			signatureVersion: group.signatureVersion,
+			rootCauseKey: group.rootCauseKey,
+			limit,
+		})
+	);
 }
 
 /**

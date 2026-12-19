@@ -5,7 +5,9 @@ import {
 	getFlow,
 	getFlowBody,
 	listFlows,
+	listPassiveFindingGroups,
 	listPassiveFindings,
+	listPassiveGroupOccurrences,
 	listScopeRules,
 	listSitemapRows,
 	searchFlows,
@@ -232,15 +234,42 @@ export function registerReadTools(server, { db, blobStore }) {
 		"list_passive_findings",
 		{
 			title: "List passive findings",
-			description: "List stored passive-check findings, worst severity first.",
+			description:
+				"List stored passive-check findings, worst severity first. With grouped=true, returns one row per versioned root-cause signature (cross-flow dedupe) with per-flow occurrences.",
 			inputSchema: {
 				limit: z.number().int().min(1).max(10000).default(200),
 				offset: z.number().int().min(0).default(0),
 				check_id: z.string().max(64).optional(),
 				severity: z.enum(["low", "medium", "high"]).optional(),
+				grouped: z.boolean().optional(),
 			},
 		},
-		async ({ limit, offset, check_id, severity }) => {
+		async ({ limit, offset, check_id, severity, grouped }) => {
+			if (grouped === true) {
+				const groups = listPassiveFindingGroups(
+					db,
+					severity !== undefined ? { limit, severity } : { limit },
+				);
+				return {
+					content: [
+						{
+							type: "text",
+							text: JSON.stringify(
+								groups.map((g) => ({
+									...g,
+									occurrences: listPassiveGroupOccurrences(db, {
+										checkId: g.check_id,
+										signatureVersion: g.signature_version,
+										rootCauseKey: g.root_cause_key,
+									}),
+								})),
+								null,
+								2,
+							),
+						},
+					],
+				};
+			}
 			const findings = listPassiveFindings(db, {
 				limit,
 				offset,

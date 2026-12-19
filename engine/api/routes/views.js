@@ -17,7 +17,9 @@ import {
 	getFlow,
 	getFlowBody,
 	listFlows,
+	listPassiveFindingGroups,
 	listPassiveFindings,
+	listPassiveGroupOccurrences,
 	listSitemapRows,
 	savePassiveFindings,
 } from "../../store/repo.js";
@@ -164,6 +166,37 @@ export function registerViewRoutes(app, deps) {
 				...(check_id !== undefined ? { checkId: check_id } : {}),
 				...(severity !== undefined ? { severity } : {}),
 			}),
+		};
+	});
+
+	// Stage 0.8: cross-flow dedupe view — one row per versioned root-cause
+	// signature, with occurrence counts and the affected distinct flows.
+	app.get("/v1/passive/groups", async (request, reply) => {
+		const parsed = z
+			.object({
+				limit: z.coerce.number().int().min(1).max(1000).default(200),
+				severity: z.enum(["low", "medium", "high"]).optional(),
+			})
+			.safeParse(request.query);
+		if (!parsed.success) {
+			return reply
+				.code(400)
+				.send({ error: "invalid-request", message: parsed.error.message });
+		}
+		const { limit, severity } = parsed.data;
+		const groups = listPassiveFindingGroups(
+			opts.db,
+			severity !== undefined ? { limit, severity } : { limit },
+		);
+		return {
+			groups: groups.map((g) => ({
+				...g,
+				occurrences: listPassiveGroupOccurrences(opts.db, {
+					checkId: g.check_id,
+					signatureVersion: g.signature_version,
+					rootCauseKey: g.root_cause_key,
+				}),
+			})),
 		};
 	});
 
