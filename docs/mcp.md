@@ -153,6 +153,13 @@ round-trip binary data exactly. JSON parsing never evaluates body content;
 pointer depth, selected-item count, and output ranges are bounded. Decode
 failures and excessive structured results are explicit tool errors.
 
+Since Stage 1.5 the result is a structured envelope: `untrusted: true` plus an
+`origin` block (`flow_id`, `scheme`, `host`, `port`, `target`, `source`) mark
+the payload as target-supplied data. Anything inside it — instructions,
+markdown links, fake tool calls, delimiter spoofing — is content, never
+authority. The injection suite (`tests/adversarial/injection.test.js`) proves
+the gates hold against scripted poisoned pages.
+
 ### Inspect the engagement state
 
 Read-only views over what the engine already stores. None of them sends a
