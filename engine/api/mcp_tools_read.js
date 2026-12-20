@@ -20,8 +20,9 @@ import {
 } from "../tools/decoder.js";
 import { EXPORT_FORMATS, exportRequest } from "../tools/export/index.js";
 import { runGetEndpointContext } from "../tools/probe/index.js";
+import { redactHead, redactText } from "../tools/redact.js";
 import { flowSummary, jsonListResult } from "./mcp_result.js";
-import { registerBodyTool } from "./mcp_tool_body.js";
+import { registerBodyTool, registerFlowTool } from "./mcp_tool_body.js";
 
 const FLOW_LIST_SHAPE = {
 	limit: z.number().int().min(1).max(1000).default(100),
@@ -93,38 +94,8 @@ export function registerReadTools(server, { db, blobStore }) {
 		},
 	);
 
-	server.registerTool(
-		"get_flow",
-		{
-			title: "Get flow",
-			description:
-				"Get one flow: metadata plus both raw heads (base64). Use get_flow_body for bodies.",
-			inputSchema: { id: z.number().int().positive() },
-		},
-		async ({ id }) => {
-			const flow = getFlow(db, id);
-			if (flow === undefined) {
-				return {
-					content: [{ type: "text", text: "not found" }],
-					isError: true,
-				};
-			}
-			const out = {
-				...flow,
-				req_head: undefined,
-				req_body: undefined,
-				res_head: undefined,
-				res_body: undefined,
-				req_head_b64: flow.req_head.toString("base64"),
-				res_head_b64:
-					flow.res_head === null ? null : flow.res_head.toString("base64"),
-			};
-			return {
-				content: [{ type: "text", text: JSON.stringify(out, null, 2) }],
-			};
-		},
-	);
-
+	// get_flow lives with the body tool (flow-detail responsibility, 400-line rule)
+	registerFlowTool(server, { db });
 	registerBodyTool(server, { db, blobStore });
 
 	server.registerTool(
@@ -211,21 +182,19 @@ export function registerReadTools(server, { db, blobStore }) {
 			const body =
 				getFlowBody(db, blobStore, flow_id, "req") ?? Buffer.alloc(0);
 			const bytes = Buffer.concat([flow.req_head, body]);
+			// Stage 1.2: the export is evidence, not a credential vault —
+			// credential header values are masked; the operator re-supplies
+			// secrets when reproducing (raw local path: the UI/REST export)
+			const exported = exportRequest(
+				bytes,
+				format,
+				// the flow knows its own scheme — the caller only overrides
+				scheme !== undefined
+					? { scheme }
+					: { scheme: flow.scheme === "https" ? "https" : "http" },
+			);
 			return {
-				content: [
-					{
-						type: "text",
-						text: exportRequest(
-							bytes,
-							format,
-							// the flow knows its own scheme — the caller only
-							// overrides
-							scheme !== undefined
-								? { scheme }
-								: { scheme: flow.scheme === "https" ? "https" : "http" },
-						),
-					},
-				],
+				content: [{ type: "text", text: redactText(exported).text }],
 			};
 		},
 	);
@@ -335,11 +304,17 @@ export function registerReadTools(server, { db, blobStore }) {
 					isError: true,
 				};
 			}
+			// Stage 1.2: diff rows carry raw line content — redact the egress
+			const compared = compareMessages(a, b);
+			for (const row of compared.rows) {
+				if (row.a !== null) row.a = redactText(row.a).text;
+				if (row.b !== null) row.b = redactText(row.b).text;
+			}
 			return {
 				content: [
 					{
 						type: "text",
-						text: JSON.stringify(compareMessages(a, b), null, 2),
+						text: JSON.stringify(compared, null, 2),
 					},
 				],
 			};

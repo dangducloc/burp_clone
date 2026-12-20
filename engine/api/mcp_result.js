@@ -3,6 +3,13 @@
 // MCP distinguishes protocol failures from tool failures: a tool-level
 // failure answers with a normal result and `isError: true`, so the client
 // can show the message without losing the session.
+//
+// Stage 1.2 (secret boundary): every string field MCP returns passes the
+// redaction pipeline — the inventory in docs/egress.md classifies each
+// surface. Raw wire bytes stay trusted-local (UI/REST); MCP egress is
+// redacted evidence.
+
+import { redactText } from "../tools/redact.js";
 
 /**
  * A successful tool result carrying a JSON payload.
@@ -68,6 +75,9 @@ export function flowSummary(flow) {
 	const out = {};
 	const source = /** @type {Record<string, unknown>} */ (flow);
 	for (const field of FLOW_SUMMARY_FIELDS) out[field] = source[field];
+	// target carries the query string — token-shaped query params are secret
+	// shapes (Stage 1.2 inventory: list_flows/search_flows/get_sitemap target)
+	if (typeof out.target === "string") out.target = redactText(out.target).text;
 	return out;
 }
 

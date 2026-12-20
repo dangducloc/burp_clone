@@ -13,7 +13,18 @@ import {
 	getCase,
 	recordCaseRetest,
 } from "../cases/service.js";
+import { redactText, redactValue } from "../tools/redact.js";
 import { errorResult, jsonResult } from "./mcp_result.js";
+
+/**
+ * Stage 1.2: case bundles are egress — the linked evidence rows carry flow
+ * targets (query tokens are secret shapes) and operator notes. Deep-redact
+ * every string; shapes and numbers pass through untouched.
+ * @param {unknown} value
+ */
+function caseEgress(value) {
+	return jsonResult(redactValue(value));
+}
 
 /** @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx */
 export function registerCaseTools(server, { db, blobStore, hooks }) {
@@ -41,7 +52,7 @@ export function registerCaseTools(server, { db, blobStore, hooks }) {
 			baseline_flow_id,
 		}) => {
 			try {
-				return jsonResult(
+				return caseEgress(
 					createCase(db, {
 						title,
 						summary,
@@ -76,7 +87,7 @@ export function registerCaseTools(server, { db, blobStore, hooks }) {
 		},
 		async ({ case_id, kind, evidence_id, role, note }) => {
 			try {
-				return jsonResult(
+				return caseEgress(
 					attachCaseEvidence(db, {
 						caseId: case_id,
 						kind,
@@ -104,7 +115,7 @@ export function registerCaseTools(server, { db, blobStore, hooks }) {
 			const bundle = getCase(db, case_id);
 			return bundle === undefined
 				? errorResult("case not found")
-				: jsonResult(bundle);
+				: caseEgress(bundle);
 		},
 	);
 
@@ -128,19 +139,31 @@ export function registerCaseTools(server, { db, blobStore, hooks }) {
 		},
 		async ({ case_id, baseline_flow_id, raw_b64, scheme, port, verdict }) => {
 			try {
-				return jsonResult(
-					await recordCaseRetest(db, blobStore, {
-						caseId: case_id,
-						baselineFlowId: baseline_flow_id,
-						raw: Buffer.from(raw_b64, "base64"),
-						scheme,
-						port,
-						verdict,
-						source: "agent",
-						actor: "agent",
-						...(hooks === undefined ? {} : { hooks }),
-					}),
-				);
+				const result = await recordCaseRetest(db, blobStore, {
+					caseId: case_id,
+					baselineFlowId: baseline_flow_id,
+					raw: Buffer.from(raw_b64, "base64"),
+					scheme,
+					port,
+					verdict,
+					source: "agent",
+					actor: "agent",
+					...(hooks === undefined ? {} : { hooks }),
+				});
+				// Stage 1.2: res_b64 is egress — redact lossless-text slices
+				// (a binary response passes through byte-exact, like
+				// get_flow_body's fidelity mode). The REST retest path stays
+				// raw: trusted-local.
+				const resRaw = Buffer.from(result.res_b64, "base64");
+				const asText = resRaw.toString("utf8");
+				const data = Buffer.from(asText, "utf8").equals(resRaw)
+					? Buffer.from(redactText(asText).text, "utf8").toString("base64")
+					: result.res_b64;
+				return jsonResult({
+					...result,
+					case: redactValue(result.case),
+					res_b64: data,
+				});
 			} catch (err) {
 				return errorResult(err instanceof Error ? err.message : String(err));
 			}

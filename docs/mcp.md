@@ -489,6 +489,12 @@ request path:
 - `crawl_target` uses the same scope-enforced sender and records its flows;
   every attempt consumes the run's network budget and produces a
   `network-request` audit entry.
+- **Secret boundary (Stage 1.2):** MCP output is redacted evidence — credential
+  values, tokens, password-like fields, PANs and provider keys are masked
+  before anything leaves the engine. The full tool×field inventory, the
+  redaction policy and the residual risks live in
+  [docs/egress.md](./egress.md); `tests/secret-boundary.test.js` proves zero
+  hits across every surface, and `pnpm scan:secrets` scans the shareable docs.
 
 These guarantees do not replace engagement authorization. Scope defines the
 technical boundary; the operator must still ensure that testing the selected

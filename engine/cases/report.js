@@ -1,9 +1,20 @@
 // Deterministic, metadata-only Case Files Markdown. Raw bodies, headers,
 // cookies and DOM values never enter the report; hashes prove byte identity.
+// Stage 1.2: the metadata that DOES enter (targets, paths, page URLs) is
+// redacted before escaping — query tokens and secret shapes stay out.
 import { createHash } from "node:crypto";
 import { flowMessage } from "../api/rest_serialize.js";
 import { getFlow } from "../store/repo.js";
 import { compareMessages } from "../tools/comparer.js";
+import { redactText } from "../tools/redact.js";
+
+/**
+ * redact + escape a dynamic string for the report.
+ * @param {unknown} value
+ */
+function rd(value) {
+	return md(redactText(String(value ?? "")).text);
+}
 
 /** @param {unknown} value */
 function md(value) {
@@ -56,7 +67,7 @@ function hashLine(db, blobStore, flow, side) {
 export function exportCaseMarkdown(db, blobStore, bundle) {
 	const investigation = bundle.investigation;
 	const lines = [
-		`# ${md(investigation.title)}`,
+		`# ${rd(investigation.title)}`,
 		"",
 		`- Severity: **${md(investigation.severity)}**`,
 		`- Status: **${md(investigation.status)}**`,
@@ -66,15 +77,15 @@ export function exportCaseMarkdown(db, blobStore, bundle) {
 		"",
 		"## Summary",
 		"",
-		md(investigation.summary || "(none)"),
+		rd(investigation.summary || "(none)"),
 		"",
 		"## Remediation",
 		"",
-		md(investigation.remediation || "(none)"),
+		rd(investigation.remediation || "(none)"),
 		"",
 		"## Notes",
 		"",
-		md(investigation.notes || "(none)"),
+		rd(investigation.notes || "(none)"),
 		"",
 		"## Evidence timeline",
 		"",
@@ -89,20 +100,20 @@ export function exportCaseMarkdown(db, blobStore, bundle) {
 			lines.push("- Evidence row is missing.");
 		} else if (link.kind === "flow") {
 			lines.push(
-				`- Flow #${evidence.id}: ${md(evidence.method)} ${md(evidence.scheme)}://${md(evidence.host)}:${evidence.port}${md(evidence.target)}`,
+				`- Flow #${evidence.id}: ${md(evidence.method)} ${md(evidence.scheme)}://${md(evidence.host)}:${evidence.port}${rd(evidence.target)}`,
 				`- Recorded: ${iso(evidence.ts_ms)}; status=${md(evidence.status ?? evidence.state)}; parent=${md(evidence.parent_flow_id ?? "none")}`,
 				hashLine(db, blobStore, evidence, "req"),
 				hashLine(db, blobStore, evidence, "res"),
 			);
 		} else if (link.kind === "oast_interaction") {
 			lines.push(
-				`- Callback #${evidence.id}: ${md(evidence.method)} ${md(evidence.path)}`,
+				`- Callback #${evidence.id}: ${md(evidence.method)} ${rd(evidence.path)}`,
 				`- Received: ${iso(evidence.ts_ms)}; remote=${md(evidence.remote_addr)}; stored=${evidence.body_len} B; truncated=${evidence.truncated === 1 ? "yes" : "no"}`,
 			);
 		} else if (link.kind === "dom_sink_event") {
 			lines.push(
-				`- DOM sink #${evidence.id}: ${md(evidence.sink)} on ${md(evidence.target)}`,
-				`- Page: ${md(evidence.page_url)}; flow=${md(evidence.flow_id ?? "unlinked")}`,
+				`- DOM sink #${evidence.id}: ${md(evidence.sink)} on ${rd(evidence.target)}`,
+				`- Page: ${rd(evidence.page_url)}; flow=${md(evidence.flow_id ?? "unlinked")}`,
 			);
 		} else if (link.kind === "passive_finding") {
 			lines.push(
@@ -111,7 +122,7 @@ export function exportCaseMarkdown(db, blobStore, bundle) {
 			);
 		} else if (link.kind === "repeater_poc") {
 			lines.push(
-				`- POC #${evidence.id}: ${md(evidence.name)} ${md(evidence.method)} ${md(evidence.target)}`,
+				`- POC #${evidence.id}: ${md(evidence.name)} ${md(evidence.method)} ${rd(evidence.target)}`,
 				`- Claimed: ${evidence.claimed_at === null ? "pending" : iso(evidence.claimed_at)}`,
 			);
 		}

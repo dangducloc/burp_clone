@@ -20,6 +20,7 @@ import {
 	runWithExecutionContext,
 } from "../../pipeline/execution.js";
 import { addAuditEntry } from "../../store/repo.js";
+import { redactText, redactValue } from "../../tools/redact.js";
 import { errorResult, jsonResult } from "../mcp_result.js";
 import { buildFacadeDoc } from "./facade_doc.js";
 import { createMirrorClient } from "./mirror.js";
@@ -187,6 +188,16 @@ export function registerCodeModeTools(server, { db, blobStore, codeMode }) {
 				if (out.spawn_failed === true) {
 					return errorResult(out.error ?? "code mode failed to start");
 				}
+				// Stage 1.2: everything leaving the child is egress — the
+				// script can echo tool results (redacted upstream, but the
+				// script may also construct secrets). Redact every string:
+				// the result value, the error, and the log lines.
+				/** @type {Set<string>} */
+				const redactedKinds = new Set();
+				const safeValue = redactValue(out.value, redactedKinds);
+				const safeError =
+					out.error === undefined ? undefined : redactText(out.error).text;
+				const safeLogs = out.logs.map((line) => redactText(line).text);
 
 				// every run leaves one entry; each send keeps its own mcp-send
 				addAuditEntry(db, {
@@ -205,9 +216,12 @@ export function registerCodeModeTools(server, { db, blobStore, codeMode }) {
 				});
 				return jsonResult({
 					ok: out.ok,
-					...(out.error !== undefined ? { error: out.error } : {}),
-					result: resultFieldFor(out.value, caps.maxOutputBytes),
-					logs: out.logs,
+					...(safeError !== undefined ? { error: safeError } : {}),
+					result: resultFieldFor(safeValue, caps.maxOutputBytes),
+					...(redactedKinds.size > 0
+						? { redacted: [...redactedKinds].sort() }
+						: {}),
+					logs: safeLogs,
 					stats: out.stats,
 				});
 			} finally {

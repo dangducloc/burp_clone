@@ -13,9 +13,11 @@
 // and the audit log apply exactly as they do for a raw request.
 import { z } from "zod";
 import { parseRequest, resolveTarget } from "../http/parser.js";
+import { syncContentLength } from "../http/serializer.js";
 import { matchScope } from "../pipeline/scope.js";
 import { listScopeRules } from "../store/repo.js";
 import { previewOf, resolveSendRequest } from "../tools/probe/index.js";
+import { redactHead, redactText } from "../tools/redact.js";
 import { errorResult, jsonResult } from "./mcp_result.js";
 
 /**
@@ -116,17 +118,39 @@ export function registerMutateTools(server, { db, blobStore }) {
 				target === null
 					? false
 					: matchScope(listScopeRules(db), target.host, path);
+			// Stage 1.2 (secret boundary): the returned bytes ARE egress. The
+			// recorded request may carry credential headers (captured traffic)
+			// and a set_form may carry password fields — mask the secret
+			// shapes, re-sync Content-Length, and say so. Full-fidelity
+			// authenticated mutation is the Stage 4 handle path; the operator
+			// UI/REST keeps raw bytes trusted-local.
+			const head = redactHead(resolved.raw.subarray(0, req.headEnd));
+			const redactedBody = redactText(
+				resolved.raw.subarray(req.headEnd).toString("latin1"),
+			);
+			const egressBytes = syncContentLength(
+				Buffer.concat([head.head, Buffer.from(redactedBody.text, "latin1")]),
+			);
+			const credentialRedacted = head.redacted || redactedBody.kinds.length > 0;
 			return jsonResult({
-				request_b64: resolved.raw.toString("base64"),
+				request_b64: egressBytes.toString("base64"),
+				...(credentialRedacted
+					? {
+							credential_headers_redacted: true,
+							note: "secret shapes masked on egress (Stage 1.2) — an authenticated mutation completes through the operator UI or the Stage 4 handle path, not through these bytes",
+						}
+					: {}),
 				method: req.method ?? "GET",
 				host,
-				target: path,
+				target: redactText(path).text,
 				scheme: resolved.scheme,
 				port: resolved.port ?? null,
 				// the scope of the RESULT, not of the baseline it came from
 				in_scope: inScope,
 				source_flow_id: resolved.sourceFlowId ?? flow_id,
-				preview: previewOf(resolved.raw, {
+				// the preview comes from the EGRESS bytes — a query token in
+				// the target stays masked here too
+				preview: previewOf(egressBytes, {
 					scheme: resolved.scheme,
 					port: resolved.port,
 				}),

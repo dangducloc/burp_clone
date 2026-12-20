@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { decodedBody, FLOW_VIEW_MAX_OUTPUT_LENGTH } from "../http/flow_view.js";
 import { getFlow, getFlowBody } from "../store/repo.js";
+import { redactHead, redactText } from "../tools/redact.js";
 import { errorResult, jsonResult } from "./mcp_result.js";
 
 const MAX_RANGE_BYTES = 64 * 1024;
@@ -62,6 +63,56 @@ function assertJsonBudget(value) {
 }
 
 /**
+ * get_flow — the flow-detail view (moved here from mcp_tools_read.js by the
+ * Stage 1.2 secret boundary work: flow-detail tools live in this file).
+ * @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server
+ * @param {{ db: import("better-sqlite3").Database }} ctx
+ */
+export function registerFlowTool(server, { db }) {
+	server.registerTool(
+		"get_flow",
+		{
+			title: "Get flow",
+			description:
+				"Get one flow: metadata plus both heads (base64) with credential header values redacted on egress (Stage 1.2; the trusted-local UI/REST path keeps raw bytes). Use get_flow_body for bodies.",
+			inputSchema: { id: z.number().int().positive() },
+		},
+		async ({ id }) => {
+			const flow = getFlow(db, id);
+			if (flow === undefined) {
+				return {
+					content: [{ type: "text", text: "not found" }],
+					isError: true,
+				};
+			}
+			// Stage 1.2: heads leave as redacted evidence — credential header
+			// values are masked; the stored raw bytes are untouched
+			const reqHead = redactHead(flow.req_head);
+			const resHead = flow.res_head === null ? null : redactHead(flow.res_head);
+			const out = {
+				...flow,
+				req_head: undefined,
+				req_body: undefined,
+				res_head: undefined,
+				res_body: undefined,
+				req_head_b64: reqHead.head.toString("base64"),
+				res_head_b64: resHead === null ? null : resHead.head.toString("base64"),
+				...(reqHead.redacted || resHead?.redacted
+					? { credential_headers_redacted: true }
+					: {}),
+			};
+			out.target = redactText(String(out.target ?? "")).text;
+			if (typeof out.notes === "string") {
+				out.notes = redactText(out.notes).text;
+			}
+			return {
+				content: [{ type: "text", text: JSON.stringify(out, null, 2) }],
+			};
+		},
+	);
+}
+
+/**
  * @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server
  * @param {{ db: import("better-sqlite3").Database, blobStore: import("../store/blobs.js").BlobStore | null }} ctx
  */
@@ -118,6 +169,27 @@ export function registerBodyTool(server, { db, blobStore }) {
 					);
 				}
 				const slice = view.subarray(offset, offset + length);
+				// Stage 1.2: body text leaves redacted (secret shapes masked).
+				// base64 mode redacts only lossless-text slices — a binary
+				// slice (image, archive) passes through byte-exact, which is
+				// its documented fidelity contract.
+				/** @type {string[] | undefined} */
+				let redactionKinds;
+				let data;
+				if (encoding === "base64") {
+					const asText = slice.toString("utf8");
+					if (Buffer.from(asText, "utf8").equals(slice)) {
+						const redacted = redactText(asText);
+						redactionKinds = redacted.kinds;
+						data = Buffer.from(redacted.text, "utf8").toString("base64");
+					} else {
+						data = slice.toString("base64");
+					}
+				} else {
+					const redacted = redactText(slice.toString("utf8"));
+					redactionKinds = redacted.kinds;
+					data = redacted.text;
+				}
 				return jsonResult({
 					id,
 					side,
@@ -132,9 +204,12 @@ export function registerBodyTool(server, { db, blobStore }) {
 						scheme: flow.scheme,
 						host: flow.host,
 						port: flow.port,
-						target: flow.target,
+						target: redactText(flow.target).text,
 						source: flow.source,
 					},
+					...(redactionKinds !== undefined && redactionKinds.length > 0
+						? { redacted: redactionKinds }
+						: {}),
 					view: json_pointer === undefined ? "decoded" : "json",
 					...(json_pointer !== undefined ? { json_pointer } : {}),
 					encoding,
@@ -142,10 +217,7 @@ export function registerBodyTool(server, { db, blobStore }) {
 					total_bytes: view.length,
 					returned_bytes: slice.length,
 					truncated: offset > 0 || offset + slice.length < view.length,
-					data:
-						encoding === "base64"
-							? slice.toString("base64")
-							: slice.toString("utf8"),
+					data,
 				});
 			} catch (err) {
 				return errorResult(
