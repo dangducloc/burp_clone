@@ -87,7 +87,7 @@ export const CODE_MODE_DEFAULTS = {
 export async function runScript(opts) {
 	const started = Date.now();
 	const cwd = mkdtempSync(join(tmpdir(), "bc-code-"));
-	const [execPath, childArgs, spawnOpts] = spawnSpec(cwd);
+	const [execPath, childArgs, spawnOpts] = codeModeSpawnSpec(cwd);
 	const child = spawn(execPath, childArgs, spawnOpts);
 
 	return await new Promise((resolve) => {
@@ -335,11 +335,13 @@ export async function runScript(opts) {
  * The sandbox runs on the pinned Node with the process-level permission
  * model (no fs, no child processes, no worker threads even if the vm is
  * escaped) and code generation disabled (eval/new Function throw, closing
- * the `(function(){}).constructor` escape).
+ * the `(function(){}).constructor` escape). Exported for the containment
+ * tests (tests/code-mode-escape.test.js): the flags and the clean env are
+ * part of the Stage 1.6 contract, not an implementation detail.
  * @param {string} cwd
  * @returns {[string, string[], import("node:child_process").SpawnOptions]}
  */
-function spawnSpec(cwd) {
+export function codeModeSpawnSpec(cwd) {
 	/** @type {Record<string, string>} */
 	const env = { PATH: process.env.PATH ?? "" };
 	if (process.platform === "win32") {
