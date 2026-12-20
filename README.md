@@ -122,6 +122,18 @@ clients integrate through MCP instead.
   and the UI shell carries a strict CSP.
 - **Passive checks** — read-only checks for missing security headers, unsafe
   cookies, and version disclosure. They never send traffic.
+- **Operator kill switch** — `bc control freeze|thaw` (or
+  `POST/DELETE /v1/control/freeze`, operator credential only): `network`
+  refuses agent/automation sends, `global` refuses every engine send
+  (proxy, OAST replies, Intruder included). In-flight work is cut with an
+  exact cut list; the freeze persists across engine restarts, and no MCP
+  tool can lift it.
+- **Tamper-evident audit** — every audit entry is hash-chained (`seq`,
+  `prev_hash`, `entry_hash`). `GET /v1/audit/verify` reports the first
+  broken entry; `POST /v1/audit/checkpoint` signs the chain head with an
+  operator-held Ed25519 key (`BC_AUDIT_KEY_PATH`) and anchors it outside
+  the database (`BC_AUDIT_ANCHOR_PATH`). Edits, deletes, truncation and
+  recomputation against the last trusted checkpoint are detected.
 - **Export and project storage** — curl/Python export plus project snapshot
   save/restore, WAL-safe restore, compaction, retention pruning, and blob GC.
 

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
+import { chainAuditLog } from "./audit_chain.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, "migrations");
@@ -102,6 +103,10 @@ const MIGRATIONS_DIR = join(__dirname, "migrations");
  * @property {string | null} approved_by
  * @property {string | null} confirmed_hash
  * @property {number | null} flow_id
+ * @property {number | null} seq - chain position (Stage 1.3; null only on a
+ *   legacy row before the one-time backfill runs at open)
+ * @property {string | null} prev_hash
+ * @property {string | null} entry_hash
  */
 
 /**
@@ -188,6 +193,9 @@ export function openDb(dbPath, dir = MIGRATIONS_DIR) {
 		const latest = latestMigrationVersion(dir);
 		if (typeof version !== "number" || version < latest) throw err;
 	}
+	// Stage 1.3: a log written before the hash chain existed is chained once,
+	// here, in one transaction (idempotent — a chained log is a no-op)
+	chainAuditLog(db);
 	return db;
 }
 
@@ -203,6 +211,8 @@ function latestMigrationVersion(dir = MIGRATIONS_DIR) {
 }
 
 export * from "../cases/repo.js";
+export * from "./audit_anchor.js";
+export * from "./audit_chain.js";
 export * from "./repo_events.js";
 export * from "./repo_flow_summary.js";
 export * from "./repo_flows.js";

@@ -10,6 +10,7 @@
  * @property {import("../../tools/macro/manager.js").MacroManager} macros
  */
 
+export { registerAuditRoutes } from "./audit.js";
 export { registerAuthzRoutes } from "./authz.js";
 export { registerBrowserRoutes } from "./browser.js";
 export { registerCaseRoutes } from "./cases.js";

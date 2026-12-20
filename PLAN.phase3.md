@@ -1,6 +1,6 @@
 # Burpclone Phase 3 — Accountable Autonomy
 
-**Date:** 2026-12-19 · **Status:** Stage 0 complete (Gate 3A met 2026-12-20: 0.1–0.8 shipped, 623/623 tests, lint/typecheck clean, `docs/demos/mcp-tools-verify.mjs` 28/28 through the bridge topology); Stage 1 next
+**Date:** 2026-12-19 · **Status:** Stage 0 complete (Gate 3A met 2026-12-20: 0.1–0.8 shipped, 623/623 tests, lint/typecheck clean, `docs/demos/mcp-tools-verify.mjs` 28/28 through the bridge topology). Stage 1 in progress: 1.4 kill switch + 1.3 tamper-evident audit shipped 2026-12-20 (649/649 tests); 1.1/1.2/1.5/1.6/1.7 next
 **Supersedes:** nothing; `PLAN.md` and `PLAN.phase2.md` remain the delivery history
 **Direction:** make conclusions evidence-grade and let a bounded agent run the investigation-to-attack chain inside an operator-approved contract — without turning the tool into an unattended exploit runner.
 

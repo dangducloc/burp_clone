@@ -28,6 +28,11 @@ export const SNAPSHOT_TABLE_POLICY = {
 		reason:
 			"operator runtime state — a restored/merged project starts unfrozen",
 	},
+	audit_checkpoint: {
+		policy: "exclude",
+		reason:
+			"session-local anchor mirror — the anchor file travels outside the snapshot",
+	},
 	flow_fts: { policy: "rebuild", reason: "derived from flow_text" },
 	investigation: { policy: "merge_new_ids", reason: "Case Files" },
 	evidence_link: { policy: "merge_remap_evidence", reason: "Case Files" },

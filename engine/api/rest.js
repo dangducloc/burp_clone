@@ -8,6 +8,7 @@ import { registerApiAuth } from "./auth.js";
 import { registerMcpHttpRoute } from "./mcp_http.js";
 import { DEFAULT_BODY_LIMIT } from "./rest_schemas.js";
 import {
+	registerAuditRoutes,
 	registerAuthzRoutes,
 	registerBrowserRoutes,
 	registerCaseRoutes,
@@ -125,6 +126,7 @@ export function createApiApp(opts) {
 		registerBrowserRoutes(app, deps);
 		registerCaseRoutes(app, deps);
 		registerControlRoutes(app, deps);
+		registerAuditRoutes(app, deps);
 		registerAuthzRoutes(app, deps);
 		registerDiscoveryRoutes(app, deps);
 		registerRulesRoutes(app, deps);

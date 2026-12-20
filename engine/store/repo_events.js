@@ -6,6 +6,8 @@
 /** @typedef {import("./repo.js").AuditRow} AuditRow */
 /** @typedef {import("./repo.js").ScopeRuleRow} ScopeRuleRow */
 
+import { appendAuditEntry } from "./audit_chain.js";
+
 /**
  * @typedef {Object} AuditEntry
  * @property {"user" | "agent" | "system"} actor
@@ -19,27 +21,15 @@
  */
 
 /**
+ * Appends one audit entry — hash-chained (Stage 1.3): seq/prev_hash/
+ * entry_hash are computed and committed in one writer transaction
+ * (audit_chain.js). The signature and call sites are unchanged.
  * @param {import("better-sqlite3").Database} db
  * @param {AuditEntry} entry
  * @returns {number} the new audit_log id
  */
 export function addAuditEntry(db, entry) {
-	const info = db
-		.prepare(
-			`INSERT INTO audit_log (ts_ms, actor, action, params, result_summary, approved_by, confirmed_hash, flow_id)
-			 VALUES (@tsMs, @actor, @action, @params, @resultSummary, @approvedBy, @confirmedHash, @flowId)`,
-		)
-		.run({
-			tsMs: entry.tsMs ?? Date.now(),
-			actor: entry.actor,
-			action: entry.action,
-			params: entry.params ?? "{}",
-			resultSummary: entry.resultSummary ?? "",
-			approvedBy: entry.approvedBy ?? null,
-			confirmedHash: entry.confirmedHash ?? null,
-			flowId: entry.flowId ?? null,
-		});
-	return Number(info.lastInsertRowid);
+	return appendAuditEntry(db, entry);
 }
 
 /**
