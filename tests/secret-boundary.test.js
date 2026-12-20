@@ -19,7 +19,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createMcpServer } from "../engine/api/mcp_server.js";
-import { sendRaw } from "../engine/pipeline/sender.js";
 import { exportProjectSnapshot } from "../engine/project/snapshot.js";
 import { openSnapshot } from "../engine/project/snapshot_io.js";
 import {
@@ -112,7 +111,7 @@ async function secretOrigin() {
 		ref: SECRETS.internal,
 		link: `https://cdn.example/x?token=${SECRETS.queryToken}`,
 	});
-	const server = http.createServer((req, res) => {
+	const server = http.createServer((_req, res) => {
 		res.writeHead(200, {
 			"content-type": "application/json",
 			"content-length": Buffer.byteLength(body),

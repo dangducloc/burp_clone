@@ -20,7 +20,7 @@ import {
 } from "../tools/decoder.js";
 import { EXPORT_FORMATS, exportRequest } from "../tools/export/index.js";
 import { runGetEndpointContext } from "../tools/probe/index.js";
-import { redactHead, redactText } from "../tools/redact.js";
+import { redactText } from "../tools/redact.js";
 import { flowSummary, jsonListResult } from "./mcp_result.js";
 import { registerBodyTool, registerFlowTool } from "./mcp_tool_body.js";
 
