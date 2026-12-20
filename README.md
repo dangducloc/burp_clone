@@ -159,7 +159,7 @@ second time.
 
 ## MCP integration
 
-`bc mcp` exposes **34 tools** over stdio:
+`bc mcp` exposes **35 tools** over stdio:
 
 - 11 tools to read stored flows, bodies, sitemap entries, scopes, and passive
   findings.
@@ -173,6 +173,9 @@ second time.
 - `run_code` and `get_code_api` for code mode.
 - Case Files tools to create investigations, attach evidence, record explicit retests, and export redacted Markdown.
 - Browser-backed SPA discovery and authorization matrix tools for explicit, bounded follow-up work.
+- `list_role_profiles` for named role profiles: the authorization matrix
+  references roles by name, the engine resolves their encrypted credential
+  headers at send time, and values never appear in any output.
 
 Every send uses the shared engine sender, so scope enforcement, flow recording,
 and audit logging are identical to the web UI's behavior.

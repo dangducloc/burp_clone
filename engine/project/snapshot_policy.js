@@ -1,7 +1,10 @@
 // Snapshot transport versioning and merge policy. The manifest is metadata,
 // not authority: table names and transformations remain hardcoded in code.
 
-export const SNAPSHOT_FORMAT_VERSION = 2;
+// v3 (Stage 1.7): role profiles join the policy. Imports of v0–v2 snapshots
+// stay compatible — a snapshot older than role_profile legitimately lacks the
+// table and imports as zero roles (the operator re-configures them).
+export const SNAPSHOT_FORMAT_VERSION = 3;
 
 /** @type {Record<string, { policy: string, reason: string }>} */
 export const SNAPSHOT_TABLE_POLICY = {
@@ -20,6 +23,11 @@ export const SNAPSHOT_TABLE_POLICY = {
 	rule: { policy: "merge_disabled", reason: "no implicit mutation" },
 	hook: { policy: "merge_disabled", reason: "no implicit webhook" },
 	macro: { policy: "merge_reset_runtime", reason: "definition only" },
+	role_profile: {
+		policy: "merge_reset_runtime",
+		reason:
+			"names survive a snapshot import; encrypted values are reset — the operator re-configures them (bc roles set)",
+	},
 	intruder_job: { policy: "exclude", reason: "session execution state" },
 	intruder_result: { policy: "exclude", reason: "session execution state" },
 	audit_log: { policy: "exclude", reason: "session append-only history" },
@@ -127,7 +135,7 @@ export function readSnapshotManifest(snap) {
  * @param {import("better-sqlite3").Database} snap
  * @param {string} table
  * @param {number} formatVersion
- * @param {"id" | "flow_id"} [orderBy]
+ * @param {"id" | "flow_id" | "name"} [orderBy]
  * @returns {Record<string, unknown>[]}
  */
 export function snapshotRows(snap, table, formatVersion, orderBy = "id") {
@@ -135,12 +143,20 @@ export function snapshotRows(snap, table, formatVersion, orderBy = "id") {
 		throw new Error(`unknown snapshot table policy: ${table}`);
 	}
 	if (!snapshotTableExists(snap, table)) {
-		// v1 snapshots shipped before Case Files; their absence is intentional.
+		// v0 (pre-manifest) is lenient for every table; v1 must carry the Case
+		// Files tables; v2 must carry everything except role_profile, which
+		// arrived with Stage 1.7 (format v3) — an older snapshot legitimately
+		// lacks it and imports as zero roles.
 		const caseTables = ["investigation", "evidence_link", "flow_relation"];
-		if (
-			formatVersion > 1 ||
-			(formatVersion === 1 && caseTables.includes(table))
-		) {
+		const lenientThrough =
+			formatVersion === 0
+				? Number.MAX_SAFE_INTEGER
+				: caseTables.includes(table)
+					? 1
+					: table === "role_profile"
+						? 2
+						: -1;
+		if (formatVersion > lenientThrough) {
 			throw new Error(`malformed project snapshot: missing table ${table}`);
 		}
 		return [];

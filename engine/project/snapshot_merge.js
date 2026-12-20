@@ -72,6 +72,7 @@ export function mergeProjectSnapshot(db, blobDir, snapshotPath) {
 			rules: config.rule ?? 0,
 			hooks: config.hook ?? 0,
 			macros: config.macro ?? 0,
+			role_profiles: config.role_profile ?? 0,
 			remapped_exchange_ids: flows.remappedExchangeIds,
 			investigations: cases.investigations,
 			evidence_links: cases.evidence_links,

@@ -10,11 +10,17 @@ import { sendRaw } from "../pipeline/sender.js";
 import { addAuditEntry, getFlow } from "../store/repo.js";
 import { compareMessages } from "../tools/comparer.js";
 import { stripCredentials, withRoleCredentials } from "./request.js";
+import { getRoleFingerprint, resolveRoleHeaders } from "./roles.js";
 
 /**
  * @typedef {Object} AuthzRole
- * @property {string} name - operator-facing name only; never a credential
- * @property {Record<string, string>} headers - applied to the stripped request
+ * @property {string} name - operator-facing name; a configured role profile
+ *   (Stage 1.7) is resolved to its headers INSIDE the engine — the values
+ *   never travel in the call
+ * @property {Record<string, string>} [headers] - DEPRECATED one-shot inline
+ *   mode (Stage 1.7): accepted with a warning because inline values transit
+ *   the MCP input / client transcript; never copied into results, evidence
+ *   or audit. Configured roles replace it.
  */
 
 /**
@@ -71,6 +77,37 @@ export async function runAuthzMatrix(db, blobStore, input) {
 	if (new Set(names).size !== names.length) {
 		throw new Error("role names must be unique");
 	}
+	// Stage 1.7: resolve EVERY role before the first send — an unknown or
+	// unconfigured role fails the whole run, never a partial matrix. Configured
+	// roles resolve to their headers here, inside the engine; the deprecated
+	// inline mode travels with a warning (its values transited the caller).
+	/** @type {Array<{ name: string, headers: Record<string, string>, fingerprint: string | null, inline: boolean }>} */
+	const resolved = [];
+	/** @type {string[]} */
+	const warnings = [];
+	for (const role of input.roles) {
+		if (role.headers !== undefined) {
+			if (!warnings.some((w) => w.includes("inline"))) {
+				warnings.push(
+					`inline role headers are deprecated (Stage 1.7): the values transited the caller's transcript — configure the role with \`bc roles set ${role.name}\` and reference it by name`,
+				);
+			}
+			resolved.push({
+				name: role.name,
+				headers: role.headers,
+				fingerprint: null,
+				inline: true,
+			});
+			continue;
+		}
+		const headers = resolveRoleHeaders(db, role.name);
+		resolved.push({
+			name: role.name,
+			headers,
+			fingerprint: getRoleFingerprint(db, role.name),
+			inline: false,
+		});
+	}
 	const baselineRequest = flowMessage(
 		db,
 		blobStore,
@@ -101,8 +138,10 @@ export async function runAuthzMatrix(db, blobStore, input) {
 	/**
 	 * @param {string} role
 	 * @param {Buffer} raw
+	 * @param {string | null} [fingerprint] - configured role's fingerprint
+	 *   (metadata only; inline roles carry none)
 	 */
-	const runOne = async (role, raw) => {
+	const runOne = async (role, raw, fingerprint = null) => {
 		const result = await sendRaw({
 			db,
 			blobStore,
@@ -130,6 +169,9 @@ export async function runAuthzMatrix(db, blobStore, input) {
 		/** @type {Record<string, any>} */
 		const run = {
 			role,
+			// the replay is tied to the CONFIGURED role by name + fingerprint —
+			// never by its values
+			...(fingerprint === null ? {} : { role_fingerprint: fingerprint }),
 			flow_id: result.flowId,
 			status: result.status,
 			...metrics,
@@ -152,10 +194,11 @@ export async function runAuthzMatrix(db, blobStore, input) {
 
 	try {
 		await runOne("anonymous", stripCredentials(baselineRequest));
-		for (const role of input.roles) {
+		for (const role of resolved) {
 			await runOne(
 				role.name,
 				withRoleCredentials(baselineRequest, role.headers),
+				role.fingerprint,
 			);
 		}
 	} catch (err) {
@@ -174,6 +217,10 @@ export async function runAuthzMatrix(db, blobStore, input) {
 			run_id: execution.runId,
 			baseline_flow_id: input.baselineFlowId,
 			roles: names,
+			// names/fingerprints only — never the credential values
+			...(resolved.some((role) => role.inline)
+				? { inline_headers: true, warning: "deprecated inline role headers" }
+				: {}),
 			results: runs.map((run) => ({
 				role: run.role,
 				flow_id: run.flow_id,
@@ -198,6 +245,7 @@ export async function runAuthzMatrix(db, blobStore, input) {
 		baseline: baselineMetrics,
 		runs,
 		requests: execution.networkRequests,
+		...(warnings.length > 0 ? { warnings } : {}),
 		...(execution.cutReason === undefined
 			? {}
 			: { cut: true, cut_reason: execution.cutReason }),

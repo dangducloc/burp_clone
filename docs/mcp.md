@@ -22,7 +22,7 @@ entry point or database are not reliable.
 ## Launch modes
 
 `bc mcp` speaks MCP over stdio. What runs *behind* that stdio pipe is decided
-by what is actually running — the same command, the same 34 tools, in every
+by what is actually running - the same command, the same 35 tools, in every
 mode:
 
 1. **Bridge (default with a live engine).** When a `bc serve` engine for the
@@ -120,7 +120,7 @@ of scope (ADR-9).
 
 ## Available tools
 
-The server exposes **34 tools** in total: the read and discovery tools below,
+The server exposes **35 tools** in total: the read and discovery tools below,
 the Case Files tools, advanced discovery/authorization tools, the traffic/state
 tools, and the two code-mode tools.
 
@@ -192,14 +192,26 @@ unchanged.
 
 ### Advanced discovery and authorization
 
-Both tools require an explicit target and bounded budgets. Browser-backed SPA
+These tools require an explicit target and bounded budgets. Browser-backed SPA
 discovery loads same-origin documents only and never clicks or submits forms.
 Authorization replay uses the shared sender.
 
 | Tool | Network behavior | State behavior |
 | --- | --- | --- |
 | `discover_spa` | Loads bounded same-origin pages through dedicated Chromium/CDP; blocks out-of-scope requests | Records discovered proxy flows and can attach them to a case as proof |
-| `run_authz_matrix` | Replays one captured request as anonymous plus explicit roles | Compares status/length/body and can attach divergent flows as case proof |
+| `run_authz_matrix` | Replays one captured request as anonymous plus the named roles | Compares status/length/body and can attach divergent flows as case proof |
+| `list_role_profiles` | Sends nothing | Lists operator-configured roles by name, header count and non-reversible fingerprint — never the values |
+
+**Role profiles (Stage 1.7).** `run_authz_matrix` references roles by NAME:
+the engine resolves a configured profile's credential headers at send time
+(the sender is their sole consumer), so values never travel in the call, the
+result, the evidence or the audit. Configure roles out-of-band with
+`bc roles set <name>` (CLI/UI — values are stored encrypted under a local
+key and are write-only). Inline `headers` in a role entry still work for one
+transition: they are accepted with a deprecation warning because inline
+values transit the MCP input and the client's transcript. Unknown roles are
+refused (`unknown-role`) before anything is sent; snapshot imports carry
+names only, with values reset (`role-not-configured` until re-configured).
 
 ### Inspect traffic or write findings
 

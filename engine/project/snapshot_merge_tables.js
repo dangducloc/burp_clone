@@ -197,7 +197,7 @@ export function mergeOastEvidence(db, snap, formatVersion, flowIds) {
 	};
 }
 
-/** @type {Array<{ table: string, columns: string[], fixed: Record<string, unknown> }>} */
+/** @type {Array<{ table: string, columns: string[], fixed: Record<string, unknown>, orderBy?: "id" | "flow_id" | "name" }>} */
 const CONFIG_TABLES = [
 	{
 		table: "scope_rule",
@@ -244,6 +244,13 @@ const CONFIG_TABLES = [
 			last_error: null,
 		},
 	},
+	{
+		// Stage 1.7: role NAMES survive an import; values reset (inert roles)
+		table: "role_profile",
+		columns: ["name", "header_count", "created_ms", "updated_ms"],
+		fixed: { cipher: "", fingerprint: "" },
+		orderBy: "name",
+	},
 ];
 
 /**
@@ -257,7 +264,8 @@ export function mergeConfiguration(db, snap, formatVersion) {
 	/** @type {Record<string, number>} */
 	const counts = {};
 	for (const spec of CONFIG_TABLES) {
-		const rows = snapshotRows(snap, spec.table, formatVersion);
+		const order = spec.orderBy ?? "id";
+		const rows = snapshotRows(snap, spec.table, formatVersion, order);
 		const insert = db.prepare(
 			`INSERT INTO ${spec.table} (${spec.columns.join(", ")})
 			 VALUES (${spec.columns.map((c) => `@${c}`).join(", ")})`,

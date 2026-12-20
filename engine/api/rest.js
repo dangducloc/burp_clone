@@ -21,6 +21,7 @@ import {
 	registerMacroRoutes,
 	registerOastRoutes,
 	registerRepeaterRoutes,
+	registerRoleRoutes,
 	registerRulesRoutes,
 	registerViewRoutes,
 } from "./routes/index.js";
@@ -131,6 +132,7 @@ export function createApiApp(opts) {
 		registerDiscoveryRoutes(app, deps);
 		registerRulesRoutes(app, deps);
 		registerRepeaterRoutes(app, deps);
+		registerRoleRoutes(app, deps);
 		registerIntruderRoutes(app, deps);
 		registerOastRoutes(app, deps);
 		registerMacroRoutes(app, deps);

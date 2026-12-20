@@ -10,6 +10,7 @@ import { registerDiscoveryTools } from "./mcp_tools_discovery.js";
 import { registerMutateTools } from "./mcp_tools_mutate.js";
 import { registerPocTools } from "./mcp_tools_poc.js";
 import { registerReadTools } from "./mcp_tools_read.js";
+import { registerRoleTools } from "./mcp_tools_roles.js";
 import { registerSpaTools } from "./mcp_tools_spa.js";
 
 /**
@@ -62,6 +63,7 @@ export function createMcpServer(opts, inner = {}) {
 	registerDiscoveryTools(server, { db, blobStore });
 	registerCaseTools(server, { db, blobStore, hooks });
 	registerAuthzTools(server, { db, blobStore, hooks, gate });
+	registerRoleTools(server, { db });
 	registerSpaTools(server, { discovery: opts.discovery, gate });
 	if (inner.withCodeMode !== false) {
 		registerCodeModeTools(server, {

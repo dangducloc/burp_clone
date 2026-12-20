@@ -121,7 +121,7 @@ the old single-row `project` table.
 ## 5. Engine API and MCP Tools
 
 The engine is the contract. The web UI, CLI, and MCP server are clients of
-the same REST/WS core and the same shared sender. MCP exposes **34 tools**
+the same REST/WS core and the same shared sender. MCP exposes **35 tools**
 over stdio: 11 read tools, 9 discovery tools, `mutate_flow`,
 `run_passive_scan`, `crawl_target`, `send_request`, `save_poc_to_repeater`,
 and the code-mode pair `run_code` + `get_code_api`. The complete tool

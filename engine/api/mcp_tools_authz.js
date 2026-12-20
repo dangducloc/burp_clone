@@ -14,14 +14,16 @@ export function registerAuthzTools(server, { db, blobStore, hooks, gate }) {
 				"Replay one captured request as anonymous and as explicit roles. Sends through the shared sender, compares status/length/response differences, and can attach divergent flows to a case. Credential header values are never returned or stored in evidence.",
 			inputSchema: {
 				baseline_flow_id: z.number().int().positive(),
+				// Stage 1.7: roles are referenced by NAME (configured profiles,
+				// `bc roles set`); inline `headers` is the deprecated one-shot
+				// mode — accepted with a warning, values never persisted
 				roles: z
 					.array(
 						z.object({
 							name: z.string().trim().min(1).max(64),
-							headers: z.record(
-								z.string().min(1).max(128),
-								z.string().max(8192),
-							),
+							headers: z
+								.record(z.string().min(1).max(128), z.string().max(8192))
+								.optional(),
 						}),
 					)
 					.min(1)

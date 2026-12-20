@@ -54,7 +54,9 @@ describe("versioned snapshot semantic parity", () => {
 		const { stats } = exportedSnapshot(f);
 		expect(stats).toMatchObject({ flows: 2, blobs: 1, missing_blobs: 0 });
 		const snap = openSnapshot(f.path);
-		expect(readSnapshotManifest(snap).formatVersion).toBe(2);
+		// v3 (Stage 1.7): role profiles joined the policy; v0–v2 imports stay
+		// compatible (a snapshot older than role_profile lacks the table)
+		expect(readSnapshotManifest(snap).formatVersion).toBe(3);
 		snap.close();
 
 		const live = openDb(":memory:");
@@ -73,6 +75,7 @@ describe("versioned snapshot semantic parity", () => {
 			rules: 1,
 			hooks: 1,
 			macros: 1,
+			role_profiles: 0,
 			investigations: 1,
 			evidence_links: 5,
 			flow_relations: 1,

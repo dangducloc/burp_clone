@@ -23,5 +23,6 @@ export { registerIntruderRoutes } from "./intruder.js";
 export { registerMacroRoutes } from "./macro.js";
 export { registerOastRoutes } from "./oast.js";
 export { registerRepeaterRoutes } from "./repeater.js";
+export { registerRoleRoutes } from "./roles.js";
 export { registerRulesRoutes } from "./rules.js";
 export { registerViewRoutes } from "./views.js";

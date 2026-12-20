@@ -30,6 +30,7 @@ export const EXPECTED_TOOLS = [
 	"list_oast_interactions",
 	"list_oast_payloads",
 	"list_passive_findings",
+	"list_role_profiles",
 	"list_scope_rules",
 	"mutate_flow",
 	"record_retest",

@@ -179,5 +179,11 @@ commands:
       [--port N]            /automation sends, global blocks every engine send
   control thaw              lift the freeze
       [--port N]            target a specific engine (default: the single
-                            live one)`);
+                            live one)
+  roles set <name>          configure a named role profile (credential
+      [--db data/proxy.sqlite]   headers as a JSON object on stdin); values
+                            are stored encrypted and never read back
+  roles list                role names, header counts, fingerprints
+  roles delete <name>       remove a role (runs referencing it fail
+                            unknown-role until re-configured)`);
 }

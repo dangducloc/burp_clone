@@ -5,6 +5,7 @@ import {
 	controlCommand,
 	mcpCommand,
 	projectCommand,
+	rolesCommand,
 	serve,
 } from "./commands/index.js";
 
@@ -68,6 +69,10 @@ async function main() {
 	}
 	if (command === "control") {
 		await controlCommand(args);
+		return;
+	}
+	if (command === "roles") {
+		await rolesCommand(args);
 		return;
 	}
 	usage();
