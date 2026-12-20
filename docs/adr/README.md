@@ -4,9 +4,9 @@
 
 Gate and decision-point outcomes (A, S1, B, C) are also recorded here when reached.
 
-## Status (2026-12-17)
+## Status (2026-12-20)
 
-Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last planned-roadmap ADR, written at M11. Post-MVP and Phase 2 work added ADR-15 → ADR-33. ADR-29 clarifies current browser navigation scope, ADR-30 records the shared protocol/I/O contract, ADR-31 defines versioned snapshot evidence parity, ADR-32 defines Case Files and evidence lineage, and ADR-33 defines bounded SPA discovery plus explicit authorization replay.
+Gate A **PASS** (2026-10-21), Gate B **PASS** (2026-10-25), **S1: GO** (2026-11-09), **Gate C PASS** (2026-11-11). Every planned milestone and ADR has landed — ADR-7 was the last planned-roadmap ADR, written at M11. Post-MVP and Phase 2 work added ADR-15 → ADR-33; Phase 3 Stage 1 added ADR-36 (threat model v2, secret boundary, code-mode containment — updates ADR-26). ADR-29 clarifies current browser navigation scope, ADR-30 records the shared protocol/I/O contract, ADR-31 defines versioned snapshot evidence parity, ADR-32 defines Case Files and evidence lineage, and ADR-33 defines bounded SPA discovery plus explicit authorization replay.
 
 The current product uses the **MCP server as its sole AI integration surface**. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25. ADR-16 and ADR-20 are therefore superseded; ADR-21 through ADR-23 remain important historical records but describe parts of the former Chat/agent architecture. The engine-side scope, shared-sender, and audit guarantees survive unchanged in MCP.
 
@@ -49,9 +49,12 @@ The current product uses the **MCP server as its sole AI integration surface**. 
 | ADR-31 | Versioned snapshots preserve evidence without activating imported behavior | Done at Phase 2 Stage 2.1 — [adr-031](./adr-031-versioned-project-snapshots.md) |
 | ADR-32 | Case Files preserve investigations with explicit, guarded retests and redacted exports | Done at Phase 2 Stage 3 — [adr-032](./adr-032-case-files-evidence-graph.md) |
 | ADR-33 | Advanced discovery and authorization replay stay bounded and secret-free | Done at Phase 2 Stage 4 — [adr-033](./adr-033-advanced-discovery-and-authorization.md) |
+| ADR-36 | Threat model v2, secret boundary, and code-mode containment (updates ADR-26) | Done at Phase 3 Stage 1 — [adr-036](./adr-036-threat-model-secret-boundary-code-mode.md) |
 
-All planned ADRs are written (ADR-1 → ADR-33 + ADR-S1). ADR-15 onward comes
-from post-MVP work rather than from the original roadmap.
+ADR-1 → ADR-33 + ADR-S1 cover the roadmap through Phase 2; ADR-15 onward comes
+from post-MVP work. Phase 3 continues the sequence: ADR-34 (autonomy/contract,
+single MCP surface + bridge), ADR-35 (conclusion semantics, rule catalog, POC
+format) and ADR-37 (evaluation harness) are written as their stages complete.
 
 ## Milestone ADR dispositions
 
