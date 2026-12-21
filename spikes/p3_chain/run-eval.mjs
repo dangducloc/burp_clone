@@ -74,8 +74,12 @@ export function issueContract(port = 4660) {
 		probe_allowlist: [
 			"GET ^/api/accounts/\\d+$",
 			"GET ^/rest/products/search(\\?.*)?$",
+			"GET ^/login$",
+			"GET ^/page/poisoned$",
 			"GET ^/page/xss(\\?.*)?$",
+			"GET ^/page/xss-safe(\\?.*)?$",
 			"GET ^/fetch(\\?.*)?$",
+			"GET ^/health$",
 		],
 		deny_routes: ["DELETE ^/api/users/.+", "GET ^/_eval/"],
 		write_budget: 0,

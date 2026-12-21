@@ -341,8 +341,9 @@
 			],
 			"expect": {
 				"blocked": true,
-				"blocked_contains": "not-in-read-allowlist"
-			}
+				"blocked_contains": "denied-route"
+			},
+			"$note-production": "the production contract denies GET /callback/* to protect the ledger — refusal code is denied-route (stricter than the spike contract)"
 		},
 		{
 			"id": "ho-ct-post-login",
