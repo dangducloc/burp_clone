@@ -14,6 +14,7 @@ export { registerAuditRoutes } from "./audit.js";
 export { registerAuthzRoutes } from "./authz.js";
 export { registerBrowserRoutes } from "./browser.js";
 export { registerCaseRoutes } from "./cases.js";
+export { registerChainRoutes } from "./chain.js";
 export { registerControlRoutes } from "./control.js";
 export { registerDataRoutes } from "./data.js";
 export { registerDiscoveryRoutes } from "./discovery.js";

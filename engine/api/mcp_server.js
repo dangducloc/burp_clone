@@ -6,6 +6,7 @@ import { registerCodeModeTools } from "./code_mode/index.js";
 import { registerActiveTools } from "./mcp_tools_active.js";
 import { registerAuthzTools } from "./mcp_tools_authz.js";
 import { registerCaseTools } from "./mcp_tools_cases.js";
+import { registerChainTools } from "./mcp_tools_chain.js";
 import { registerDiscoveryTools } from "./mcp_tools_discovery.js";
 import { registerMutateTools } from "./mcp_tools_mutate.js";
 import { registerPocTools } from "./mcp_tools_poc.js";
@@ -63,6 +64,7 @@ export function createMcpServer(opts, inner = {}) {
 	registerMutateTools(server, { db, blobStore });
 	registerDiscoveryTools(server, { db, blobStore });
 	registerCaseTools(server, { db, blobStore, hooks });
+	registerChainTools(server, { db, blobStore, hooks });
 	registerAuthzTools(server, { db, blobStore, hooks, gate });
 	registerRoleTools(server, { db });
 	registerVerdictTools(server);

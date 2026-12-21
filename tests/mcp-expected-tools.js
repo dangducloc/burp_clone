@@ -6,6 +6,7 @@
 // without a test (and a docs/mcp.md entry).
 export const EXPECTED_TOOLS = [
 	"attach_evidence",
+	"cancel_chain",
 	"check_scope",
 	"compare",
 	"crawl_target",
@@ -15,6 +16,7 @@ export const EXPECTED_TOOLS = [
 	"export_case",
 	"export_request",
 	"get_case",
+	"get_chain",
 	"get_code_api",
 	"get_endpoint_context",
 	"get_flow",
@@ -34,13 +36,16 @@ export const EXPECTED_TOOLS = [
 	"list_scope_rules",
 	"list_verdict_rules",
 	"mutate_flow",
+	"plan_chain",
 	"record_retest",
 	"run_authz_matrix",
+	"run_chain",
 	"run_code",
 	"run_passive_scan",
 	"save_poc_to_repeater",
 	"search_flows",
 	"send_request",
+	"verify_chain",
 ];
 
 /**

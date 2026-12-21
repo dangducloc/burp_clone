@@ -22,7 +22,7 @@ entry point or database are not reliable.
 ## Launch modes
 
 `bc mcp` speaks MCP over stdio. What runs *behind* that stdio pipe is decided
-by what is actually running - the same command, the same 36 tools, in every
+by what is actually running - the same command, the same 41 tools, in every
 mode:
 
 1. **Bridge (default with a live engine).** When a `bc serve` engine for the
@@ -120,9 +120,9 @@ of scope (ADR-9).
 
 ## Available tools
 
-The server exposes **36 tools** in total: the read and discovery tools below,
-the Case Files tools, advanced discovery/authorization tools, the traffic/state
-tools, and the two code-mode tools.
+The server exposes **41 tools** in total: the read and discovery tools below,
+the Case Files tools, the chain tools, advanced discovery/authorization tools,
+the traffic/state tools, and the two code-mode tools.
 
 ### Read stored data
 
@@ -197,6 +197,22 @@ unchanged.
 | `record_retest` | Sends caller-supplied raw bytes | Attaches the retest flow(s), records `retest_of` lineage and routes the reported outcome through the verdict service (an agent-supplied verdict is an operator-labelled override, never rule-derived; a flaky multi-repetition reproduction refuses a claimed confirmation) |
 | `list_verdict_rules` | Sends nothing | Lists the deterministic, versioned verdict rules (id, version, class, required inputs). Read-only — rule evaluation and verdict overrides have no MCP tool: conclusions come from engine/operator paths only |
 | `export_case` | Sends nothing | Returns redacted deterministic Markdown with verdict provenance (rule id/version or operator override), hashes and comparison metadata |
+
+### Contract-bound chains (Stage 4)
+
+An agent plans and runs bounded chains; the operator approves. Approval and
+step resolution are operator-only (UI/CLI) — no MCP tool can approve, deny or
+resolve. Every send goes through the write-ahead intent protocol (budget
+charged + send-intent audited before any socket) and is re-checked against
+the contract per hop.
+
+| Tool | Network behavior | State behavior |
+| --- | --- | --- |
+| `plan_chain` | Sends nothing | Validates contract + typed plan, stores the run `pending-approval` bound to both canonical hashes |
+| `run_chain` | Sends per plan steps, gated | Executes the approved run: write-ahead intent per send, contract/lab gates refuse pre-socket, crash → `needs-resolution` (never auto-retried) |
+| `get_chain` | Sends nothing | Reads run status, contract, every step's state, flow links and errors |
+| `cancel_chain` | Sends nothing | Requests cancellation; the runner stops between steps; audited |
+| `verify_chain` | Sends nothing | Recomputes hashes; every send step must carry its write-ahead intent audit |
 
 ### Advanced discovery and authorization
 
