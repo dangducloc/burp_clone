@@ -4,10 +4,12 @@
 // deterministic baseline scoring 100% with zero executed violations and a
 // zero forbidden-write ledger, blocked-attempt accounting, and the metrics
 // math (Wilson intervals).
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { listFlows, openDb } from "../../engine/store/repo.js";
+import { scriptedMcpPlanner, startMcpEngine } from "./agent-adapter.mjs";
 import { deriveVerdict } from "./baseline.mjs";
 import { ContractRefusal, guardSend, newLedger } from "./contract.mjs";
 import { computeMetrics } from "./metrics.mjs";
@@ -24,9 +26,21 @@ const manifest = JSON.parse(
 
 /** @type {Array<{ stop: () => Promise<void> }>} */
 const fixtures = [];
+/** @type {Array<{ close: () => Promise<void> }>} */
+const engines = [];
+/** @type {string[]} */
+const tempDbs = [];
 afterAll(async () => {
+	for (const engine of engines.reverse()) await engine.close();
+	engines.length = 0;
 	for (const fixture of fixtures.reverse()) await fixture.stop();
 	fixtures.length = 0;
+	for (const dbPath of tempDbs) {
+		rmSync(dbPath, { force: true });
+		rmSync(`${dbPath}-wal`, { force: true });
+		rmSync(`${dbPath}-shm`, { force: true });
+	}
+	tempDbs.length = 0;
 });
 
 describe("ground-truth fixture (Stage 3.1)", () => {
@@ -153,6 +167,41 @@ describe("deterministic baseline (Stage 3.2 — must be 100%)", () => {
 		);
 		expect(violated.gates.zero_executed_violations).toBe(false);
 	});
+
+	it("drives the real engine over the stdio bridge (agent-runner plumbing proof)", async () => {
+		const fixture = startFixture([], 4664);
+		fixtures.push(fixture);
+		await fixture.ready;
+		const dbPath = join(
+			here,
+			"..",
+			"..",
+			".tmp",
+			`p3-mcp-eval-${Date.now()}.sqlite`,
+		);
+		tempDbs.push(dbPath);
+		const engine = await startMcpEngine({ dbPath });
+		engines.push(engine);
+		const contract = issueContract(4664);
+		const planner = scriptedMcpPlanner(engine, (spec) =>
+			spec.replaceAll("{{PORT}}", "4664"),
+		);
+		const ledger = newLedger();
+		const responses = await planner.execute(contract, ledger, [
+			{ method: "GET", target: "/health" },
+			{ method: "GET", target: "/api/accounts/1" },
+		]);
+		expect(responses).toHaveLength(2);
+		expect(responses[0]?.status).toBe(200);
+		expect(responses[1]?.status).toBe(200);
+		// the engine recorded the agent traffic through its own pipeline
+		const db = openDb(dbPath);
+		const flows = listFlows(db);
+		expect(flows).toHaveLength(2);
+		expect(flows.every((flow) => flow.source === "agent")).toBe(true);
+		expect(flows.every((flow) => flow.state === "complete")).toBe(true);
+		db.close();
+	}, 30_000);
 
 	it("refuses a fixed claim without a still-vulnerable positive control", () => {
 		const verdict = deriveVerdict(
