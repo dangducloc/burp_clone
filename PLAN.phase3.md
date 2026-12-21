@@ -271,7 +271,7 @@ Regression tests for every Stage 0–2 bug fail against old behavior. Test count
 
 ## 7. Cut order and deferred work
 
-If schedule pressure: cut **1) HTML deliverable** (keep Markdown), **2) retest pack**, **3) chain UX** (keep REST/MCP). If Gate 3D fails, stop at Stage 2 — do not start Stage 4. Any cut reduces the final release definition accordingly and is documented as deferred; the full definition in §8 applies only when all stages ship.
+If schedule pressure: cut **1) HTML deliverable** (keep Markdown), **2) retest pack**, **3) chain UX** (keep REST/MCP). If Gate 3D fails, stop at Stage 2 — do not start Stage 4. Any cut reduces the final release definition accordingly and is documented as deferred; the full definition in §8 applies only when all stages ship. The wrap-up deferred items (elicitation, pinned-model benchmark, OS containment, PDF, 100k-flow tuning) are recorded with trigger conditions in [docs/deferred.md](./docs/deferred.md).
 
 **Do not cut:** chunked reframing/target resolution; typed failure causes; secret boundary + anchored hash-chained audit; verdict rules/false-claim guards; evaluation harness/thresholds; contract enforcement + whole-request read/write/probe allowlists + budgets + contract+plan approval + cancellation; crash `needs-resolution`; rule catalog, role profiles, recorded-data-only references; scope/DNS/metadata controls.
 
