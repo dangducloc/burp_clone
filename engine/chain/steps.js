@@ -4,6 +4,7 @@
 // payload for the runner to commit.
 import { flowMessage } from "../api/rest_serialize.js";
 import { evaluateFixedRule, evaluateVerdictRule } from "../cases/evaluate.js";
+import { materializePoc } from "../cases/poc_v1.js";
 import { attachCaseEvidence } from "../cases/service.js";
 import { getFlow } from "../store/repo.js";
 import { compareMessages } from "../tools/comparer.js";
@@ -77,6 +78,29 @@ export async function executeNonSendStep(
 				};
 			}
 			case "derive": {
+				// Stage 6: a POC-template derive materializes fresh on every
+				// execution — derived values (rotating tokens) re-extract from the
+				// named control response each replay (I-27); role values resolve
+				// sender-adjacent. The scheme/port live in the contract, not here.
+				if (params.poc_id !== undefined) {
+					const materialized = materializePoc(
+						db,
+						blobStore,
+						Number(params.poc_id),
+					);
+					return {
+						status: "complete",
+						resultJson: JSON.stringify({
+							request_b64: materialized.raw.toString("base64"),
+							poc_id: Number(params.poc_id),
+							role: materialized.role,
+							template_hash: materialized.templateHash,
+						}),
+						flowId: null,
+						error: null,
+						auditExtra: { kind: "derive", poc_id: Number(params.poc_id) },
+					};
+				}
 				const resolved = resolveSendRequest(
 					{ db, blobStore },
 					{

@@ -295,7 +295,15 @@ export function resolveSendRequest(ctx, args) {
 		if ("code" in baseline) return baseline;
 		/** @type {MaterializedWrite | WriteRefusal} */
 		let materialized;
-		if (input.mutation?.op === "set_form") {
+		if (input.mutation?.op === "replay") {
+			// Stage 6 retest control: the baseline bytes exactly as recorded —
+			// the benign control exchange is the recorded request, unchanged.
+			materialized = {
+				raw: baseline.raw,
+				scheme: baseline.flow.scheme === "https" ? "https" : "http",
+				port: baseline.flow.port,
+			};
+		} else if (input.mutation?.op === "set_form") {
 			materialized = applyFormMutation(
 				ctx,
 				baseline.flow,

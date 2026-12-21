@@ -76,6 +76,16 @@ export const VERDICT_INPUT = z
 	})
 	.strict();
 
+/** Stage 6 — plan a retest from a POC v1 template (nothing sends here). */
+export const RETEST_PACK_INPUT = z
+	.object({
+		poc_id: z.number().int().positive(),
+		repetitions: z.number().int().min(1).max(10).optional(),
+		mode: z.enum(["confirm", "fixed"]).default("confirm"),
+		positive_control_flow_id: z.number().int().positive().optional(),
+	})
+	.strict();
+
 export const EVALUATE_INPUT = z
 	.object({
 		rule_id: z.string().min(1).max(128),

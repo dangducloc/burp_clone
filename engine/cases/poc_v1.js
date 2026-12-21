@@ -305,18 +305,27 @@ export function materializePoc(db, blobStore, pocId, opts = {}) {
 		tokens[String(decl.name)] = extracted[/** @type {string} */ (decl.name)];
 	}
 
-	// Assemble the request bytes with placeholders still in place.
+	// Assemble the request bytes with placeholders still in place. The Host
+	// header names the pinned origin: the port rides along unless it is the
+	// scheme's default (RFC 7230) — a template aimed at a lab port would
+	// otherwise materialize a Host that no virtual host or contract pin
+	// accepts.
 	/** @type {string[]} */
 	const headLines = [`${request.method} ${request.path} HTTP/1.1`];
+	const defaultPort = request.scheme === "https" ? 443 : 80;
+	const hostHeader =
+		Number(request.port) === defaultPort
+			? String(request.host)
+			: `${request.host}:${request.port}`;
 	/** @type {Array<[string, string]>} */
-	const headers = [["host", `${request.host}`]];
+	const headers = [["host", hostHeader]];
 	for (const entry of /** @type {Array<Record<string, unknown>>} */ (
 		request.headers ?? []
 	)) {
 		headers.push([String(entry.name).toLowerCase(), String(entry.value)]);
 	}
 	if (!headers.some(([name]) => name === "host"))
-		headers.unshift(["host", String(request.host)]);
+		headers.unshift(["host", hostHeader]);
 	let body = Buffer.alloc(0);
 	if (request.body_b64 !== undefined)
 		body = Buffer.from(String(request.body_b64), "base64");

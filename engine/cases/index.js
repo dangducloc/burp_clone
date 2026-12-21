@@ -6,6 +6,7 @@ export * from "./poc_v1.js";
 export * from "./repo.js";
 export * from "./report.js";
 export * from "./reproduce.js";
+export * from "./retest_pack.js";
 export * from "./rules.js";
 export * from "./service.js";
 export * from "./verdict.js";

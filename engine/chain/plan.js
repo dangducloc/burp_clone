@@ -3,6 +3,7 @@
 // never unchecked ids. Typed rejections: unknown-flow, unknown-case,
 // unknown-rule, duplicate-step-id, unknown-step-ref, bad-step.
 
+import { getPocTemplate } from "../cases/poc_v1.js";
 import { getVerdictRule } from "../cases/rules.js";
 import { getFlow, getInvestigation } from "../store/repo.js";
 
@@ -78,17 +79,40 @@ function validateStepParams(db, id, kind, params, seen) {
 			);
 	};
 	switch (kind) {
-		case "observe":
-		case "derive": {
+		case "observe": {
 			const flowId = Number(params.flow_id);
 			if (!Number.isInteger(flowId) || getFlow(db, flowId) === undefined)
 				throw new Error(
 					`unknown-flow: ${id} references flow ${String(params.flow_id)}`,
 				);
-			if (kind === "derive") {
+			break;
+		}
+		case "derive": {
+			// Stage 6: a derive materializes from a recorded FLOW (with a
+			// versioned mutation) or replays a stored POC v1 template (fresh
+			// derived-value extraction per execution). Either way the source is
+			// recorded data — raw bytes never bypass the materialiser (I-33).
+			const hasFlow = params.flow_id !== undefined;
+			const hasPoc = params.poc_id !== undefined;
+			if (hasFlow === hasPoc)
+				throw new Error(
+					`bad-step: ${id} derive requires exactly one of flow_id or poc_id`,
+				);
+			if (hasFlow) {
+				const flowId = Number(params.flow_id);
+				if (!Number.isInteger(flowId) || getFlow(db, flowId) === undefined)
+					throw new Error(
+						`unknown-flow: ${id} references flow ${String(params.flow_id)}`,
+					);
 				const mutation = params.mutation;
 				if (typeof mutation !== "object" || mutation === null)
 					throw new Error(`bad-step: ${id} derive requires a mutation object`);
+			} else {
+				const pocId = Number(params.poc_id);
+				if (!Number.isInteger(pocId) || getPocTemplate(db, pocId) === undefined)
+					throw new Error(
+						`unknown-poc: ${id} references poc ${String(params.poc_id)}`,
+					);
 			}
 			break;
 		}

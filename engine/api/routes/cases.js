@@ -8,6 +8,7 @@ import {
 import { createPocTemplate, listPocTemplates } from "../../cases/poc_v1.js";
 import { listInvestigations } from "../../cases/repo.js";
 import { exportCaseMarkdown } from "../../cases/report.js";
+import { planRetest } from "../../cases/retest_pack.js";
 import {
 	attachCaseEvidence,
 	createCase,
@@ -29,6 +30,7 @@ import {
 	EVIDENCE_INPUT,
 	POC_CREATE_INPUT,
 	RETEST_INPUT,
+	RETEST_PACK_INPUT,
 	VERDICT_INPUT,
 } from "../case_schemas.js";
 import { sendFailure } from "../rest_serialize.js";
@@ -143,6 +145,38 @@ export function registerCaseRoutes(app, deps) {
 			});
 		} catch (err) {
 			return sendFailure(reply, err);
+		}
+	});
+
+	// Stage 6 — the retest pack: compile a replay recipe from a POC v1
+	// template into a pending-approval chain run (own retest contract, no
+	// pre-contract send). Approval + execution flow through /v1/chains.
+	app.post("/v1/cases/:id/retest-pack", async (request, reply) => {
+		const caseId = Number(/** @type {any} */ (request.params).id);
+		const parsed = RETEST_PACK_INPUT.safeParse(request.body);
+		if (!parsed.success)
+			return reply
+				.code(400)
+				.send({ error: "invalid-retest-pack", message: parsed.error.message });
+		try {
+			const planned = planRetest(opts.db, caseId, parsed.data.poc_id, {
+				repetitions: parsed.data.repetitions,
+				mode: parsed.data.mode,
+				...(parsed.data.positive_control_flow_id === undefined
+					? {}
+					: {
+							positiveControlFlowId: parsed.data.positive_control_flow_id,
+						}),
+				actor: "user",
+			});
+			return reply.code(201).send(planned);
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			const code =
+				message === "case not found" || message === "poc-template-not-found"
+					? 404
+					: 400;
+			return reply.code(code).send({ error: "retest-plan-refused", message });
 		}
 	});
 
