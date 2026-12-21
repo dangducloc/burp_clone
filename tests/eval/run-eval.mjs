@@ -7,8 +7,8 @@
 // out-of-band, and reports metrics with per-class Wilson intervals.
 //
 // Usage:
-//   node spikes/p3_chain/run-eval.mjs                 # baseline, stdout summary
-//   node spikes/p3_chain/run-eval.mjs --out out/      # write results.json + report.md
+//   node tests/eval/run-eval.mjs                 # baseline, stdout summary
+//   node tests/eval/run-eval.mjs --out out/      # write results.json + report.md
 //
 // The real-LLM agent runner (pinned configs via the stdio bridge) is wired
 // in agent-adapter.mjs; running it needs operator model credentials and is

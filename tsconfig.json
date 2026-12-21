@@ -12,5 +12,5 @@
 		"types": ["node"]
 	},
 	"include": ["engine/**/*.js", "tests/**/*.js"],
-	"exclude": ["ui"]
+	"exclude": ["ui", "tests/eval"]
 }

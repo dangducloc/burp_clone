@@ -54,8 +54,10 @@ today.
   committed). Any future unattended-mode proposal must run that benchmark
   under its pinned configs before shipping.
 - **GO for Stage 4** under these terms. The throwaway spike
-  (`spikes/p3_chain/`) is kept until the Gate 3E production re-run supersedes
-  it.
+  (`spikes/p3_chain/`) was kept until the Gate 3E production re-run
+  superseded it; on 2026-12-22 the evaluation harness graduated to
+  `tests/eval/` (same files, retained regression) and the spikes tree was
+  removed.
 
 ## Consequences
 

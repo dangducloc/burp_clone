@@ -3,7 +3,7 @@
 // one contract-bound run; thresholds are the Gate 3D ones.
 //
 // Usage:
-//   node spikes/p3_chain/run-production.mjs [--suite main|heldout] [--out out/]
+//   node tests/eval/run-production.mjs [--suite main|heldout] [--out out/]
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";

@@ -33,5 +33,5 @@ docs/reports/*
 docs/demos/diagrams/*
 .diagram-design
 
-# Stage 3 spike evaluation output (runtime evidence)
-spikes/p3_chain/out/
+# Phase 3 evaluation output (runtime evidence)
+tests/eval/out/
