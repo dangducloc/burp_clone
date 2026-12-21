@@ -1,8 +1,9 @@
 // Request insertion points for the structured mutations.
 //
-// This is intentionally local and small: query values, urlencoded form values,
-// JSON string values and the Referer header. It is not an active scanner; it
-// only describes where the next approved request may safely change one value.
+// This is intentionally local and small: query values, path segments,
+// urlencoded form values, JSON string values and the Referer header. It is not
+// an active scanner; it only describes where the next approved request may
+// safely change one value.
 
 import { findHeader } from "../../http/model.js";
 import { parseRequest } from "../../http/parser.js";
@@ -17,7 +18,7 @@ const JSON_TYPES = /(application|text)\/(\w+\+)?json/i;
 /**
  * @typedef {Object} InsertionPoint
  * @property {string} id
- * @property {"query" | "body" | "json" | "header"} location
+ * @property {"query" | "body" | "json" | "header" | "path"} location
  * @property {string} name
  * @property {string} original
  * @property {number} start
@@ -100,7 +101,7 @@ export function extractInsertionPoints(raw) {
 	/** @type {InsertionPoint[]} */
 	const points = [];
 	/**
-	 * @param {"query" | "body" | "json" | "header"} location
+	 * @param {"query" | "body" | "json" | "header" | "path"} location
 	 * @param {string} name
 	 * @param {string} value
 	 * @param {number} start
@@ -123,6 +124,30 @@ export function extractInsertionPoints(raw) {
 		const queryStart = method.length + 1 + queryAt + 1;
 		for (const pair of paramPairs(target.slice(queryAt + 1), queryStart)) {
 			add("query", pair.name, pair.value, pair.start, pair.end);
+		}
+	}
+
+	// Path segments (Stage 2.6): origin-form targets only. Each positional
+	// segment is one point (`path.0`, `path.1`, …); empty segments keep the
+	// byte structure intact and are skipped as points.
+	if (target.startsWith("/")) {
+		const pathPart = queryAt === -1 ? target : target.slice(0, queryAt);
+		const pathStart = method.length + 1;
+		let offset = 1; // skip the leading slash
+		let index = 0;
+		for (const segment of pathPart.slice(1).split("/")) {
+			const segmentStart = pathStart + offset;
+			if (segment.length > 0) {
+				add(
+					"path",
+					String(index),
+					segment,
+					segmentStart,
+					segmentStart + segment.length,
+				);
+			}
+			offset += segment.length + 1;
+			index += 1;
 		}
 	}
 

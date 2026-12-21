@@ -32,6 +32,7 @@ export const EXPECTED_TOOLS = [
 	"list_passive_findings",
 	"list_role_profiles",
 	"list_scope_rules",
+	"list_verdict_rules",
 	"mutate_flow",
 	"record_retest",
 	"run_authz_matrix",

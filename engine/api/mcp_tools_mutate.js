@@ -31,12 +31,13 @@ export function registerMutateTools(server, { db, blobStore }) {
 			title: "Mutate a recorded flow",
 			description:
 				"Build the exact request bytes of a mutated copy of a recorded flow — sends nothing. " +
-				"Use op 'set_point' to replace one insertion point (query/body/JSON value or header) " +
-				"by its id from get_endpoint_context, or op 'set_form' to rebuild a form submission " +
-				"from the captured page with named field overrides. The engine encodes the value " +
-				"for its context, re-frames Content-Length and drops credentials on a cross-origin " +
-				"form action. Pass the returned request_b64 to send_request, or park it with " +
-				"save_poc_to_repeater.",
+				"Use op 'set_point' to replace one insertion point (query/path/body/JSON value or header) " +
+				"by its id from get_endpoint_context, op 'set_path' to replace the whole path " +
+				"(percent-encoded, traversal refused, query preserved, scope re-checked), or op " +
+				"'set_form' to rebuild a form submission from the captured page with named field " +
+				"overrides. The engine encodes the value for its context, re-frames Content-Length " +
+				"and drops credentials on a cross-origin form action. Pass the returned request_b64 " +
+				"to send_request, or park it with save_poc_to_repeater.",
 			inputSchema: {
 				flow_id: z
 					.number()
@@ -45,7 +46,7 @@ export function registerMutateTools(server, { db, blobStore }) {
 					.describe("The recorded flow to mutate."),
 				mutation: z
 					.object({
-						op: z.enum(["set_point", "set_form"]),
+						op: z.enum(["set_point", "set_form", "set_path"]),
 						point_id: z
 							.string()
 							.max(64)
@@ -55,7 +56,9 @@ export function registerMutateTools(server, { db, blobStore }) {
 							.string()
 							.max(8192)
 							.optional()
-							.describe("set_point: the replacement value."),
+							.describe(
+								"set_point: the replacement value. set_path: the new path (no query) — percent-encoded, dot segments refused.",
+							),
 						action: z
 							.string()
 							.max(2048)
@@ -94,8 +97,14 @@ export function registerMutateTools(server, { db, blobStore }) {
 						"set_form needs action or form_index (see get_endpoint_context)",
 					);
 				}
+			} else if (op === "set_path") {
+				if (mutation.value === undefined) {
+					return errorResult("set_path needs value (the new path, no query)");
+				}
 			} else {
-				return errorResult("mutation.op must be set_point or set_form");
+				return errorResult(
+					"mutation.op must be set_point, set_form or set_path",
+				);
 			}
 
 			const resolved = resolveSendRequest(

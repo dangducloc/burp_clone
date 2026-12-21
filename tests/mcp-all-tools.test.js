@@ -524,6 +524,26 @@ describe("traffic tools", () => {
 	});
 });
 
+describe("verdict rule catalog tool", () => {
+	it("list_verdict_rules exposes the versioned rules read-only", async () => {
+		const { client, db } = await makeClient();
+		const before = listFlows(db).length;
+		const out = await call(client, "list_verdict_rules", {});
+		expect(out.isError).toBe(false);
+		const parsed = /** @type {{ rules: Array<Record<string, unknown>> }} */ (
+			out.json
+		);
+		expect(parsed.rules.length).toBeGreaterThan(0);
+		expect(parsed.rules[0]).toMatchObject({
+			id: "response-differential",
+			version: 1,
+			class: "differential",
+		});
+		// read-only: no flows were recorded, no audit entry was written
+		expect(listFlows(db).length).toBe(before);
+		await client.close();
+	});
+});
 describe("mutation tool", () => {
 	it("mutate_flow builds the bytes and sends nothing", async () => {
 		const port = await origin();

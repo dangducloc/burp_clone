@@ -12,6 +12,7 @@ import { registerPocTools } from "./mcp_tools_poc.js";
 import { registerReadTools } from "./mcp_tools_read.js";
 import { registerRoleTools } from "./mcp_tools_roles.js";
 import { registerSpaTools } from "./mcp_tools_spa.js";
+import { registerVerdictTools } from "./mcp_tools_verdict.js";
 
 /**
  * MCP server (M12): the same tool set an external MCP client gets —
@@ -64,6 +65,7 @@ export function createMcpServer(opts, inner = {}) {
 	registerCaseTools(server, { db, blobStore, hooks });
 	registerAuthzTools(server, { db, blobStore, hooks, gate });
 	registerRoleTools(server, { db });
+	registerVerdictTools(server);
 	registerSpaTools(server, { discovery: opts.discovery, gate });
 	if (inner.withCodeMode !== false) {
 		registerCodeModeTools(server, {

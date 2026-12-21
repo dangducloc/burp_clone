@@ -22,7 +22,7 @@ entry point or database are not reliable.
 ## Launch modes
 
 `bc mcp` speaks MCP over stdio. What runs *behind* that stdio pipe is decided
-by what is actually running - the same command, the same 35 tools, in every
+by what is actually running - the same command, the same 36 tools, in every
 mode:
 
 1. **Bridge (default with a live engine).** When a `bc serve` engine for the
@@ -120,7 +120,7 @@ of scope (ADR-9).
 
 ## Available tools
 
-The server exposes **35 tools** in total: the read and discovery tools below,
+The server exposes **36 tools** in total: the read and discovery tools below,
 the Case Files tools, advanced discovery/authorization tools, the traffic/state
 tools, and the two code-mode tools.
 
@@ -194,8 +194,9 @@ unchanged.
 | `create_case` | Sends nothing | Creates an investigation and optional baseline evidence |
 | `attach_evidence` | Sends nothing | Links flow/OAST/DOM/passive/POC evidence as baseline, proof, or retest |
 | `get_case` | Sends nothing | Reads metadata, evidence timeline, and flow relations |
-| `record_retest` | Sends caller-supplied raw bytes | Attaches the retest flow, records `retest_of` lineage and the verdict |
-| `export_case` | Sends nothing | Returns redacted deterministic Markdown with hashes and comparison metadata |
+| `record_retest` | Sends caller-supplied raw bytes | Attaches the retest flow(s), records `retest_of` lineage and routes the reported outcome through the verdict service (an agent-supplied verdict is an operator-labelled override, never rule-derived; a flaky multi-repetition reproduction refuses a claimed confirmation) |
+| `list_verdict_rules` | Sends nothing | Lists the deterministic, versioned verdict rules (id, version, class, required inputs). Read-only — rule evaluation and verdict overrides have no MCP tool: conclusions come from engine/operator paths only |
+| `export_case` | Sends nothing | Returns redacted deterministic Markdown with verdict provenance (rule id/version or operator override), hashes and comparison metadata |
 
 ### Advanced discovery and authorization
 

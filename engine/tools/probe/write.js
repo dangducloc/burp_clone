@@ -15,6 +15,7 @@ import { decodeText } from "../../store/blobs.js";
 import { getFlowBody } from "../../store/repo.js";
 import { baselineRequest } from "./baseline.js";
 import { documentBaseUrl, extractForms, selectForm } from "./context.js";
+import { applySetPath } from "./path_mutation.js";
 import { extractInsertionPoints, renderProbe } from "./points.js";
 
 /** @typedef {import("better-sqlite3").Database} Database */
@@ -101,6 +102,11 @@ function encodePointValue(point, value) {
 	if (point.location === "query" || point.location === "body") {
 		// URLSearchParams matches form encoding, including apostrophes.
 		return new URLSearchParams({ v: value }).toString().slice(2);
+	}
+	if (point.location === "path") {
+		// One segment: reserved characters and non-ASCII are percent-encoded
+		// so the value cannot introduce separators or a traversal.
+		return encodeURIComponent(value);
 	}
 	if (/[\r\n]/.test(value)) {
 		throw new Error("header value contains CR or LF");
@@ -296,6 +302,19 @@ export function resolveSendRequest(ctx, args) {
 				baseline.raw,
 				input.mutation,
 			);
+		} else if (input.mutation?.op === "set_path") {
+			materialized =
+				typeof input.mutation.value !== "string"
+					? refusal(
+							"invalid-mutation-value",
+							"set_path requires a string value",
+						)
+					: applySetPath(
+							ctx,
+							baseline.flow,
+							baseline.raw,
+							input.mutation.value,
+						);
 		} else {
 			const mutated = applyPointMutation(baseline.raw, input.mutation);
 			materialized =

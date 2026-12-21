@@ -124,7 +124,7 @@ export function registerCaseTools(server, { db, blobStore, hooks }) {
 		{
 			title: "Record explicit retest",
 			description:
-				"Send caller-supplied raw bytes through the shared scope/budget/audit path, attach the new flow as retest evidence, and record the operator verdict.",
+				"Send caller-supplied raw bytes through the shared scope/budget/audit path, attach the new flow(s) as retest evidence, and route the reported outcome through the verdict service. A reported verdict is an operator-labelled override (never rule-derived); with repetitions > 1 a flaky reproduction refuses a claimed confirmation and records inconclusive instead.",
 			inputSchema: {
 				case_id: z.number().int().positive(),
 				baseline_flow_id: z.number().int().positive(),
@@ -135,9 +135,18 @@ export function registerCaseTools(server, { db, blobStore, hooks }) {
 				scheme: z.enum(["http", "https"]).optional(),
 				port: z.number().int().min(1).max(65535).optional(),
 				verdict: z.enum(["fixed", "vulnerable", "inconclusive"]).optional(),
+				repetitions: z.number().int().min(1).max(10).optional(),
 			},
 		},
-		async ({ case_id, baseline_flow_id, raw_b64, scheme, port, verdict }) => {
+		async ({
+			case_id,
+			baseline_flow_id,
+			raw_b64,
+			scheme,
+			port,
+			verdict,
+			repetitions,
+		}) => {
 			try {
 				const result = await recordCaseRetest(db, blobStore, {
 					caseId: case_id,
@@ -146,6 +155,7 @@ export function registerCaseTools(server, { db, blobStore, hooks }) {
 					scheme,
 					port,
 					verdict,
+					repetitions,
 					source: "agent",
 					actor: "agent",
 					...(hooks === undefined ? {} : { hooks }),

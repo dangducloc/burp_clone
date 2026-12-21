@@ -9,4 +9,5 @@
 // This barrel is the public API; the siblings stay internal to the module.
 
 export { runGetEndpointContext } from "./endpoint.js";
+export { applyPathMutation, applySetPath } from "./path_mutation.js";
 export { previewOf, resolveSendRequest } from "./write.js";
