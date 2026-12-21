@@ -268,3 +268,53 @@ export function redactValue(value, kinds) {
 	}
 	return value;
 }
+
+/**
+ * The leak check (Stage 7): DETECTS secret shapes without masking them. Used
+ * on final export bytes — the content should already be redacted at source,
+ * so any hit means a raw secret leaked past the pipeline and the export must
+ * refuse. Matches inside a `[redacted:<kind>]` marker never count (the
+ * markers themselves are expected in redacted content).
+ * @param {string} text
+ * @returns {Array<{ kind: string, sample: string }>} the hits (sample is the
+ *   first 24 characters of the match, for the refusal message only)
+ */
+export function detectSecrets(text) {
+	/** @type {Array<{ kind: string, sample: string }>} */
+	const hits = [];
+	/** @param {string} kind @param {RegExpExecArray} match */
+	const record = (kind, match) => {
+		// a match INSIDE an existing redaction marker is the marker itself —
+		// check the full match, not a truncated sample
+		if (/\[redacted:[a-z0-9._-]+\]/i.test(match[0])) return;
+		hits.push({ kind, sample: match[0].slice(0, 24) });
+	};
+	for (const pattern of TEXT_PATTERNS) {
+		pattern.re.lastIndex = 0;
+		let match = pattern.re.exec(text);
+		while (match !== null) {
+			record(pattern.kind, match);
+			if (!pattern.re.global) break;
+			match = pattern.re.exec(text);
+		}
+		pattern.re.lastIndex = 0;
+	}
+	const luhnRe = /\b(?:\d[ -]?){12,19}\b/g;
+	let luhnMatch = luhnRe.exec(text);
+	while (luhnMatch !== null) {
+		const digits = luhnMatch[0].replace(/[ -]/g, "");
+		if (digits.length >= 13 && luhnValid(digits)) record("pan", luhnMatch);
+		luhnMatch = luhnRe.exec(text);
+	}
+	for (const custom of getCustomPatterns()) {
+		custom.re.lastIndex = 0;
+		let match = custom.re.exec(text);
+		while (match !== null) {
+			record(custom.name, match);
+			if (!custom.re.global) break;
+			match = custom.re.exec(text);
+		}
+		custom.re.lastIndex = 0;
+	}
+	return hits;
+}

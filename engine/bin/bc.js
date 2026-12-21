@@ -2,6 +2,7 @@
 import { usage } from "./cli.js";
 import {
 	browserOpen,
+	bundleCommand,
 	chainCommand,
 	controlCommand,
 	mcpCommand,
@@ -74,6 +75,10 @@ async function main() {
 	}
 	if (command === "chain") {
 		await chainCommand(args);
+		return;
+	}
+	if (command === "bundle") {
+		await bundleCommand(args);
 		return;
 	}
 	if (command === "roles") {

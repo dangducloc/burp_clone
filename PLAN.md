@@ -2,7 +2,7 @@
 
 Oct 21, 2026 · @phuong_linh
 
-**Current product state (2026-12-17):** the Burp-style clone is complete and
+**Current product state (2026-12-21):** the Burp-style clone is complete and
 the **MCP server is the sole AI integration surface**. The built-in Chat,
 active scanner, and autonomous-agent surfaces were removed on 2026-11-25 after
 they did not justify their product surface; the engine-side scope guards,
@@ -10,9 +10,12 @@ shared sender, and audit trail remain live through MCP. Phase 2 Stages 0–3
 have passed Gates A–D: local API authentication and shared network execution
 context, protocol correctness and production wiring, versioned snapshot
 parity, bounded MCP access, measured History improvements, packaged
-verification, and Case Files evidence workflows (ADR-27–32). Stage 4 adds
-bounded SPA discovery and authorization replay as an optional follow-up
-(ADR-33). The current phase plan is in [PLAN.phase3.md](./PLAN.phase3.md).
+verification, and Case Files evidence workflows (ADR-27–32). **Phase 3
+("Accountable Autonomy") is complete** — contract-gated agent chains with
+write-ahead intent and operator approval, verdict rules over redacted
+evidence, POC v1 replay templates, the retest pack, and the offline evidence
+bundle (ADR-34–39); gate records and the current plan live in
+[PLAN.phase3.md](./PLAN.phase3.md).
 
 The v5 roadmap below is preserved as the implementation history that produced
 the current product. Historical Chat/agent milestones remain in the record,

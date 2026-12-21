@@ -278,6 +278,9 @@ export function CasesTab({
 						<button type="button" onClick={exportCase}>
 							Export
 						</button>
+						<a className="button-link" href="/v1/report.html" download>
+							Report
+						</a>
 					</span>
 				</div>
 				{view === "chains" ? (

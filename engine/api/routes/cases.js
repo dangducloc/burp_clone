@@ -22,6 +22,7 @@ import {
 	listCaseVerdicts,
 	setOperatorVerdict,
 } from "../../cases/verdict.js";
+import { renderHtmlReport } from "../../report/html_report.js";
 import {
 	CASE_CREATE,
 	CASE_LIST_QUERY,
@@ -285,5 +286,20 @@ export function registerCaseRoutes(app, deps) {
 			.header("content-type", "text/markdown; charset=utf-8")
 			.header("content-disposition", `attachment; filename="case-${id}.md"`)
 			.send(exportCaseMarkdown(opts.db, opts.blobStore ?? null, bundle));
+	});
+
+	// Stage 7 — the self-contained HTML report (no scripts, strict CSP,
+	// deterministic bytes). Class-3 redacted evidence: safe to hand out.
+	app.get("/v1/report.html", async (_request, reply) => {
+		const ids = /** @type {Array<{ id: number }>} */ (
+			opts.db.prepare("SELECT id FROM investigation ORDER BY id").all()
+		);
+		const bundles = ids
+			.map((row) => getCase(opts.db, row.id))
+			.filter((bundle) => bundle !== undefined);
+		return reply
+			.header("content-type", "text/html; charset=utf-8")
+			.header("content-disposition", 'attachment; filename="report.html"')
+			.send(renderHtmlReport(opts.db, opts.blobStore ?? null, bundles));
 	});
 }

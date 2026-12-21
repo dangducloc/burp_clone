@@ -1,4 +1,5 @@
 export * from "./browser.js";
+export * from "./bundle.js";
 export * from "./chain.js";
 export * from "./control.js";
 export * from "./mcp.js";

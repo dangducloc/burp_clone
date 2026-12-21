@@ -230,6 +230,24 @@ button.primary {
 button.primary:hover:not(:disabled) {
 	filter: brightness(1.08);
 }
+/* anchor styled as a button (Stage 7 report download in the case header) */
+a.button-link {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 24px;
+	padding: 3px 10px;
+	border: 1px solid var(--btnLine);
+	border-radius: 6px;
+	background: var(--btn);
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+	text-decoration: none;
+}
+a.button-link:hover {
+	background: var(--btnHover);
+}
 /* small square transparent icon buttons */
 .icon-btn {
 	min-height: 0;

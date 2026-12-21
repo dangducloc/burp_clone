@@ -191,6 +191,12 @@ commands:
   chain run|cancel|verify <id>
       [--port N]            target a specific engine (default: the single
                             live one)
+  bundle export -o <dir>   build the offline evidence bundle (Stage 7):
+  bundle verify <dir>      report + redacted cases + POC templates + a
+      [--db path]          hash-manifest signed with the operator's Ed25519
+      [--cases 1,2]        key (integrity-only label without one); verify
+      [--key key.pem]      recomputes hashes + signature offline. A detected
+                           secret shape refuses the export.
   roles set <name>          configure a named role profile (credential
       [--db data/proxy.sqlite]   headers as a JSON object on stdin); values
                             are stored encrypted and never read back
