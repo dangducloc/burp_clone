@@ -4177,3 +4177,50 @@ fieldset.intr-actions {
 	width: 16px;
 	height: 16px;
 }
+
+/* Case verdict block (Stage 2.1): current conclusion + operator override. */
+.verdict-block {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+.verdict-current {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.verdict-none {
+	opacity: 0.7;
+}
+
+.verdict-source {
+	opacity: 0.75;
+	font-size: 12px;
+}
+
+.verdict-stale {
+	color: var(--warn);
+	font-weight: 600;
+	font-size: 12px;
+}
+
+.verdict-reason {
+	flex-basis: 100%;
+	opacity: 0.85;
+	font-size: 12px;
+}
+
+.verdict-override {
+	display: flex;
+	gap: 6px;
+}
+
+.verdict-override input {
+	flex: 1;
+}

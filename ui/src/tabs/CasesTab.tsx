@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { CaseBundle } from "../lib/types";
+import { CaseVerdictBlock } from "./CaseVerdictBlock";
 
 const SEVERITIES = ["info", "low", "medium", "high", "critical"] as const;
 const STATUSES = [
@@ -10,8 +11,7 @@ const STATUSES = [
 	"fixed",
 	"reopened",
 ] as const;
-const VERDICTS = ["fixed", "vulnerable", "inconclusive"] as const;
-type MetaKey = "title" | "summary" | "remediation" | "verdict";
+type MetaKey = "title" | "summary" | "remediation";
 const EVIDENCE_KINDS = [
 	"flow",
 	"oast_interaction",
@@ -164,8 +164,6 @@ export function CasesTab({
 			})(),
 		);
 	}, [bundle, run]);
-
-	/** Local metadata edit (no network); committed via patch on blur. */
 	const edit = (key: MetaKey, v: string) => {
 		if (bundle === null) return;
 		setBundle({
@@ -306,12 +304,11 @@ export function CasesTab({
 						(v) => edit("remediation", v),
 						(v) => patch({ remediation: v }),
 					)}
-					{metaField(
-						"operator verdict",
-						bundle.investigation.verdict,
-						(v) => edit("verdict", v),
-						(v) => patch({ verdict: v as (typeof VERDICTS)[number] }),
-					)}
+					<CaseVerdictBlock
+						bundle={bundle}
+						run={run}
+						onApplied={(next) => setBundle(next)}
+					/>
 					<div className="section-head">Evidence timeline</div>
 					<div className="case-attach">
 						<select

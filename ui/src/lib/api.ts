@@ -75,8 +75,24 @@ export const api = {
 			notes: string;
 			remediation: string;
 			verdict: CaseVerdict;
+			reason: string;
 		}>,
 	) => send<CaseBundle>("PATCH", `/v1/cases/${id}`, patch),
+	/** Operator verdict override (Stage 2.1): audited, never rule-derived. */
+	setCaseVerdict: (
+		id: number,
+		body: { verdict: CaseVerdict; reason?: string },
+	) =>
+		send<{ verdict: CaseBundle["verdict"] }>(
+			"POST",
+			`/v1/cases/${id}/verdict`,
+			body,
+		),
+	/** Structured verdict history for one case. */
+	caseVerdicts: (id: number) =>
+		get<{ verdict: CaseBundle["verdict"]; history: CaseBundle["verdict"][] }>(
+			`/v1/cases/${id}/verdicts`,
+		),
 	attachCaseEvidence: (
 		id: number,
 		body: {
