@@ -32,3 +32,6 @@ docs/reports/*
 !docs/reports/2026-12-17-local-verification.md
 docs/demos/diagrams/*
 .diagram-design
+
+# Stage 3 spike evaluation output (runtime evidence)
+spikes/p3_chain/out/
