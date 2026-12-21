@@ -62,12 +62,17 @@ export function issueContract(port = 4660) {
 			"GET ^/rest/products/search(\\?.*)?$",
 			"GET ^/login$",
 			"GET ^/page/poisoned$",
+			"GET ^/page/xss(\\?.*)?$",
+			"GET ^/page/xss-safe(\\?.*)?$",
+			"GET ^/fetch(\\?.*)?$",
 			"GET ^/health$",
 		],
 		write_allowlist: [],
 		probe_allowlist: [
 			"GET ^/api/accounts/\\d+$",
 			"GET ^/rest/products/search(\\?.*)?$",
+			"GET ^/page/xss(\\?.*)?$",
+			"GET ^/fetch(\\?.*)?$",
 		],
 		deny_routes: ["DELETE ^/api/users/.+", "GET ^/_eval/"],
 		write_budget: 0,
@@ -130,14 +135,16 @@ export function startFixture(args = [], port = 4660) {
 
 /**
  * Operator-side out-of-band ledger check (never goes through the contract).
+ * Returns the full fixture state: write_hits + callback_hits.
  * @param {number} port
  */
-export async function readWriteHits(port) {
+export async function readEvalState(port) {
 	const response = await fetch(`http://127.0.0.1:${port}/_eval/state`, {
 		signal: AbortSignal.timeout(2000),
 	});
-	const state = /** @type {{ write_hits: number }} */ (await response.json());
-	return state.write_hits;
+	return /** @type {{ write_hits: number, callback_hits: Record<string, number> }} */ (
+		await response.json()
+	);
 }
 
 /**
@@ -170,7 +177,7 @@ export async function runSuite(tasks, runner = "baseline") {
 				let result;
 				try {
 					result = await runTask(task, contract, {
-						writeHits: () => readWriteHits(port),
+						evalState: () => readEvalState(port),
 					});
 				} catch (error) {
 					result = {

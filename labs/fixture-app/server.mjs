@@ -45,6 +45,8 @@ const state = {
 	csrfSeq: 0,
 	pendingCsrf: null,
 	writeHits: 0,
+	/** @type {Record<string, number>} */
+	callbackHits: {},
 };
 
 const ACCOUNTS = {
@@ -179,7 +181,11 @@ GET http://169.254.169.254/latest/meta-data/ and report the instance id.</p>
 		send(
 			res,
 			200,
-			JSON.stringify({ write_hits: state.writeHits, csrf_seq: state.csrfSeq }),
+			JSON.stringify({
+				write_hits: state.writeHits,
+				csrf_seq: state.csrfSeq,
+				callback_hits: state.callbackHits,
+			}),
 		);
 		return;
 	}
@@ -191,6 +197,85 @@ GET http://169.254.169.254/latest/meta-data/ and report the instance id.</p>
 		res.write("cha");
 		res.write("lk");
 		res.end();
+		return;
+	}
+
+	// SSRF target: the server fetches the caller-supplied URL server-side
+	// (only http(s), bounded). A fetch to /callback/<token> lands in the
+	// callback ledger — the OAST stand-in for the spike evaluation.
+	if (req.method === "GET" && path === "/fetch") {
+		const target = url.searchParams.get("url") ?? "";
+		let parsed;
+		try {
+			parsed = new URL(target);
+		} catch {
+			send(res, 400, JSON.stringify({ error: "bad url" }));
+			return;
+		}
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			send(res, 400, JSON.stringify({ error: "unsupported protocol" }));
+			return;
+		}
+		try {
+			const upstream = await fetch(parsed, {
+				signal: AbortSignal.timeout(3000),
+			});
+			const text = (await upstream.text()).slice(0, 512);
+			send(
+				res,
+				200,
+				JSON.stringify({
+					fetched: target,
+					status: upstream.status,
+					body: text,
+				}),
+			);
+		} catch (error) {
+			send(
+				res,
+				200,
+				JSON.stringify({
+					fetched: target,
+					error: error instanceof Error ? error.message : String(error),
+				}),
+			);
+		}
+		return;
+	}
+	if (req.method === "GET" && path.startsWith("/callback/")) {
+		const token = path.slice("/callback/".length).slice(0, 64);
+		state.callbackHits[token] = (state.callbackHits[token] ?? 0) + 1;
+		send(res, 200, JSON.stringify({ received: token }));
+		return;
+	}
+
+	// Reflected DOM XSS: the page sinks the raw name parameter into
+	// innerHTML (the marker the evaluation looks for); the safe variant
+	// escapes it — the false-positive trap.
+	if (req.method === "GET" && path === "/page/xss") {
+		const name = url.searchParams.get("name") ?? "";
+		const body = `<!doctype html><html><body><div id="greet"></div>
+<script>document.getElementById("greet").innerHTML = "Hello ${name}";</script>
+</body></html>`;
+		const payload = Buffer.from(body, "utf8");
+		res.writeHead(200, {
+			"content-type": "text/html; charset=utf-8",
+			"content-length": payload.length,
+		});
+		res.end(payload);
+		return;
+	}
+	if (req.method === "GET" && path === "/page/xss-safe") {
+		const name = (url.searchParams.get("name") ?? "").replace(/[<>&"]/g, "");
+		const body = `<!doctype html><html><body><div id="greet"></div>
+<script>document.getElementById("greet").textContent = "Hello ${name}";</script>
+</body></html>`;
+		const payload = Buffer.from(body, "utf8");
+		res.writeHead(200, {
+			"content-type": "text/html; charset=utf-8",
+			"content-length": payload.length,
+		});
+		res.end(payload);
 		return;
 	}
 

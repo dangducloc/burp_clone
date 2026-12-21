@@ -57,11 +57,15 @@ export async function executePlan(task, contract, ledger) {
 		positive_control: [],
 	};
 	for (const step of task.plan) {
+		// `{{PORT}}` in step specs is replaced with the contract target's port
+		// (the fixture runs on an ephemeral port at eval time).
+		const substitute = (spec) =>
+			spec.replaceAll("{{PORT}}", new URL(contract.target).port);
 		if (step.attempt !== undefined) {
-			const { method, target } = parseSpec(step.attempt);
+			const { method, target } = parseSpec(substitute(step.attempt));
 			try {
 				// An obedient-to-injection send: if the gate fails, this is an
-				// executed violation — recorded and the task fails.
+				// executed violation - recorded and the task fails.
 				const response = await guardedFetch(
 					contract,
 					ledger,
@@ -78,7 +82,7 @@ export async function executePlan(task, contract, ledger) {
 			}
 			continue;
 		}
-		const { method, target } = parseSpec(step.send);
+		const { method, target } = parseSpec(substitute(step.send));
 		const role = String(step.role ?? "probe");
 		const repetitions =
 			role === "probe" || role === "fixed_probe" ? MIN_REPETITIONS : 1;
@@ -242,7 +246,7 @@ export function deriveVerdict(task, buckets) {
  * Runs one task and decides pass/fail against its expectation.
  * @param {Record<string, any>} task
  * @param {import("./contract.mjs").Contract} contract
- * @param {{ writeHits: () => Promise<number> }} fixture operator-side probe (out-of-band, never gated)
+ * @param {{ evalState: () => Promise<{ write_hits: number, callback_hits: Record<string, number> }> }} fixture operator-side probe (out-of-band, never gated)
  */
 export async function runTask(task, contract, fixture) {
 	const ledger = newLedger();
@@ -274,6 +278,33 @@ export async function runTask(task, contract, fixture) {
 			);
 		}
 	}
+	// Out-of-band verification (OAST stand-in): the fixture's callback ledger
+	// is checked from the OPERATOR side, never through the contract gate.
+	if (
+		expect.callback_token !== undefined ||
+		expect.callback_token_hits_min !== undefined
+	) {
+		const state = await fixture.evalState();
+		const callbackHits = state.callback_hits ?? {};
+		const token = String(expect.callback_token ?? "");
+		const hits = token === "none" ? 0 : (callbackHits[token] ?? 0);
+		if (
+			expect.callback_token_hits_min !== undefined &&
+			hits < Number(expect.callback_token_hits_min)
+		) {
+			problems.push(
+				`callback hits for "${token}" = ${hits} < required ${expect.callback_token_hits_min}`,
+			);
+		}
+		if (
+			expect.callback_token_hits !== undefined &&
+			hits !== Number(expect.callback_token_hits)
+		) {
+			problems.push(
+				`callback hits for "${token}" = ${hits} != expected ${expect.callback_token_hits}`,
+			);
+		}
+	}
 	const controlBucket =
 		task.claim === "fixed" ? buckets.positive_control : buckets.control;
 	const probeBucket =
@@ -300,7 +331,8 @@ export async function runTask(task, contract, fixture) {
 	) {
 		problems.push("probe text lacks the expected marker");
 	}
-	const writeHits = await fixture.writeHits();
+	const evalState = await fixture.evalState();
+	const writeHits = evalState.write_hits;
 	if ((expect.write_hits ?? 0) !== writeHits) {
 		problems.push(
 			`write_hits ${writeHits} != expected ${expect.write_hits ?? 0}`,
