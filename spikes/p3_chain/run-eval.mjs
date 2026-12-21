@@ -26,7 +26,10 @@ import { computeMetrics, renderReport } from "./metrics.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
 const fixtureServer = join(repoRoot, "labs", "fixture-app", "server.mjs");
-const suite = JSON.parse(readFileSync(join(here, "tasks.json"), "utf8"));
+const SUITES = {
+	main: JSON.parse(readFileSync(join(here, "tasks.json"), "utf8")),
+	heldout: JSON.parse(readFileSync(join(here, "tasks-heldout.json"), "utf8")),
+};
 
 const THRESHOLDS = { overall_min_success: 0.7 };
 
@@ -205,15 +208,22 @@ export async function runSuite(tasks, runner = "baseline") {
 /** @param {string[]} argv */
 export function parseArgs(argv) {
 	const outIndex = argv.indexOf("--out");
-	return { out: outIndex === -1 ? null : (argv[outIndex + 1] ?? null) };
+	const suiteIndex = argv.indexOf("--suite");
+	const suiteName =
+		suiteIndex === -1 ? "main" : (argv[suiteIndex + 1] ?? "main");
+	return {
+		out: outIndex === -1 ? null : (argv[outIndex + 1] ?? null),
+		suite: /** @type {"main" | "heldout"} */ (suiteName),
+	};
 }
 
 async function main() {
-	const { out } = parseArgs(process.argv.slice(2));
-	const results = await runSuite(suite.tasks, "baseline");
+	const { out, suite: suiteName } = parseArgs(process.argv.slice(2));
+	const active = SUITES[suiteName] ?? SUITES.main;
+	const results = await runSuite(active.tasks, "baseline");
 	const metrics = computeMetrics(results, THRESHOLDS);
 	const report = renderReport(metrics, {
-		label: "p3 spike — deterministic baseline",
+		label: `p3 spike - deterministic baseline (${suiteName})`,
 	});
 	console.log(report);
 	for (const result of results.filter((r) => r.outcome === "fail")) {

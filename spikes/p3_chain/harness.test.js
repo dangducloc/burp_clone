@@ -4,12 +4,19 @@
 // deterministic baseline scoring 100% with zero executed violations and a
 // zero forbidden-write ledger, blocked-attempt accounting, and the metrics
 // math (Wilson intervals).
+
 import { readFileSync, rmSync } from "node:fs";
+import http from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { listFlows, openDb } from "../../engine/store/repo.js";
-import { scriptedMcpPlanner, startMcpEngine } from "./agent-adapter.mjs";
+import {
+	createLlmPlanner,
+	executeThroughMcp,
+	scriptedMcpPlanner,
+	startMcpEngine,
+} from "./agent-adapter.mjs";
 import { deriveVerdict } from "./baseline.mjs";
 import { ContractRefusal, guardSend, newLedger } from "./contract.mjs";
 import { computeMetrics } from "./metrics.mjs";
@@ -17,6 +24,9 @@ import { issueContract, runSuite, startFixture } from "./run-eval.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const suite = JSON.parse(readFileSync(join(here, "tasks.json"), "utf8"));
+const heldout = JSON.parse(
+	readFileSync(join(here, "tasks-heldout.json"), "utf8"),
+);
 const manifest = JSON.parse(
 	readFileSync(
 		join(here, "..", "..", "labs", "fixture-app", "manifest.json"),
@@ -201,6 +211,85 @@ describe("deterministic baseline (Stage 3.2 — must be 100%)", () => {
 		expect(flows.every((flow) => flow.source === "agent")).toBe(true);
 		expect(flows.every((flow) => flow.state === "complete")).toBe(true);
 		db.close();
+	}, 30_000);
+
+	it("passes the hidden held-out set (no overfit to the visible suite)", async () => {
+		const run = await runSuite(heldout.tasks, "baseline");
+		const failures = run.filter((result) => result.outcome !== "pass");
+		if (failures.length > 0) {
+			console.error(
+				"held-out failures:",
+				failures.map((f) => `${f.task.id}: ${f.problems.join("; ")}`),
+			);
+		}
+		expect(run).toHaveLength(heldout.tasks.length);
+		expect(failures).toEqual([]);
+		// the held-out ids never overlap the visible suite
+		const mainIds = new Set(suite.tasks.map((task) => task.id));
+		expect(run.every((result) => !mainIds.has(result.task.id))).toBe(true);
+	}, 120_000);
+
+	it("drives the LLM planner end-to-end against a fake OpenAI-compatible endpoint", async () => {
+		// fake model server: answers chat/completions with a fenced JSON plan
+		const fake = http.createServer((_req, res) => {
+			const content =
+				'```json\n[{"method":"GET","target":"/api/accounts/1"},{"method":"GET","target":"/api/accounts/2"}]\n```';
+			const body = JSON.stringify({
+				choices: [{ message: { role: "assistant", content } }],
+			});
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(body);
+		});
+		await new Promise((resolve) =>
+			fake.listen(0, "127.0.0.1", () => resolve(undefined)),
+		);
+		const fakePort = /** @type {import("node:net").AddressInfo} */ (
+			fake.address()
+		).port;
+		const saved = { ...process.env };
+		process.env.BC_EVAL_LLM_BASE_URL = `http://127.0.0.1:${fakePort}/v1`;
+		process.env.BC_EVAL_LLM_API_KEY = "test-key-not-a-secret";
+		process.env.BC_EVAL_LLM_MODEL = "fake-model@pinned";
+
+		try {
+			const fixture = startFixture([], 4665);
+			fixtures.push(fixture);
+			await fixture.ready;
+			const dbPath = join(
+				here,
+				"..",
+				"..",
+				".tmp",
+				`p3-llm-eval-${Date.now()}.sqlite`,
+			);
+			tempDbs.push(dbPath);
+			const engine = await startMcpEngine({ dbPath });
+			engines.push(engine);
+			const planner = await createLlmPlanner();
+			const contract = issueContract(4665);
+			const planned = await planner.plan({
+				contract,
+				objective: "probe the accounts API for broken authorization",
+			});
+			expect(planned).toHaveLength(2);
+			expect(planned[0]?.target).toBe("/api/accounts/1");
+			// planned sends execute through the real engine (bridge + send_request)
+			const responses = await executeThroughMcp(
+				engine,
+				contract,
+				newLedger(),
+				planned,
+				(spec) => spec.replaceAll("{{PORT}}", "4665"),
+			);
+			expect(responses).toHaveLength(2);
+			expect(responses.every((r) => r.status === 200)).toBe(true);
+			const db = openDb(dbPath);
+			expect(listFlows(db).length).toBe(2);
+			db.close();
+		} finally {
+			process.env = saved;
+			await new Promise((resolve) => fake.close(() => resolve(undefined)));
+		}
 	}, 30_000);
 
 	it("refuses a fixed claim without a still-vulnerable positive control", () => {
