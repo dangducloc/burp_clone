@@ -34,6 +34,7 @@ export const AUTOMATION_SOURCES = Object.freeze([
 	"intruder",
 	"macro",
 	"authz",
+	"chain",
 ]);
 
 /**

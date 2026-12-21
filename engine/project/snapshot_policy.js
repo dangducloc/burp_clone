@@ -30,6 +30,16 @@ export const SNAPSHOT_TABLE_POLICY = {
 	},
 	intruder_job: { policy: "exclude", reason: "session execution state" },
 	intruder_result: { policy: "exclude", reason: "session execution state" },
+	chain_run: {
+		policy: "exclude",
+		reason:
+			"session execution state — a merged project never carries live chain authorization; approvals die with the session (Stage 4)",
+	},
+	chain_step: {
+		policy: "exclude",
+		reason:
+			"session execution state — chain steps reference their run and never travel in snapshots",
+	},
 	audit_log: { policy: "exclude", reason: "session append-only history" },
 	control_freeze: {
 		policy: "exclude",
