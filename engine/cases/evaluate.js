@@ -244,17 +244,19 @@ export function evaluateVerdictRule(db, blobStore, input) {
 
 	const fingerprint = fingerprintFor(db, first, rule);
 	const marker = expectation.probe_contains;
-	const lengthOnly =
-		marker === undefined &&
-		expectation.probe_status === undefined &&
-		expectation.probe_not_contains === undefined;
-	if (lengthOnly) {
-		// Defense in depth: validateExpectation already refuses empty
-		// expectations; a length-only expectation cannot exist by construction.
+	// Gate 3C: status-only never confirms. The declared marker must appear in
+	// the probe and NOT in the control — a bare status difference (or a
+	// markerless content change: length-only, WAF noise) is never evidence.
+	const markerDifferential =
+		typeof marker === "string" &&
+		first.normalized.includes(marker) &&
+		!controls.some((control) => control.normalized.includes(marker));
+	if (!markerDifferential) {
 		return record(
 			"inconclusive",
-			"length-only differentials never confirm",
+			"no observed marker differential against the control — status-only differences never confirm",
 			fingerprint,
+			{ normalized_hash: first.hash },
 		);
 	}
 

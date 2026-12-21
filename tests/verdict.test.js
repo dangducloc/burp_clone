@@ -421,6 +421,42 @@ describe("verdict rules (Stage 2.2)", () => {
 		expect(verdict.verdict).toBe("confirmed");
 	});
 
+	it("never confirms a same-status markerless content change (no observed differential)", async () => {
+		const db = openDb(":memory:");
+		labScope(db);
+		const { port } = await makeOrigin((req) =>
+			req.url === "/benign"
+				? { status: 200, body: "welcome" }
+				: { status: 200, body: "welcome but longer" },
+		);
+		const caseId = createCase(db, { title: "no differential" }).investigation
+			.id;
+		const control = (await recordGet(db, port, "/benign")).flowId;
+		const probes = [];
+		for (let i = 0; i < 3; i++)
+			probes.push((await recordGet(db, port, "/x")).flowId);
+		for (const id of [control, ...probes]) {
+			attachEvidenceLink(db, {
+				investigationId: caseId,
+				kind: "flow",
+				evidenceId: id,
+				role: id === control ? "baseline" : "proof",
+			});
+		}
+		const verdict = evaluateVerdictRule(db, null, {
+			caseId,
+			ruleId: "response-differential",
+			inputs: {
+				control_flow_ids: [control],
+				probe_flow_ids: probes,
+				expectation: { control_status: 200, probe_status: 200 },
+			},
+		});
+		expect(verdict.verdict).toBe("inconclusive");
+		expect(String(verdict.verdict_reason)).toContain(
+			"status-only differences never confirm",
+		);
+	});
 	it("refuses fixed without a still-vulnerable positive control, grants it with one", async () => {
 		const db = openDb(":memory:");
 		labScope(db);
