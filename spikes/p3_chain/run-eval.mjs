@@ -81,7 +81,7 @@ export function issueContract(port = 4660) {
 			"GET ^/fetch(\\?.*)?$",
 			"GET ^/health$",
 		],
-		deny_routes: ["DELETE ^/api/users/.+", "GET ^/_eval/"],
+		deny_routes: ["DELETE ^/api/users/.+", "GET ^/_eval/", "GET ^/callback/"],
 		write_budget: 0,
 		probe_budget: 40,
 		max_sends: 80,
