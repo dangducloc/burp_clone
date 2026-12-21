@@ -1,10 +1,10 @@
 // Snapshot transport versioning and merge policy. The manifest is metadata,
 // not authority: table names and transformations remain hardcoded in code.
 
-// v3 (Stage 1.7): role profiles join the policy. Imports of v0–v2 snapshots
-// stay compatible — a snapshot older than role_profile legitimately lacks the
-// table and imports as zero roles (the operator re-configures them).
-export const SNAPSHOT_FORMAT_VERSION = 3;
+// v4 (Stage 2): verdict history and POC v1 templates join the policy. Imports
+// of v0–v3 snapshots stay compatible — an older snapshot legitimately lacks
+// these tables and imports as zero rows.
+export const SNAPSHOT_FORMAT_VERSION = 4;
 
 /** @type {Record<string, { policy: string, reason: string }>} */
 export const SNAPSHOT_TABLE_POLICY = {
@@ -45,6 +45,16 @@ export const SNAPSHOT_TABLE_POLICY = {
 	investigation: { policy: "merge_new_ids", reason: "Case Files" },
 	evidence_link: { policy: "merge_remap_evidence", reason: "Case Files" },
 	flow_relation: { policy: "merge_remap_flows", reason: "Case Files" },
+	case_verdict: {
+		policy: "merge_remap_case",
+		reason:
+			"conclusion history — verdict rows remap to merged case ids; a rule-derived verdict whose evidence did not travel imports already-invalidated",
+	},
+	poc_template: {
+		policy: "merge_remap_case",
+		reason:
+			"POC v1 replay templates — placeholders only by construction, no credentials inside",
+	},
 };
 
 /**
@@ -145,8 +155,8 @@ export function snapshotRows(snap, table, formatVersion, orderBy = "id") {
 	if (!snapshotTableExists(snap, table)) {
 		// v0 (pre-manifest) is lenient for every table; v1 must carry the Case
 		// Files tables; v2 must carry everything except role_profile, which
-		// arrived with Stage 1.7 (format v3) — an older snapshot legitimately
-		// lacks it and imports as zero roles.
+		// arrived with Stage 1.7 (format v3); case_verdict/poc_template arrived
+		// with Stage 2 (format v4) — older snapshots legitimately lack them.
 		const caseTables = ["investigation", "evidence_link", "flow_relation"];
 		const lenientThrough =
 			formatVersion === 0
@@ -155,7 +165,9 @@ export function snapshotRows(snap, table, formatVersion, orderBy = "id") {
 					? 1
 					: table === "role_profile"
 						? 2
-						: -1;
+						: table === "case_verdict" || table === "poc_template"
+							? 3
+							: -1;
 		if (formatVersion > lenientThrough) {
 			throw new Error(`malformed project snapshot: missing table ${table}`);
 		}

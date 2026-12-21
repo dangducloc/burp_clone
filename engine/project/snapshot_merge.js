@@ -3,11 +3,11 @@
 import { BlobStore } from "../store/blobs.js";
 import { openSnapshot } from "./snapshot_io.js";
 import { mergeFlows } from "./snapshot_merge_flows.js";
+import { mergeOastEvidence } from "./snapshot_merge_oast.js";
 import {
 	mergeCaseTables,
 	mergeConfiguration,
 	mergeFlowTables,
-	mergeOastEvidence,
 } from "./snapshot_merge_tables.js";
 import { readSnapshotManifest } from "./snapshot_policy.js";
 

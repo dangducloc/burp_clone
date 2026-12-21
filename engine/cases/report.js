@@ -7,6 +7,7 @@ import { flowMessage } from "../api/rest_serialize.js";
 import { getFlow } from "../store/repo.js";
 import { compareMessages } from "../tools/comparer.js";
 import { redactText } from "../tools/redact.js";
+import { getCaseVerdict } from "./verdict.js";
 
 /**
  * redact + escape a dynamic string for the report.
@@ -60,6 +61,27 @@ function hashLine(db, blobStore, flow, side) {
 }
 
 /**
+ * Verdict provenance line (Stage 2.5): the export states the verdict, its
+ * source, the rule id/version or the operator reason, and staleness — a
+ * reader can tell a rule-derived conclusion from an override or a legacy
+ * free-text value.
+ * @param {import("better-sqlite3").Database} db
+ * @param {Record<string, any>} investigation
+ */
+function verdictLine(db, investigation) {
+	const verdict = getCaseVerdict(db, Number(investigation.id));
+	if (verdict === null || verdict === undefined) return "- Verdict: unrecorded";
+	const staleSuffix =
+		verdict.stale === true ? "; **INVALIDATED** (evidence deleted)" : "";
+	if (verdict.legacy === true)
+		return `- Verdict: ${md(String(verdict.verdict))} (legacy free-text — unverified, never rule-derived)`;
+	if (verdict.verdict_source === "rule") {
+		return `- Verdict: **${md(String(verdict.verdict))}** (rule-derived: ${md(String(verdict.rule_id))}@${md(String(verdict.rule_version))}; verified_by=${md(String(verdict.verified_by))})${staleSuffix}\n- Verdict reason: ${rd(verdict.verdict_reason)}`;
+	}
+	return `- Verdict: **${md(String(verdict.verdict))}** (operator override by ${md(String(verdict.verified_by || "operator"))})${staleSuffix}\n- Verdict reason: ${rd(verdict.verdict_reason)}`;
+}
+
+/**
  * @param {import("better-sqlite3").Database} db
  * @param {import("../store/blobs.js").BlobStore | null} blobStore
  * @param {Record<string, any>} bundle
@@ -71,7 +93,7 @@ export function exportCaseMarkdown(db, blobStore, bundle) {
 		"",
 		`- Severity: **${md(investigation.severity)}**`,
 		`- Status: **${md(investigation.status)}**`,
-		`- Verdict: ${md(investigation.verdict || "unrecorded")}`,
+		verdictLine(db, investigation),
 		`- Created: ${iso(investigation.created_ms)}`,
 		`- Updated: ${iso(investigation.updated_ms)}`,
 		"",

@@ -2,9 +2,10 @@
 // scope, hooks, recording, execution budgets and audit stay engine-owned.
 
 import { flowMessage } from "../api/rest_serialize.js";
-import { sendRaw } from "../pipeline/sender.js";
 import { addAuditEntry, getFlow } from "../store/repo.js";
 import { compareMessages } from "../tools/comparer.js";
+import { parkRepeaterPoc } from "../tools/repeater.js";
+import { materializePoc } from "./poc_v1.js";
 import {
 	addFlowRelation,
 	attachEvidenceLink,
@@ -14,6 +15,8 @@ import {
 	getInvestigationBundle,
 	updateInvestigation,
 } from "./repo.js";
+import { runRepetitions } from "./reproduce.js";
+import { getCaseVerdict, mapLegacyVerdict, recordVerdict } from "./verdict.js";
 
 /** @template T @param {T | undefined} value @param {string} message */
 function require(value, message) {
@@ -62,10 +65,17 @@ export function createCase(db, input) {
 
 /** @param {import("better-sqlite3").Database} db @param {number} id */
 export function getCase(db, id) {
-	return getInvestigationBundle(db, id);
+	const bundle = getInvestigationBundle(db, id);
+	if (bundle === undefined) return undefined;
+	// Stage 2.1: the bundle carries the current conclusion with provenance
+	// (null when no verdict is recorded; legacy values are labelled).
+	return { ...bundle, verdict: getCaseVerdict(db, id) ?? null };
 }
 
 /**
+ * Manual case mutations. A `verdict` in the patch never touches conclusion
+ * state directly — it routes through the verdict service as an operator
+ * override (reason required for confirmed/fixed, audited, never rule-derived).
  * @param {import("better-sqlite3").Database} db
  * @param {number} id
  * @param {Record<string, unknown>} patch
@@ -73,11 +83,31 @@ export function getCase(db, id) {
 export function updateCase(db, id, patch) {
 	const current = getInvestigation(db, id);
 	if (current === undefined) throw new Error("case not found");
-	const updated = updateInvestigation(db, id, patch);
+	const { verdict, reason, ...rest } = patch;
+	if (verdict !== undefined) {
+		recordVerdict(db, {
+			caseId: id,
+			verdict: mapLegacyVerdict(String(verdict)),
+			source: "operator",
+			reason: String(reason ?? ""),
+			actor: String(patch.actor ?? "user"),
+		});
+	}
+	const fields = Object.keys(rest);
+	const updated =
+		fields.length === 0
+			? getInvestigation(db, id)
+			: updateInvestigation(db, id, rest);
 	audit(
 		db,
 		"case-update",
-		{ case_id: id, fields: Object.keys(patch) },
+		{
+			case_id: id,
+			fields,
+			...(verdict === undefined
+				? {}
+				: { verdict_override: mapLegacyVerdict(String(verdict)) }),
+		},
 		String(patch.actor ?? "user"),
 	);
 	return updated;
@@ -151,60 +181,142 @@ function advanceCase(db, id, target) {
 }
 
 /**
- * Sends an explicit retest, links the resulting flow and records the
- * operator's verdict. No request is replayed implicitly.
+ * Sends an explicit retest (optionally N repetitions — each an explicit send,
+ * never auto-retried), links every resulting flow and routes the reported
+ * outcome through the verdict service. A `flaky` reproduction outcome blocks
+ * a claimed confirmation: the engine records an inconclusive verdict with the
+ * refusal reason instead of the claim (Stage 2.4/2.5).
  * @param {import("better-sqlite3").Database} db
  * @param {import("../store/blobs.js").BlobStore | null} blobStore
- * @param {{ caseId: number, baselineFlowId: number, raw: Buffer, scheme?: "http" | "https", port?: number, verdict?: string, source?: "repeater" | "agent", actor?: string, hooks?: import("../pipeline/hooks.js").HookRegistry }} input
+ * @param {{ caseId: number, baselineFlowId: number, raw: Buffer, scheme?: "http" | "https", port?: number, verdict?: string, repetitions?: number, source?: "repeater" | "agent", actor?: string, hooks?: import("../pipeline/hooks.js").HookRegistry }} input
  */
 export async function recordCaseRetest(db, blobStore, input) {
 	requireCase(db, input.caseId);
 	const baseline = getFlow(db, input.baselineFlowId);
 	if (baseline === undefined) throw new Error("baseline flow not found");
-	const result = await sendRaw({
-		db,
-		blobStore,
-		raw: input.raw,
-		source: input.source ?? "repeater",
-		scheme: input.scheme ?? (baseline.scheme === "https" ? "https" : "http"),
-		port: input.port ?? baseline.port,
-		...(input.hooks === undefined ? {} : { hooks: input.hooks }),
-	});
 	const baselineResponse =
 		flowMessage(db, blobStore, input.baselineFlowId, "res") ?? Buffer.alloc(0);
-	const comparison = compareMessages(baselineResponse, result.resRaw).summary;
-	attachEvidenceLink(db, {
-		investigationId: input.caseId,
-		kind: "flow",
-		evidenceId: result.flowId,
-		role: "retest",
-		note: input.verdict ?? "inconclusive",
+	const reproduction = await runRepetitions(db, blobStore, {
+		raw: input.raw,
+		scheme: input.scheme ?? (baseline.scheme === "https" ? "https" : "http"),
+		port: input.port ?? baseline.port,
+		repetitions: input.repetitions ?? 1,
+		source: input.source ?? "repeater",
+		...(input.hooks === undefined ? {} : { hooks: input.hooks }),
 	});
-	addFlowRelation(db, {
-		investigationId: input.caseId,
-		fromFlowId: result.flowId,
-		toFlowId: input.baselineFlowId,
-		kind: "retest_of",
-	});
-	const verdict = input.verdict ?? "inconclusive";
-	advanceCase(db, input.caseId, verdict === "fixed" ? "fixed" : "retested");
-	updateInvestigation(db, input.caseId, { verdict });
+	const runs = reproduction.runs;
+	const last =
+		/** @type {{ flowId: number, status: unknown, resRaw: Buffer }} */ (
+			runs[runs.length - 1]
+		);
+	for (const [index, run] of runs.entries()) {
+		attachEvidenceLink(db, {
+			investigationId: input.caseId,
+			kind: "flow",
+			evidenceId: run.flowId,
+			role: "retest",
+			note:
+				runs.length === 1
+					? (input.verdict ?? "inconclusive")
+					: `repetition ${index + 1}/${runs.length}: ${input.verdict ?? "inconclusive"}`,
+		});
+		addFlowRelation(db, {
+			investigationId: input.caseId,
+			fromFlowId: run.flowId,
+			toFlowId: input.baselineFlowId,
+			kind: "retest_of",
+		});
+	}
+	const comparison = compareMessages(baselineResponse, last.resRaw).summary;
+	const actor = input.actor ?? "user";
+	/** @type {Record<string, unknown> | undefined} */
+	let verdictRecord;
+	if (input.verdict !== undefined) {
+		const mapped = mapLegacyVerdict(input.verdict);
+		if (
+			reproduction.outcome === "flaky" &&
+			(mapped === "confirmed" || mapped === "fixed")
+		) {
+			// flaky is an execution outcome that blocks confirmation (I-26):
+			// the claim is refused and recorded as an inconclusive verdict.
+			verdictRecord = recordVerdict(db, {
+				caseId: input.caseId,
+				verdict: "inconclusive",
+				source: "operator",
+				reason: `flaky: repetitions disagree — the claimed outcome "${input.verdict}" is refused by the engine`,
+				actor,
+			});
+		} else {
+			verdictRecord = recordVerdict(db, {
+				caseId: input.caseId,
+				verdict: mapped,
+				source: "operator",
+				reason: `retest outcome "${input.verdict}" reported by ${actor}`,
+				actor,
+			});
+		}
+	}
+	const concludedFixed =
+		String(verdictRecord?.verdict ?? "") === "fixed" ||
+		(input.verdict !== undefined &&
+			mapLegacyVerdict(input.verdict) === "fixed" &&
+			reproduction.outcome === "stable");
+	advanceCase(db, input.caseId, concludedFixed ? "fixed" : "retested");
 	audit(
 		db,
 		"case-retest",
 		{
 			case_id: input.caseId,
 			baseline_flow_id: input.baselineFlowId,
-			retest_flow_id: result.flowId,
-			verdict,
+			retest_flow_ids: runs.map((run) => run.flowId),
+			verdict: input.verdict ?? "inconclusive",
+			outcome: reproduction.outcome,
 		},
-		input.actor ?? "user",
+		actor,
 	);
 	return {
-		flow_id: result.flowId,
-		status: result.status,
-		res_b64: result.resRaw.toString("base64"),
+		flow_id: last.flowId,
+		status: last.status,
+		res_b64: last.resRaw.toString("base64"),
 		comparison,
+		repetitions: runs.length,
+		outcome: reproduction.outcome,
+		...(verdictRecord === undefined ? {} : { verdict_record: verdictRecord }),
 		case: requireCase(db, input.caseId),
 	};
+}
+
+/**
+ * POC v1 hand-off (Stage 2.3): materializes the template engine-side (role
+ * values resolve sender-adjacent, derived values re-extract from the named
+ * control response) and parks the raw bytes for the trusted UI Repeater.
+ * Nothing is sent; the parked artifact is the existing raw local
+ * `repeater_poc`, not egress.
+ * @param {import("better-sqlite3").Database} db
+ * @param {import("../store/blobs.js").BlobStore | null} blobStore
+ * @param {number} pocId
+ * @param {{ actor?: string }} [opts]
+ */
+export function materializePocToRepeater(db, blobStore, pocId, opts = {}) {
+	const materialized = materializePoc(db, blobStore, pocId);
+	const parked = parkRepeaterPoc({
+		db,
+		blobStore,
+		poc: {
+			raw: materialized.raw,
+			notes: `materialized from POC template #${pocId}`,
+		},
+	});
+	addAuditEntry(db, {
+		actor: /** @type {"user" | "agent" | "system"} */ (opts.actor ?? "user"),
+		action: "poc-to-repeater",
+		params: JSON.stringify({
+			poc_template_id: pocId,
+			repeater_poc_id: parked.id,
+			role: materialized.role,
+			derived: Object.keys(materialized.tokens),
+		}),
+		resultSummary: "poc-to-repeater",
+	});
+	return { ...parked, sent: false };
 }

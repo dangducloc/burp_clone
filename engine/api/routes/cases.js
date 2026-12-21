@@ -1,21 +1,35 @@
 // Case Files REST surface. The same service powers MCP tools; raw evidence is
 // only read for hashes/comparisons, never replayed without an explicit retest.
 
+import {
+	evaluateFixedRule,
+	evaluateVerdictRule,
+} from "../../cases/evaluate.js";
+import { createPocTemplate, listPocTemplates } from "../../cases/poc_v1.js";
 import { listInvestigations } from "../../cases/repo.js";
 import { exportCaseMarkdown } from "../../cases/report.js";
 import {
 	attachCaseEvidence,
 	createCase,
 	getCase,
+	materializePocToRepeater,
 	recordCaseRetest,
 	updateCase,
 } from "../../cases/service.js";
 import {
+	getCaseVerdict,
+	listCaseVerdicts,
+	setOperatorVerdict,
+} from "../../cases/verdict.js";
+import {
 	CASE_CREATE,
 	CASE_LIST_QUERY,
 	CASE_PATCH,
+	EVALUATE_INPUT,
 	EVIDENCE_INPUT,
+	POC_CREATE_INPUT,
 	RETEST_INPUT,
+	VERDICT_INPUT,
 } from "../case_schemas.js";
 import { sendFailure } from "../rest_serialize.js";
 
@@ -122,9 +136,106 @@ export function registerCaseRoutes(app, deps) {
 				scheme: parsed.data.scheme,
 				port: parsed.data.port,
 				verdict: parsed.data.verdict,
+				repetitions: parsed.data.repetitions,
 				source: "repeater",
 				actor: "user",
 				hooks,
+			});
+		} catch (err) {
+			return sendFailure(reply, err);
+		}
+	});
+
+	app.get("/v1/cases/:id/verdicts", async (request, reply) => {
+		const id = Number(/** @type {any} */ (request.params).id);
+		if (getCaseVerdict(opts.db, id) === undefined)
+			return reply.code(404).send({ error: "case-not-found" });
+		return {
+			verdict: getCaseVerdict(opts.db, id),
+			history: listCaseVerdicts(opts.db, id),
+		};
+	});
+
+	app.post("/v1/cases/:id/verdict", async (request, reply) => {
+		const id = Number(/** @type {any} */ (request.params).id);
+		const parsed = VERDICT_INPUT.safeParse(request.body);
+		if (!parsed.success)
+			return reply
+				.code(400)
+				.send({ error: "invalid-verdict", message: parsed.error.message });
+		try {
+			setOperatorVerdict(opts.db, {
+				caseId: id,
+				verdict: /** @type {string} */ (parsed.data.verdict),
+				reason: parsed.data.reason ?? "",
+				actor: "user",
+			});
+			return { verdict: getCaseVerdict(opts.db, id) };
+		} catch (err) {
+			return reply.code(400).send({
+				error: "verdict-refused",
+				message: err instanceof Error ? err.message : String(err),
+			});
+		}
+	});
+
+	app.post("/v1/cases/:id/evaluate", async (request, reply) => {
+		const id = Number(/** @type {any} */ (request.params).id);
+		const parsed = EVALUATE_INPUT.safeParse(request.body);
+		if (!parsed.success)
+			return reply
+				.code(400)
+				.send({ error: "invalid-evaluate", message: parsed.error.message });
+		try {
+			const evaluate =
+				parsed.data.mode === "fixed" ? evaluateFixedRule : evaluateVerdictRule;
+			const verdict = evaluate(opts.db, opts.blobStore ?? null, {
+				caseId: id,
+				ruleId: parsed.data.rule_id,
+				inputs: parsed.data.inputs,
+				actor: "user",
+			});
+			return { verdict };
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			const code = message.startsWith("unknown-rule") ? 404 : 400;
+			return reply.code(code).send({ error: "evaluate-refused", message });
+		}
+	});
+
+	app.post("/v1/cases/:id/pocs", async (request, reply) => {
+		const id = Number(/** @type {any} */ (request.params).id);
+		const parsed = POC_CREATE_INPUT.safeParse(request.body);
+		if (!parsed.success)
+			return reply
+				.code(400)
+				.send({ error: "invalid-poc", message: parsed.error.message });
+		try {
+			const poc = createPocTemplate(opts.db, {
+				investigationId: id,
+				name: parsed.data.name,
+				template: parsed.data.template,
+				expectation: parsed.data.expectation,
+				expiresMs: parsed.data.expires_ms ?? null,
+			});
+			return reply.code(201).send(poc);
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			const code = message === "case not found" ? 404 : 400;
+			return reply.code(code).send({ error: "poc-create-failed", message });
+		}
+	});
+
+	app.get("/v1/cases/:id/pocs", async (request) => {
+		const id = Number(/** @type {any} */ (request.params).id);
+		return { pocs: listPocTemplates(opts.db, id) };
+	});
+
+	app.post("/v1/pocs/:id/to-repeater", async (request, reply) => {
+		const pocId = Number(/** @type {any} */ (request.params).id);
+		try {
+			return materializePocToRepeater(opts.db, opts.blobStore ?? null, pocId, {
+				actor: "user",
 			});
 		} catch (err) {
 			return sendFailure(reply, err);

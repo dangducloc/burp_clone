@@ -86,6 +86,8 @@ export function updateInvestigation(db, id, patch) {
 			`invalid case status transition ${current.status} -> ${nextStatus}`,
 		);
 	}
+	// `verdict` is deliberately NOT patchable here: conclusion state is
+	// written only by the verdict service (engine/cases/verdict.js).
 	const allowed = [
 		"title",
 		"summary",
@@ -93,7 +95,6 @@ export function updateInvestigation(db, id, patch) {
 		"status",
 		"notes",
 		"remediation",
-		"verdict",
 	];
 	/** @type {Record<string, unknown>} */
 	const values = { id, updatedMs: Date.now() };
@@ -109,6 +110,27 @@ export function updateInvestigation(db, id, patch) {
 		values,
 	);
 	return getInvestigation(db, id);
+}
+
+/**
+ * Compatibility write for the verdict service ONLY: mirrors the current
+ * structured verdict into the legacy free-text column and the current pointer.
+ * No other code path may write conclusion state (Stage 2.1).
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @param {{ verdict: string, currentVerdictId: number, updatedMs: number }} columns
+ */
+export function setInvestigationVerdictColumns(db, id, columns) {
+	db.prepare(
+		`UPDATE investigation
+		 SET verdict = @verdict, current_verdict_id = @currentVerdictId, updated_ms = @updatedMs
+		 WHERE id = @id`,
+	).run({
+		id,
+		verdict: columns.verdict,
+		currentVerdictId: columns.currentVerdictId,
+		updatedMs: columns.updatedMs,
+	});
 }
 
 /**

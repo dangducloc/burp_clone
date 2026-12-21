@@ -2,6 +2,7 @@
 // 400-line rule. Registered by createApiApp with the shared deps object.
 import { writeFileSync } from "node:fs";
 import { z } from "zod";
+import { invalidateAfterFlowDeletion } from "../../cases/verdict.js";
 import { decodedBody } from "../../http/flow_view.js";
 import { importHar } from "../../import/har.js";
 import { matchScope } from "../../pipeline/scope.js";
@@ -291,7 +292,12 @@ export function registerDataRoutes(app, deps) {
 			"all" in parsed.data
 				? clearFlows(opts.db)
 				: deleteFlows(opts.db, parsed.data.ids);
-		return { deleted };
+		// Stage 2.5: stale rule-derived verdicts are flagged when flows die.
+		const verdictsInvalidated = invalidateAfterFlowDeletion(
+			opts.db,
+			"all" in parsed.data ? null : parsed.data.ids,
+		);
+		return { deleted, verdicts_invalidated: verdictsInvalidated };
 	});
 
 	app.patch("/v1/flows/:id", async (request, reply) => {
@@ -363,6 +369,7 @@ export function registerDataRoutes(app, deps) {
 			opts.db.transaction(() => {
 				flowsDeleted = deleteFlows(opts.db, doomed);
 			})();
+			invalidateAfterFlowDeletion(opts.db, doomed);
 		}
 		return { deleted: 1, flows_deleted: flowsDeleted };
 	});

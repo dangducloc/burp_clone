@@ -1,4 +1,4 @@
-﻿import { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseResponse } from "../engine/http/parser.js";
@@ -183,7 +183,7 @@ describe("REST /v1/flows", () => {
 			url: "/v1/flows",
 			payload: { ids: ids.slice(0, 2) },
 		});
-		expect(del.json()).toEqual({ deleted: 2 });
+		expect(del.json()).toEqual({ deleted: 2, verdicts_invalidated: 0 });
 		const after = await (
 			await a.inject({ method: "GET", url: "/v1/flows" })
 		).json();
@@ -204,7 +204,7 @@ describe("REST /v1/flows", () => {
 			url: "/v1/flows",
 			payload: { all: true },
 		});
-		expect(clear.json()).toEqual({ deleted: 4 });
+		expect(clear.json()).toEqual({ deleted: 4, verdicts_invalidated: 0 });
 		const after = await (
 			await a.inject({ method: "GET", url: "/v1/flows" })
 		).json();
@@ -215,7 +215,7 @@ describe("REST /v1/flows", () => {
 			url: "/v1/flows",
 			payload: { all: true },
 		});
-		expect(again.json()).toEqual({ deleted: 0 });
+		expect(again.json()).toEqual({ deleted: 0, verdicts_invalidated: 0 });
 		const search = await (
 			await a.inject({ method: "GET", url: "/v1/flows?q=wrongpass" })
 		).json();
