@@ -1,3 +1,4 @@
+import { chainApi } from "./apiChains";
 import { explain, get, send } from "./http";
 import type {
 	BrowserEvent,
@@ -325,6 +326,9 @@ export const api = {
 		}),
 	sitemap: (params?: { in_scope?: boolean }) =>
 		get<Sitemap>(`/v1/sitemap${params?.in_scope ? "?in_scope=1" : ""}`),
+	// Chain operator surface (Stage 5) — spread from apiChains.ts so this
+	// file stays under the 400-line rule.
+	...chainApi,
 	/** Export a flow's request as a replayable script (curl / Python). */
 	exportRequest: (flowId: number, format: "curl" | "python") =>
 		send<{ format: string; code: string }>("POST", "/v1/export", {

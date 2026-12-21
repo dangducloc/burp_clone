@@ -2,6 +2,7 @@
 import { usage } from "./cli.js";
 import {
 	browserOpen,
+	chainCommand,
 	controlCommand,
 	mcpCommand,
 	projectCommand,
@@ -69,6 +70,10 @@ async function main() {
 	}
 	if (command === "control") {
 		await controlCommand(args);
+		return;
+	}
+	if (command === "chain") {
+		await chainCommand(args);
 		return;
 	}
 	if (command === "roles") {

@@ -39,6 +39,70 @@ export function getSteps(db, id) {
 }
 
 /**
+ * Run queue summaries for the operator surfaces (Stage 5): newest first,
+ * optionally filtered by status, with per-status step counts so a queue row
+ * can show "needs resolution" without a second query.
+ * @param {import("better-sqlite3").Database} db
+ * @param {{ status?: string, limit?: number }} [opts]
+ */
+export function listRuns(db, opts = {}) {
+	const where = opts.status === undefined ? "" : "WHERE r.status = @status";
+	const rows = /** @type {Array<Record<string, any>>} */ (
+		db
+			.prepare(
+				`SELECT r.*, COUNT(s.id) AS step_count,
+				 SUM(s.status = 'pending') AS steps_pending,
+				 SUM(s.status = 'unknown') AS steps_unknown,
+				 SUM(s.status = 'refused') AS steps_refused
+				 FROM chain_run r LEFT JOIN chain_step s ON s.run_id = r.id
+				 ${where} GROUP BY r.id ORDER BY r.id DESC LIMIT @limit`,
+			)
+			.all({
+				...(opts.status === undefined ? {} : { status: opts.status }),
+				limit: opts.limit ?? 50,
+			})
+	);
+	return rows.map((row) => ({
+		id: row.id,
+		status: row.status,
+		actor: row.actor,
+		contract_hash: row.contract_hash,
+		plan_hash: row.plan_hash,
+		approval_channel: row.approval_channel,
+		approval_ref: row.approval_ref,
+		created_ms: row.created_ms,
+		expires_at_ms: row.expires_at_ms,
+		sends_used: row.sends_used,
+		write_used: row.write_used,
+		probe_used: row.probe_used,
+		step_count: row.step_count,
+		steps_pending: row.steps_pending,
+		steps_unknown: row.steps_unknown,
+		steps_refused: row.steps_refused,
+	}));
+}
+
+/**
+ * The runs whose recorded flows are attached to one case as evidence (Stage 5
+ * "case timeline shows chain steps"): send steps land flow ids, and the
+ * attach/verdict steps link those flows to the case.
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} caseId
+ */
+export function listRunsForCase(db, caseId) {
+	const rows = /** @type {Array<{ run_id: number }>} */ (
+		db
+			.prepare(
+				`SELECT DISTINCT s.run_id FROM chain_step s
+				 JOIN evidence_link e ON e.kind = 'flow' AND e.evidence_id = s.flow_id
+				 WHERE e.investigation_id = ? ORDER BY s.run_id DESC`,
+			)
+			.all(caseId)
+	);
+	return rows.map((row) => row.run_id);
+}
+
+/**
  * Stores a validated plan + contract as pending-approval, both hashes bound.
  * @param {import("better-sqlite3").Database} db
  * @param {{ contract: Record<string, any>, steps: Array<{ id: string, kind: string, params: Record<string, unknown> }>, actor: string, expiresAtMs: number }} input

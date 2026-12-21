@@ -2,6 +2,7 @@
 // file crosses the 400-line rule; they are re-exported here, so every
 // `import { … } from "./types"` (or "../lib/types") is unchanged.
 export * from "./types/case";
+export * from "./types/chain";
 export * from "./types/comparer";
 export * from "./types/flow";
 export * from "./types/intruder";

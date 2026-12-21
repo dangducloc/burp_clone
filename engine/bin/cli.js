@@ -180,6 +180,17 @@ commands:
   control thaw              lift the freeze
       [--port N]            target a specific engine (default: the single
                             live one)
+  chain pending             operator chain surface (Stage 5): the approval
+  chain show <id>           queue, the one-screen contract display, approval
+  chain approve <id>        with a typed plan-hash acknowledgement
+       --reviewed <prefix>  (--allow-write/--allow-probe for nonzero budgets,
+       [--allow-write]      channel=cli provenance), crash-step resolution,
+       [--allow-probe]      run/resume, cancel and integrity verification —
+  chain resolve <id> <step> all against the live engine, never through MCP
+       <succeeded|failed|abort> --reason <text>
+  chain run|cancel|verify <id>
+      [--port N]            target a specific engine (default: the single
+                            live one)
   roles set <name>          configure a named role profile (credential
       [--db data/proxy.sqlite]   headers as a JSON object on stdin); values
                             are stored encrypted and never read back

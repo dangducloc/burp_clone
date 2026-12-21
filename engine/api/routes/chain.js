@@ -14,6 +14,7 @@ import {
 	resolveStep,
 	verifyChain,
 } from "../../chain/service.js";
+import { listRuns, listRunsForCase } from "../../chain/store.js";
 
 const PLAN_INPUT = z
 	.object({
@@ -27,6 +28,9 @@ const APPROVE_INPUT = z
 		contract_hash: z.string().length(64),
 		plan_hash: z.string().length(64),
 		approver_ref: z.string().min(1).max(256),
+		// Stage 5: the operator surface records which channel approved — the
+		// UI (default) or the `bc chain` CLI. No MCP tool reaches this route.
+		channel: z.enum(["ui", "cli"]).default("ui"),
 	})
 	.strict();
 
@@ -43,6 +47,26 @@ const RESOLVE_INPUT = z
  */
 export function registerChainRoutes(app, deps) {
 	const { opts, hooks } = deps;
+
+	// Stage 5 — the operator queue: every run with step counts, newest first.
+	// `?status=pending-approval` is the fallback-approval queue.
+	app.get("/v1/chains", async (request) => {
+		const query = /** @type {Record<string, string>} */ (request.query);
+		return {
+			runs: listRuns(opts.db, {
+				...(typeof query.status === "string" ? { status: query.status } : {}),
+				...(query.limit === undefined ? {} : { limit: Number(query.limit) }),
+			}),
+		};
+	});
+
+	// Stage 5 — chain steps in one case's timeline: the runs whose recorded
+	// flows carry the case's evidence.
+	app.get("/v1/cases/:id/chains", async (request) => {
+		const id = Number(/** @type {any} */ (request.params).id);
+		const runIds = listRunsForCase(opts.db, id);
+		return { runs: runIds.map((runId) => getChain(opts.db, runId)) };
+	});
 
 	app.post("/v1/chains", async (request, reply) => {
 		const parsed = PLAN_INPUT.safeParse(request.body);
@@ -98,7 +122,7 @@ export function registerChainRoutes(app, deps) {
 		try {
 			const run = approveChain(opts.db, {
 				runId: id,
-				channel: "ui",
+				channel: parsed.data.channel,
 				approverRef: parsed.data.approver_ref,
 				expectedContractHash: parsed.data.contract_hash,
 				expectedPlanHash: parsed.data.plan_hash,

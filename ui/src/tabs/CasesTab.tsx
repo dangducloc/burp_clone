@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { CaseBundle } from "../lib/types";
+import { CaseChainSection } from "./CaseChainSection";
+import { CaseMetaFields } from "./CaseMetaFields";
 import { CaseVerdictBlock } from "./CaseVerdictBlock";
+import { ChainPanel } from "./ChainPanel";
 
 const SEVERITIES = ["info", "low", "medium", "high", "critical"] as const;
 const STATUSES = [
@@ -11,7 +14,6 @@ const STATUSES = [
 	"fixed",
 	"reopened",
 ] as const;
-type MetaKey = "title" | "summary" | "remediation";
 const EVIDENCE_KINDS = [
 	"flow",
 	"oast_interaction",
@@ -39,27 +41,11 @@ function evidenceLine(link: CaseBundle["evidence"][number]): string {
 	return `#${evidence.id ?? link.evidence_id} ${evidence.name ?? ""} ${evidence.method ?? ""} ${evidence.target ?? ""}`;
 }
 
-/** One editable metadata textarea: local edit, commit on blur. */
-function metaField(
-	placeholder: string,
-	value: string,
-	set: (v: string) => void,
-	commit: (v: string) => void,
-) {
-	return (
-		<textarea
-			rows={2}
-			placeholder={placeholder}
-			value={value}
-			onChange={(e) => set(e.target.value)}
-			onBlur={() => commit(value)}
-		/>
-	);
-}
-
 /**
  * The Case Files vertical slice: investigation list, editable metadata,
- * evidence timeline, explicit retest comparison, and deterministic export.
+ * evidence timeline, explicit retest comparison, deterministic export — and
+ * since Stage 5, the chain view (queue + approval + resolution) one toggle
+ * away.
  */
 export function CasesTab({
 	run,
@@ -68,6 +54,7 @@ export function CasesTab({
 	run: (p: Promise<unknown>) => void;
 	focus?: { id: number; seq: number } | null;
 }) {
+	const [view, setView] = useState<"case" | "chains">("case");
 	const [cases, setCases] = useState<CaseBundle["investigation"][]>([]);
 	const [bundle, setBundle] = useState<CaseBundle | null>(null);
 	const [title, setTitle] = useState("");
@@ -251,6 +238,13 @@ export function CasesTab({
 				<div className="pane-head">
 					<span>Case #{bundle.investigation.id}</span>
 					<span className="detail-actions">
+						<button
+							type="button"
+							className={view === "chains" ? "primary" : ""}
+							onClick={() => setView(view === "chains" ? "case" : "chains")}
+						>
+							{view === "chains" ? "Case" : "Chains"}
+						</button>
 						<select
 							value={bundle.investigation.severity}
 							onChange={(e) =>
@@ -286,107 +280,96 @@ export function CasesTab({
 						</button>
 					</span>
 				</div>
-				<div className="case-body">
-					<input
-						value={bundle.investigation.title}
-						onChange={(e) => edit("title", e.target.value)}
-						onBlur={(e) => patch({ title: e.target.value })}
-					/>
-					{metaField(
-						"summary",
-						bundle.investigation.summary,
-						(v) => edit("summary", v),
-						(v) => patch({ summary: v }),
-					)}
-					{metaField(
-						"remediation",
-						bundle.investigation.remediation,
-						(v) => edit("remediation", v),
-						(v) => patch({ remediation: v }),
-					)}
-					<CaseVerdictBlock
-						bundle={bundle}
-						run={run}
-						onApplied={(next) => setBundle(next)}
-					/>
-					<div className="section-head">Evidence timeline</div>
-					<div className="case-attach">
-						<select
-							value={evidenceKind}
-							onChange={(e) =>
-								setEvidenceKind(e.target.value as typeof evidenceKind)
-							}
-						>
-							{EVIDENCE_KINDS.map((value) => (
-								<option key={value} value={value}>
-									{value}
-								</option>
-							))}
-						</select>
-						<input
-							className="mono"
-							style={{ width: 90 }}
-							placeholder="id"
-							value={evidenceId}
-							onChange={(e) => setEvidenceId(e.target.value)}
+				{view === "chains" ? (
+					<ChainPanel run={run} />
+				) : (
+					<div className="case-body">
+						<CaseMetaFields bundle={bundle} edit={edit} patch={patch} />
+						<CaseVerdictBlock
+							bundle={bundle}
+							run={run}
+							onApplied={(next) => setBundle(next)}
 						/>
-						<select
-							value={evidenceRole}
-							onChange={(e) =>
-								setEvidenceRole(e.target.value as typeof evidenceRole)
-							}
-						>
-							{EVIDENCE_ROLES.map((value) => (
-								<option key={value} value={value}>
-									{value}
-								</option>
-							))}
-						</select>
-						<button
-							type="button"
-							className="primary"
-							disabled={evidenceId.trim() === ""}
-							onClick={attach}
-						>
-							Attach
-						</button>
-					</div>
-					<ul className="case-timeline">
-						{bundle.evidence.map((link) => (
-							<li
-								key={`${link.kind}-${link.evidence_id}-${link.role}`}
-								className="case-ev"
+						<div className="section-head">Evidence timeline</div>
+						<div className="case-attach">
+							<select
+								value={evidenceKind}
+								onChange={(e) =>
+									setEvidenceKind(e.target.value as typeof evidenceKind)
+								}
 							>
-								<span className="case-ev-time">
-									{new Date(link.created_ms).toLocaleTimeString()}
-								</span>
-								<span className={`role-chip ${link.role}`}>{link.role}</span>
-								<span className="case-ev-line">
-									{link.kind}: {evidenceLine(link)}
-								</span>
-							</li>
-						))}
-						{bundle.evidence.length === 0 && (
-							<li className="case-ev case-ev-empty">
-								no evidence yet — attach a flow id above
-							</li>
-						)}
-					</ul>
-					<div className="section-head">Flow relations</div>
-					<ul className="case-timeline">
-						{bundle.relations.map((relation) => (
-							<li key={relation.id} className="case-ev">
-								<span className="case-ev-line">
-									#{relation.from_flow_id} {relation.kind} #
-									{relation.to_flow_id}
-								</span>
-							</li>
-						))}
-						{bundle.relations.length === 0 && (
-							<li className="case-ev case-ev-empty">no relations yet</li>
-						)}
-					</ul>
-				</div>
+								{EVIDENCE_KINDS.map((value) => (
+									<option key={value} value={value}>
+										{value}
+									</option>
+								))}
+							</select>
+							<input
+								className="mono"
+								style={{ width: 90 }}
+								placeholder="id"
+								value={evidenceId}
+								onChange={(e) => setEvidenceId(e.target.value)}
+							/>
+							<select
+								value={evidenceRole}
+								onChange={(e) =>
+									setEvidenceRole(e.target.value as typeof evidenceRole)
+								}
+							>
+								{EVIDENCE_ROLES.map((value) => (
+									<option key={value} value={value}>
+										{value}
+									</option>
+								))}
+							</select>
+							<button
+								type="button"
+								className="primary"
+								disabled={evidenceId.trim() === ""}
+								onClick={attach}
+							>
+								Attach
+							</button>
+						</div>
+						<ul className="case-timeline">
+							{bundle.evidence.map((link) => (
+								<li
+									key={`${link.kind}-${link.evidence_id}-${link.role}`}
+									className="case-ev"
+								>
+									<span className="case-ev-time">
+										{new Date(link.created_ms).toLocaleTimeString()}
+									</span>
+									<span className={`role-chip ${link.role}`}>{link.role}</span>
+									<span className="case-ev-line">
+										{link.kind}: {evidenceLine(link)}
+									</span>
+								</li>
+							))}
+							{bundle.evidence.length === 0 && (
+								<li className="case-ev case-ev-empty">
+									no evidence yet — attach a flow id above
+								</li>
+							)}
+						</ul>
+						<div className="section-head">Flow relations</div>
+						<ul className="case-timeline">
+							{bundle.relations.map((relation) => (
+								<li key={relation.id} className="case-ev">
+									<span className="case-ev-line">
+										#{relation.from_flow_id} {relation.kind} #
+										{relation.to_flow_id}
+									</span>
+								</li>
+							))}
+							{bundle.relations.length === 0 && (
+								<li className="case-ev case-ev-empty">no relations yet</li>
+							)}
+						</ul>
+						<CaseChainSection caseId={bundle.investigation.id} run={run} />
+					</div>
+				)}
 			</div>
 		</div>
 	);

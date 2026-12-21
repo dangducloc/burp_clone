@@ -219,6 +219,7 @@ export function getChain(db, runId) {
 			actor: run.actor,
 			approval_channel: run.approval_channel,
 			approval_ref: run.approval_ref,
+			approved_ms: run.approved_ms,
 			created_ms: run.created_ms,
 			expires_at_ms: run.expires_at_ms,
 			sends_used: run.sends_used,
