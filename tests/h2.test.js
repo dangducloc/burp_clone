@@ -247,7 +247,10 @@ describe("HTTP/2 (backlog, stage 1)", () => {
 			expect(res.status).toBe(200);
 			expect(res.body).toBe("h1.1 origin says hi");
 
-			await waitFor(() => listFlows(ctx.db).length === 1);
+			// the flow row appears first; the response side lands with the
+			// finished flow (batch writer), so wait for the status (as in the
+			// h2-origin test above) instead of racing the flush boundary
+			await waitFor(() => listFlows(ctx.db)[0]?.status === 200);
 			const flow = listFlows(ctx.db)[0];
 			expect(flow?.http_version).toBe("HTTP/2");
 			expect(flow?.status).toBe(200);
