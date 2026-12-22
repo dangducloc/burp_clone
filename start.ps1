@@ -14,6 +14,12 @@
 #   .\start.ps1 -Db data/test.sqlite
 #   .\start.ps1 -Force              # kill whatever occupies the ports first
 #
+# -Db picks the project database the UI loads. When an engine is already
+# running, -Db must match the db that engine serves (checked against the
+# runtime record's dbPath) — a mismatch fails fast instead of silently
+# opening the UI on the wrong project. Use -Force to restart the engine on
+# the requested db, or different -ProxyPort/-ApiPort to run both.
+#
 # Ctrl+C stops everything it started. Logs go to .tmp\.
 
 param(
@@ -132,7 +138,10 @@ try {
 	if ($Lab) {
 		Write-Host "[start] labs (docker compose up)..." -ForegroundColor Cyan
 		Push-Location $root
-		& pnpm.cmd lab:up 2>&1 | ForEach-Object { Write-Host "  $_" }
+		# via cmd: docker compose writes progress on stderr, and under
+		# ErrorActionPreference=Stop PowerShell 5.1 turns 2>&1 stderr lines
+		# into terminating errors — cmd folds them into plain stdout text
+		& cmd.exe /c "pnpm lab:up 2>&1" | ForEach-Object { Write-Host "  $_" }
 		Pop-Location
 		if ($LASTEXITCODE -ne 0) {
 			Write-Warning "lab:up failed (is docker running?) - continuing without labs"
@@ -182,6 +191,43 @@ try {
 			exit 1
 		}
 		Write-Warning "engine runtime was not written - check $engineErr"
+	}
+
+	# The UI loads one project: the db the serving engine actually has. When
+	# reusing an engine, -Db must match its runtime dbPath or the UI would
+	# silently open on the wrong project.
+	$dbFull = if ([System.IO.Path]::IsPathRooted($Db)) { $Db } else { Join-Path $root $Db }
+	$effectiveDb = [System.IO.Path]::GetFullPath($dbFull).TrimEnd('\')
+	if ($reuseEngine -and $null -ne $runtime) {
+		if ($runtime.dbPath) {
+			$serving = ([string]$runtime.dbPath).TrimEnd('\')
+			if ($serving -ne $effectiveDb) {
+				Write-Host "[start] db mismatch: the running engine serves $serving" -ForegroundColor Red
+				Write-Host "  but -Db points at $Db. The UI would load the wrong project. Either:" -ForegroundColor Red
+				Write-Host "  - drop -Db to open the UI on the engine's current db" -ForegroundColor Yellow
+				Write-Host "  - or -Force to restart the engine on $Db" -ForegroundColor Yellow
+				Write-Host "  - or pass different -ProxyPort/-ApiPort to run both engines" -ForegroundColor Yellow
+				exit 1
+			}
+		} else {
+			Write-Host "[start] runtime record has no dbPath (older engine); cannot verify the db - continuing" -ForegroundColor Yellow
+		}
+	}
+
+	# MCP follows this stack: record the engine the UI attached to (pid, api
+	# port, project db) so scripts/mcp-follow.mjs - the client's burpclone MCP
+	# entry - bridges to the same project without per-session configuration.
+	if ($null -ne $runtime) {
+		New-Item -ItemType Directory -Force -Path (Join-Path $root "data/runtime") | Out-Null
+		# WriteAllText emits BOM-less UTF-8 on every PowerShell version - the
+		# mcp-follow reader JSON.parses this file and a BOM would break it
+		$pointer = @{
+			pid = $runtime.pid
+			apiPort = $ApiPort
+			dbPath = $effectiveDb
+			updatedAt = (Get-Date).ToString("o")
+		} | ConvertTo-Json
+		[System.IO.File]::WriteAllText((Join-Path $root "data/runtime/current.json"), $pointer)
 	}
 
 	# 2. UI: vite dev server (via cmd so taskkill /T can take the tree down)
@@ -290,6 +336,9 @@ try {
 	Write-Host ""
 	Write-Host "  proxy   : http://127.0.0.1:$ProxyPort" -ForegroundColor Yellow
 	Write-Host "  api     : http://127.0.0.1:$ApiPort" -ForegroundColor Yellow
+	Write-Host "  db      : $effectiveDb" -ForegroundColor Yellow
+	Write-Host "  mcp http : http://127.0.0.1:$ApiPort/v1/mcp" -ForegroundColor Yellow
+	Write-Host "  mcp stdio: pnpm bc mcp --db `"$Db`" --port $ApiPort" -ForegroundColor Yellow
 	if ($uiUp) {
 		Write-Host "  ui      : http://localhost:$uiActual" -ForegroundColor Yellow
 	}
