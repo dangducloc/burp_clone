@@ -30,12 +30,24 @@ interface Props {
 	importPayload: RepeaterImport | null;
 	/** Surfaces async failures to the app-wide error banner. */
 	run: (p: Promise<unknown>) => void;
+	/** The Repeater tab id the URL points at (/repeater/<id>), or null on a
+	 * bare /repeater. Deep links and Back arrive through this prop. */
+	routeId: number | null;
+	/** Publishes the tab being viewed to the URL: a strip switch pushes
+	 * /repeater/<id>; `replace` rewrites the current entry instead
+	 * (normalizing a bare /repeater or a stale id). */
+	onRouteChange: (id: number, replace: boolean) => void;
 }
 
 /** Repeater (M6): edit raw request bytes and fire them at the (in-scope)
  * target through the shared sender. Out-of-scope sends are refused by the
  * engine (ADR-9). Each send lands in History as source = repeater. */
-export function RepeaterTab({ importPayload, run }: Props) {
+export function RepeaterTab({
+	importPayload,
+	run,
+	routeId,
+	onRouteChange,
+}: Props) {
 	const [initial] = useState(loadState);
 	const [tabs, setTabs] = useState<RTab[]>(initial.tabs);
 	const [activeId, setActiveId] = useState(initial.activeId);
@@ -82,6 +94,29 @@ export function RepeaterTab({ importPayload, run }: Props) {
 	useEffect(() => {
 		saveState(tabs, activeId);
 	}, [tabs, activeId]);
+
+	/** An internal tab switch: flips the strip and mirrors it to the URL
+	 * (/repeater/<id>) so the view stays bookmarkable. Defined early — the
+	 * POC hook's callback below closes over it. */
+	const publish = useCallback(
+		(id: number) => {
+			setActiveId(id);
+			onRouteChange(id, false);
+		},
+		[onRouteChange],
+	);
+
+	// The URL and the strip converge here: a deep link or Back adopts the
+	// id from the URL when that tab exists; a bare /repeater (or the id of
+	// a closed tab) rewrites the URL to the tab actually shown.
+	useEffect(() => {
+		if (routeId === activeId) return;
+		if (routeId !== null && tabs.some((t) => t.id === routeId)) {
+			setActiveId(routeId);
+			return;
+		}
+		onRouteChange(active.id, true);
+	}, [routeId, activeId, tabs, active.id, onRouteChange]);
 
 	const refreshMacros = useCallback(async () => {
 		setMacros((await api.listMacros()).macros);
@@ -155,8 +190,8 @@ export function RepeaterTab({ importPayload, run }: Props) {
 		lastSeq.current = importPayload.seq;
 		const created = tabFromImport(importPayload);
 		setTabs((prev) => [...prev, created]);
-		setActiveId(created.id);
-	}, [importPayload]);
+		publish(created.id);
+	}, [importPayload, publish]);
 
 	/** POCs parked by the MCP server (or the REST API) land as new tabs
 	 * (ADR-24): the engine holds them until the Repeater takes them. */
@@ -185,11 +220,11 @@ export function RepeaterTab({ importPayload, run }: Props) {
 							...(res === null ? {} : { res }),
 						});
 						setTabs((prev) => [...prev, created]);
-						setActiveId(created.id);
+						publish(created.id);
 					})(),
 				);
 			},
-			[run],
+			[run, publish],
 		),
 	);
 
@@ -209,13 +244,13 @@ export function RepeaterTab({ importPayload, run }: Props) {
 			if (rest.length === 0) {
 				const fresh = newTab();
 				setTabs([fresh]);
-				setActiveId(fresh.id);
+				publish(fresh.id);
 				return;
 			}
 			setTabs(rest);
-			if (id === activeId) setActiveId(rest[Math.min(idx, rest.length - 1)].id);
+			if (id === activeId) publish(rest[Math.min(idx, rest.length - 1)].id);
 		},
-		[tabs, activeId],
+		[tabs, activeId, publish],
 	);
 
 	/** Replays a recorded send: the stored response head and body are put
@@ -402,12 +437,12 @@ export function RepeaterTab({ importPayload, run }: Props) {
 			<RepeaterTabStrip
 				tabs={tabs}
 				activeId={activeId}
-				onSelect={setActiveId}
+				onSelect={publish}
 				onClose={closeTab}
 				onNew={() => {
 					const t = newTab();
 					setTabs((prev) => [...prev, t]);
-					setActiveId(t.id);
+					publish(t.id);
 				}}
 			/>
 

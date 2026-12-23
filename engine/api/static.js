@@ -89,7 +89,15 @@ export function resolveStaticPath(root, urlPath) {
 	// a backslash is a separator on Windows and a plain character elsewhere:
 	// reject it outright rather than reason about both behaviors
 	if (trimmed.includes("\\")) return null;
-	return resolveFile(root, segments.join("/"));
+	const file = resolveFile(root, segments.join("/"));
+	if (file !== null) return file;
+	// SPA fallback: a UI route (/repeater, /repeater/3) has no file behind
+	// it — serve the shell and let the app's router take over. Only
+	// extension-less paths fall back, so a missing asset still 404s honestly.
+	if (segments.every((segment) => !segment.includes("."))) {
+		return resolveFile(root, "index.html");
+	}
+	return null;
 }
 
 /**

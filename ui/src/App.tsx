@@ -4,7 +4,15 @@ import { Toolbar } from "./components/Toolbar";
 import { api } from "./lib/api";
 import { useLiveEvents, useScopeRules, useTheme } from "./lib/hooks";
 import { flowResponse, type RepeaterImport } from "./lib/repeaterTabs";
-import { onPop, pushTab, readTab, type TabName } from "./lib/router";
+import {
+	onPop,
+	pushRoute,
+	type Route,
+	readRoute,
+	replaceRoute,
+	TAB_TITLES,
+	type TabName,
+} from "./lib/router";
 import type { FlowDetail, HistoryFilters } from "./lib/types";
 import { BrowserTab } from "./tabs/BrowserTab";
 import { CasesTab } from "./tabs/CasesTab";
@@ -20,37 +28,39 @@ import { RulesTab } from "./tabs/RulesTab";
 import { ScopeTab } from "./tabs/ScopeTab";
 import { SitemapTab } from "./tabs/SitemapTab";
 
-const VIEW_TITLES: Record<TabName, string> = {
-	cases: "Cases",
-	history: "History",
-	intercept: "Intercept",
-	repeater: "Repeater",
-	intruder: "Intruder",
-	decoder: "Decoder",
-	rules: "Match & Replace",
-	macros: "Macros",
-	comparer: "Comparer",
-	sitemap: "Sitemap",
-	oast: "OAST",
-	browser: "Browser",
-	scope: "Scope",
-};
+const VIEW_TITLES = TAB_TITLES;
 
 /** Whether the sidebar is currently an overlay drawer (sm breakpoint). */
 const isDrawer = () => window.matchMedia("(max-width: 799px)").matches;
 
 export function App() {
-	// the tab is mirrored to the URL path (/repeater, /intruder, …): it
-	// starts from the path, navigation pushes a history entry, and the
-	// browser's back button lands on the previous tool
-	const [tab, setTabState] = useState<TabName>(() =>
-		readTab(window.location.pathname),
+	// the route is mirrored to the URL path (/repeater, /repeater/<id>, …):
+	// it starts from the path, navigation pushes a history entry, and the
+	// browser's back button lands on the previous tool (or Repeater tab)
+	const [route, setRouteState] = useState<Route>(() =>
+		readRoute(window.location.pathname),
 	);
-	const setTab = useCallback((t: TabName) => {
-		setTabState(t);
-		pushTab(t);
+	const tab = route.tab;
+	const setTab = useCallback(
+		(t: TabName) => {
+			// re-entering the repeater keeps its sub-route: the tab strip owns
+			// the id and RepeaterTab normalizes the URL on mount
+			if (t === "repeater" && route.tab === "repeater") return;
+			setRouteState({ tab: t, repeaterId: null });
+			pushRoute({ tab: t, repeaterId: null });
+		},
+		[route.tab],
+	);
+	useEffect(() => onPop(setRouteState), []);
+
+	/** URL sync for the Repeater tab strip: a switch inside the tool pushes
+	 * a new entry (Back walks the strip), normalization rewrites in place. */
+	const onRepeaterRoute = useCallback((id: number, replace: boolean) => {
+		const next: Route = { tab: "repeater", repeaterId: id };
+		setRouteState(next);
+		if (replace) replaceRoute(next);
+		else pushRoute(next);
 	}, []);
-	useEffect(() => onPop(setTabState), []);
 
 	const [theme, toggleTheme] = useTheme();
 	const [err, setErr] = useState<string | null>(null);
@@ -331,7 +341,12 @@ export function App() {
 					) : tab === "rules" ? (
 						<RulesTab run={run} />
 					) : tab === "repeater" ? (
-						<RepeaterTab importPayload={repeaterImport} run={run} />
+						<RepeaterTab
+							importPayload={repeaterImport}
+							run={run}
+							routeId={route.repeaterId}
+							onRouteChange={onRepeaterRoute}
+						/>
 					) : tab === "intruder" ? (
 						<IntruderTab version={intruderVersion} run={run} />
 					) : tab === "decoder" ? (

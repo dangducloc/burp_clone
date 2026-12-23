@@ -40,6 +40,15 @@ describe("static UI serving", () => {
 		expect(resolveStaticPath(dir, "/deep/logo.svg")).toMatch(/logo\.svg$/);
 	});
 
+	it("falls back to the shell for extension-less UI routes", () => {
+		const dir = uiDir();
+		expect(resolveStaticPath(dir, "/repeater")).toMatch(/index\.html$/);
+		expect(resolveStaticPath(dir, "/repeater/3")).toMatch(/index\.html$/);
+		expect(resolveStaticPath(dir, "/repeater/3?q=1")).toMatch(/index\.html$/);
+		// a missing asset keeps its honest 404 (null)
+		expect(resolveStaticPath(dir, "/repeater/missing.js")).toBeNull();
+	});
+
 	it("refuses to escape the directory", () => {
 		const dir = uiDir();
 		for (const attempt of [
@@ -86,6 +95,13 @@ describe("static UI serving", () => {
 		const asset = await app.inject({ method: "GET", url: "/assets.js" });
 		expect(asset.statusCode).toBe(200);
 		expect(asset.headers["content-type"]).toContain("text/javascript");
+		// a deep link into a UI route serves the shell, with the shell's CSP
+		const deepLink = await app.inject({ method: "GET", url: "/repeater/3" });
+		expect(deepLink.statusCode).toBe(200);
+		expect(deepLink.headers["content-type"]).toContain("text/html");
+		expect(deepLink.headers["content-security-policy"]).toContain(
+			"default-src 'self'",
+		);
 		// the API keeps working next to the wildcard
 		const api = await app.inject({ method: "GET", url: "/v1/flows" });
 		expect(api.statusCode).toBe(200);
