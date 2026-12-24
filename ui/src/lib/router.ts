@@ -63,14 +63,15 @@ export interface Route {
 }
 
 /** Parses a pathname into a route. Unknown tools fall back to history; a
- * numeric second segment is only meaningful for /repeater. */
+ * numeric second segment (negative for flow-less Repeater tabs) is only
+ * meaningful for /repeater. */
 export function readRoute(pathname: string): Route {
 	const segments = pathname.replace(/^\/+|\/+$/g, "").split("/");
 	const name = segments[0] ?? "";
 	if (
 		name === "repeater" &&
 		segments[1] !== undefined &&
-		/^\d+$/.test(segments[1])
+		/^-?\d+$/.test(segments[1])
 	) {
 		return { tab: "repeater", repeaterId: Number(segments[1]) };
 	}

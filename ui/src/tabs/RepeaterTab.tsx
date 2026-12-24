@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { Icon } from "../lib/icons";
 import { useRepeaterPocs } from "../lib/repeaterPocs";
 import {
+	applyImport,
 	firstLine,
 	flowResponse,
 	loadState,
@@ -181,17 +182,17 @@ export function RepeaterTab({
 		};
 	}, [resView, shownRes]);
 
-	/** Apply an incoming "Send to Repeater" once per seq bump: it opens a NEW
-	 * tab for the flow (named after it) instead of overwriting whatever the
-	 * active tab holds — two flows of the same host must not clobber each
-	 * other, and an edited request must never be silently replaced. */
+	/** Apply an incoming "Send to Repeater" once per seq bump: a flow already
+	 * on the strip just gets focused (one flow = one tab — its edited request
+	 * is never silently replaced); anything else opens a NEW tab for the
+	 * flow, named after it. */
 	useEffect(() => {
 		if (importPayload === null || importPayload.seq === lastSeq.current) return;
 		lastSeq.current = importPayload.seq;
-		const created = tabFromImport(importPayload);
-		setTabs((prev) => [...prev, created]);
-		publish(created.id);
-	}, [importPayload, publish]);
+		const next = applyImport(tabs, importPayload);
+		setTabs(next.tabs);
+		publish(next.focusId);
+	}, [importPayload, publish, tabs]);
 
 	/** POCs parked by the MCP server (or the REST API) land as new tabs
 	 * (ADR-24): the engine holds them until the Repeater takes them. */
@@ -210,6 +211,8 @@ export function RepeaterTab({
 								: await flowResponse(
 										(await api.getFlow(poc.flow_id)).flow,
 									).catch(() => null);
+						// a local id: the parked request — not the flow — is the
+						// tab's payload, and it may differ from the flow's request
 						const created = tabFromImport({
 							text: atob(poc.request_b64),
 							seq: poc.id,

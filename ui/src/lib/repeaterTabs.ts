@@ -13,6 +13,9 @@ export interface SendRecord {
 }
 
 export interface RTab {
+	/** The flow id when the tab was seeded from one — one flow = one tab,
+	 * and /repeater/<id> names it. Flow-less tabs (scratch tabs, POC
+	 * hand-offs) carry a negative local id so the two never collide. */
 	id: number;
 	name: string;
 	reqText: string;
@@ -54,6 +57,10 @@ export interface RepeaterImport {
 	text: string;
 	/** A bump counter: the same payload is never applied twice. */
 	seq: number;
+	/** The source flow's id — becomes the tab's id (one flow = one tab).
+	 * Re-importing a flow already on the strip focuses its tab instead
+	 * (applyImport). */
+	flowId?: number;
 	name?: string;
 	scheme?: "http" | "https";
 	port?: number;
@@ -64,12 +71,17 @@ export interface RepeaterImport {
 	res?: RTab["res"];
 }
 
-let nextTabId = 1;
+/** Flow-less tabs count down through the negatives — flow ids only ever
+ * count up, so a scratch tab can never collide with a flow's tab. */
+let nextLocalId = 0;
+/** Default names for flow-less tabs: Tab 1, Tab 2, … */
+let nextNameSeq = 1;
 
 export function newTab(): RTab {
+	nextLocalId -= 1;
 	return {
-		id: nextTabId,
-		name: `Tab ${nextTabId++}`,
+		id: nextLocalId,
+		name: `Tab ${nextNameSeq++}`,
 		reqText: "",
 		follow: false,
 		jar: false,
@@ -82,19 +94,32 @@ export function newTab(): RTab {
 	};
 }
 
-/** Keeps the tab ids unique after a reload restored older tabs. */
-export function ensureTabIds(ids: number[]): void {
-	if (ids.length === 0) return;
-	nextTabId = Math.max(...ids) + 1;
+/** Keeps the local ids and default names unique after a reload restored
+ * older tabs (flow-seeded tabs need no counter — they own their flow id). */
+export function ensureTabIds(tabs: Pick<RTab, "id" | "name">[]): void {
+	if (tabs.length === 0) return;
+	nextLocalId = Math.min(
+		nextLocalId,
+		...tabs.map((t) => t.id).filter((id) => id < 0),
+	);
+	for (const name of tabs.map((t) => t.name)) {
+		const m = /^Tab (\d+)$/.exec(name);
+		if (m !== null) nextNameSeq = Math.max(nextNameSeq, Number(m[1]) + 1);
+	}
 }
 
 /**
  * Builds the tab for an imported request: a NEW tab, never an overwrite —
  * two flows of the same host must not clobber each other, and an edited
  * request must never be silently replaced.
+ * @param taken - ids already on the strip; a flow id that is taken falls
+ *   back to a unique local id instead of colliding
  */
-export function tabFromImport(imported: RepeaterImport): RTab {
-	return {
+export function tabFromImport(
+	imported: RepeaterImport,
+	taken: readonly number[] = [],
+): RTab {
+	const tab: RTab = {
 		...newTab(),
 		...(imported.name !== undefined && imported.name !== ""
 			? { name: imported.name }
@@ -107,6 +132,32 @@ export function tabFromImport(imported: RepeaterImport): RTab {
 			? { notes: imported.notes }
 			: {}),
 	};
+	// a flow-seeded tab IS that flow: /repeater/<flowId> names it
+	if (imported.flowId !== undefined && !taken.includes(imported.flowId)) {
+		tab.id = imported.flowId;
+	}
+	return tab;
+}
+
+/**
+ * Applies an import to the strip. Re-importing a flow that already has a
+ * tab focuses that tab (one flow = one tab — its edited request is never
+ * silently replaced); anything else opens a NEW tab.
+ * @returns the new tab list and the tab id to focus
+ */
+export function applyImport(
+	tabs: RTab[],
+	imported: RepeaterImport,
+): { tabs: RTab[]; focusId: number } {
+	if (imported.flowId !== undefined) {
+		const existing = tabs.find((t) => t.id === imported.flowId);
+		if (existing !== undefined) return { tabs, focusId: existing.id };
+	}
+	const created = tabFromImport(
+		imported,
+		tabs.map((t) => t.id),
+	);
+	return { tabs: [...tabs, created], focusId: created.id };
 }
 
 /**
@@ -152,7 +203,7 @@ export function loadState(): { tabs: RTab[]; activeId: number } {
 			...t,
 			sending: false, // a reload always kills in-flight sends
 		}));
-		ensureTabIds(tabs.map((t) => t.id));
+		ensureTabIds(tabs);
 		const activeId = tabs.some((t) => t.id === parsed.activeId)
 			? parsed.activeId
 			: tabs[0].id;

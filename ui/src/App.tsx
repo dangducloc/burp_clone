@@ -207,12 +207,13 @@ export function App() {
 		}
 	}, []);
 
-	/** Loads a flow's exact request bytes into the Repeater tab. Each import
-	 * opens a NEW tab named after the flow (Burp-style) instead of
-	 * overwriting the active tab, and carries the flow's scheme/port so an
-	 * https flow does not leave the sender as plaintext http. A flow that
-	 * already has a response hands it to the tab too, so the pane shows it
-	 * right away instead of "not sent". */
+	/** Loads a flow's exact request bytes into the Repeater tab. The import
+	 * opens the flow's tab (its id IS the flow id — a flow already on the
+	 * strip just gets focused) instead of overwriting the active tab, and
+	 * carries the flow's scheme/port so an https flow does not leave the
+	 * sender as plaintext http. A flow that already has a response hands it
+	 * to the tab too, so the pane shows it right away instead of
+	 * "not sent". */
 	const sendToRepeater = useCallback(
 		(flow: FlowDetail) => {
 			setTab("repeater");
@@ -225,6 +226,7 @@ export function App() {
 					setRepeaterImport({
 						text: `${head}${body === null ? "" : body}`,
 						seq: Date.now(),
+						flowId: flow.id,
 						name: `#${flow.id} ${flow.method} ${flow.target}`.slice(0, 40),
 						scheme: flow.scheme === "https" ? "https" : "http",
 						port: flow.port === 0 ? undefined : flow.port,
