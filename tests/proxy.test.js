@@ -277,6 +277,57 @@ describe("proxy listener", () => {
 		expect(flow.req_body_len).toBe(body.length);
 	});
 
+	it("completes a chunked response spread across several upstream packets", async () => {
+		const origin = await listenServer((sock) => {
+			sock.on("data", () => {
+				sock.write(
+					Buffer.from(
+						"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n5\r\nhello\r\n",
+						"latin1",
+					),
+				);
+				setTimeout(() => {
+					sock.write(Buffer.from("6\r\n world\r\n0\r\n\r\n", "latin1"));
+				}, 20);
+			});
+		});
+		const db = openDb(":memory:");
+		const proxy = await startProxyListener({ port: 0, db });
+		cleanups.push(proxy.close);
+
+		const client = net.connect(proxy.port, "127.0.0.1");
+		cleanups.push(
+			() =>
+				new Promise((resolve) => {
+					client.destroy();
+					resolve(undefined);
+				}),
+		);
+		/** @type {Buffer[]} */
+		const parts = [];
+		client.on("data", (d) => parts.push(/** @type {Buffer} */ (d)));
+
+		client.write(
+			Buffer.from(
+				`GET http://127.0.0.1:${origin.port}/chunked HTTP/1.1\r\nHost: 127.0.0.1:${origin.port}\r\n\r\n`,
+				"latin1",
+			),
+		);
+		await waitFor(
+			() => listFlows(db).length === 1 && listFlows(db)[0]?.state !== "pending",
+		);
+
+		const flow = listFlows(db)[0];
+		expect(flow.state).toBe("complete");
+		expect(flow.status).toBe(200);
+		expect(flow.res_body?.toString("latin1")).toBe(
+			"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
+		);
+		await waitFor(() =>
+			Buffer.concat(parts).toString("latin1").includes("world"),
+		);
+	});
+
 	it("skips 1xx interim responses and records the final head", async () => {
 		const origin = await listenServer((sock) => {
 			sock.on("data", () => {

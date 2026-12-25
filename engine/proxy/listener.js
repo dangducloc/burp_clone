@@ -866,6 +866,10 @@ class Exchange {
 			return;
 		}
 		const total = this.resBytes;
+		// Chunked bodies can span several upstream packets; the cached head
+		// parsed bodyRaw from the bytes present then, so refresh it from the
+		// accumulated buffer before asking whether the response is complete.
+		if (res.bodyKind === "chunked") res.bodyRaw = buf.subarray(res.headEnd);
 		if (!responseComplete(res, total, closed, this.req.method)) {
 			if (closed) {
 				this.fail("upstream-closed-early");

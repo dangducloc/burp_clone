@@ -248,6 +248,34 @@ describe("shared sender (M6, ADR-9 tier 2)", () => {
 		expect(result.resRaw.toString("latin1")).toContain("4;ext=1");
 	});
 
+	it("completes a chunked response spread across several packets", async () => {
+		/** @type {boolean} */
+		let sent = false;
+		const port = await origin((_seen, res) => {
+			if (sent) return;
+			sent = true;
+			res(
+				"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n5\r\nhello\r\n",
+			);
+			setTimeout(() => res("6\r\n world\r\n0\r\n\r\n"), 30);
+		});
+		const db = openDb(":memory:");
+		scopeAll(db);
+		const result = await sendRaw({
+			scheme: "http",
+			db,
+			raw: Buffer.from(
+				`GET /x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`,
+				"latin1",
+			),
+			timeoutMs: 1000,
+		});
+		expect(result.status).toBe(200);
+		expect(result.resRaw.toString("latin1")).toContain(
+			"6\r\n world\r\n0\r\n\r\n",
+		);
+	});
+
 	it("enforces a hard response byte cap", async () => {
 		const port = await origin((_seen, res) => {
 			res(

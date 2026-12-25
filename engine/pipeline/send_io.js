@@ -91,6 +91,12 @@ export function readResponse(sock, deadline, signal, opts = {}) {
 					return onData(Buffer.alloc(0));
 				}
 			}
+			// Chunked bodies can span several data events, but parseResponse
+			// captured bodyRaw once from the first packet — refresh the view so
+			// the terminating chunk is visible to responseComplete.
+			if (response.bodyKind === "chunked") {
+				response.bodyRaw = Buffer.concat(chunks).subarray(response.headEnd);
+			}
 			if (responseComplete(response, received, false, requestMethod)) {
 				succeed();
 			}
