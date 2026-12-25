@@ -103,3 +103,36 @@ verdict directly.
 - OS-level containment, approved contracts, and materializer mutation
   handles remain out of scope here (Stage 4); the POC replay path still
   requires an approved contract before it can send anything.
+
+## Amendment (2026-12-25): rule catalog expansion — out-of-band and DOM classes
+
+`response-differential@1` can only conclude on bytes inside the HTTP response
+body. Two confirmed finding mechanisms live outside it, so the catalog gains
+two confirm-only rules dispatching on `rule.class`:
+
+- **`oast-interaction@1` (class `oob`).** Confirms an out-of-band finding from
+  OAST callbacks. Probe flows pair 1:1 with the OAST token ids planted in them
+  (`probe_flow_ids` / `oast_token_ids`); every probe token must draw at least
+  `min_interactions` (default 1, cap 10) callbacks at or after the probe
+  flow's `ts_ms`, inside optional `window_ms`. Paired benign control flows and
+  `control_oast_token_ids` must stay silent — any callback on a control token
+  is a broken control. Unknown-token callbacks never count; tokens are never
+  reused across probes and controls in one evaluation. Evaluators live in
+  `engine/cases/rule_oast.js`, shared helpers in `engine/cases/rule_shared.js`.
+- **`dom-sink@1` (class `dom`).** Confirms a DOM XSS finding from recorded
+  `dom_sink_event` rows. Probe flows and linked sink events
+  (`dom_sink_event_ids`, which must be linked case evidence like flows) are
+  correlated by `flow_id` link or canonical page/frame URL equality; every
+  probe repetition must match at least one sink event satisfying the declared
+  `expectation` (`sink` required, optional `contains`), default
+  `min_repetitions` 3 (cap 10). Controls must show no matching sink signal.
+  Evaluator lives in `engine/cases/rule_dom.js`.
+
+Both classes are confirm-only: `evaluateFixedRule` refuses them
+(`fixed-unsupported-for-rule-class`). `verdict` chain steps accept the new
+evidence-id parameters (`oast_token_ids`, `control_oast_token_ids`,
+`dom_sink_event_ids`), validate that the referenced rows exist at plan time
+(`unknown-oast-token`, `unknown-dom-sink-event`), and attach the OAST
+interaction / DOM sink event rows as `proof` evidence on the case. OAST
+tokens are not evidence-linkable rows, so unlike `dom_sink_event` they carry
+only an existence check, not a case-link check.

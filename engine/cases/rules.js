@@ -29,6 +29,34 @@ export const VERDICT_RULE_CATALOG = [
 			"prior_normalized_hash",
 		],
 	},
+	{
+		id: "oast-interaction",
+		version: 1,
+		class: "oob",
+		description:
+			"Confirms out-of-band findings (blind SSRF and similar) where the mechanism is an OAST callback, not a response: every probe flow is paired with the one OAST token planted in it, and each token must have drawn at least min_interactions callbacks after its probe exchange was recorded (inside window_ms when declared). Paired benign control tokens must stay silent — any callback on a control token is a broken control. Unknown-token callbacks never count; reused tokens are refused. No fixed variant.",
+		requiredInputs: [
+			"probe_flow_ids",
+			"oast_token_ids",
+			"control_flow_ids",
+			"control_oast_token_ids",
+		],
+		optionalInputs: ["min_interactions", "window_ms"],
+	},
+	{
+		id: "dom-sink",
+		version: 1,
+		class: "dom",
+		description:
+			"Confirms DOM findings where the mechanism is a browser sink execution reported by the MV3 bridge (dom_sink_event), not a response marker: every probe flow must correlate to at least one linked sink event matching the declared expectation (sink type, optional marker), correlated through the extension's flow_id link or exact page-URL equality. Benign control page loads must show no matching sink signal. No fixed variant.",
+		requiredInputs: [
+			"probe_flow_ids",
+			"control_flow_ids",
+			"dom_sink_event_ids",
+			"expectation",
+		],
+		optionalInputs: ["min_repetitions"],
+	},
 ];
 
 export function listVerdictRules() {

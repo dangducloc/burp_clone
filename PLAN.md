@@ -319,7 +319,7 @@ Current test strategy:
 - **Performance budget:** p95 added latency < 20 ms loopback; 200 concurrent
   connections; < 500 MB RAM with 10k flows.
 
-**Current inventory (2026-12-24): 772 tests across 79 files** (76 engine-side
+**Current inventory (2026-12-25): 788 tests across 80 files** (77 engine-side
 plus 3 UI). The repository also enforces the module-barrel and 400-line source
 limits.
 
@@ -331,7 +331,7 @@ limits.
 | Scope and manipulation | `scope.test.js`, `rules.test.js`, `intercept.test.js`, `repeater.test.js`, `redirect.test.js`, `cookies.test.js`, `repeater-poc.test.js`, `set-path.test.js` | two-tier scope, RE2/ReDoS, intercept lifecycle, redirect chains, per-send jar, MCP→Repeater hand-off, path mutation |
 | Tools | `intruder.test.js`, `intruder-macro-refresh.test.js`, `macro.test.js`, `sitemap.test.js`, `comparer.test.js`, `passive.test.js`, `passive-dedupe.test.js`, `oast.test.js`, `export.test.js`, `decoder.test.js`, `poc-template.test.js`, `retest-pack.test.js` | Intruder modes + per-request macro refresh, token extraction, sitemap/compare, passive findings + dedupe, OAST callbacks, byte-exact export, decoders, POC v1 templates, the retest pack |
 | API, auth, and browser | `api.test.js`, `api-auth.test.js`, `api-events.test.js`, `api-history-summary.test.js`, `static.test.js`, `render.test.js`, `cdp.test.js`, `correlate.test.js`, `browser-launcher.test.js`, `extension-bridge.test.js`, `kill-switch.test.js`, `hooks.test.js`, `smoke.test.js` | REST/WS contracts, per-run API auth, safe rendering, raw CDP, correlation, observation-only production defaults and the optional nav-block helper, profile cleanup, MV3 bridge, operator kill switch, hooks, packaged smoke |
-| Evidence and verdicts | `cases.test.js`, `cases-api.test.js`, `verdict.test.js`, `audit-chain.test.js`, `secret-boundary.test.js`, `role-profiles.test.js`, `authz.test.js`, `discovery.test.js`, `advanced-tools.test.js`, `bundle-report.test.js` | Case Files engine + REST, verdict rules, hash-chained audit, secret boundary, role profiles, authorization matrix, SPA discovery, the offline report bundle |
+| Evidence and verdicts | `cases.test.js`, `cases-api.test.js`, `verdict.test.js`, `verdict-oast-dom.test.js`, `audit-chain.test.js`, `secret-boundary.test.js`, `role-profiles.test.js`, `authz.test.js`, `discovery.test.js`, `advanced-tools.test.js`, `bundle-report.test.js` | Case Files engine + REST, verdict rules (response differential, OAST interaction, DOM sink), hash-chained audit, secret boundary, role profiles, authorization matrix, SPA discovery, the offline report bundle |
 | Agent chain | `chain-contract.test.js`, `chain-operator.test.js`, `chain-run.test.js` | contract allowlists/budgets, the operator queue/CLI/UI approval surface, run/verify/cancel lifecycle |
 | MCP | `mcp.test.js`, `mcp-tools.test.js`, `mcp-all-tools.test.js`, `mcp-stdio.test.js`, `mcp-modes.test.js`, `mcp-cases.test.js`, `mcp-output-contract.test.js`, `code-mode.test.js`, `code-mode-escape.test.js` | shared tool behavior, launch-mode parity, cases/output contracts, complete tool/doc guards, stdio EOF shutdown, code-mode sandbox/escape/budgets |
 | UI | `ui/src/lib/repeaterTabs.test.jsx`, `ui/src/tabs/chain-panel.test.jsx`, `ui/src/tabs/ui-scope.test.jsx` | Repeater deep links, the chain approval panel, scope UI behavior |
@@ -400,12 +400,12 @@ corpus remains under `tests/fuzz/corpus/` and is seeded/rebuilt separately.
 
 **Remaining:** themes and an extension manager. Single-binary SEA stays on the list only as "SEA + sidecar + bundler", with the blockers written down in ADR-15.
 
-## 12. Where We Are (2026-12-24)
+## 12. Where We Are (2026-12-25)
 
 - **Product:** the Burp-style clone is complete: HTTP/1.1 + HTTPS MITM, isolated browser/CDP, History/FTS, Scope, Intercept, Match & Replace, Repeater, Decoder, Intruder, Macros, Sitemap, Comparer, passive checks, HAR import, project snapshots, WebSocket history, HTTP/2 stages 1–2, OAST, the MV3 browser bridge, Case Files, SPA discovery, and the authorization matrix. Phase 3 added the accountable-autonomy layer: verdict rules over redacted evidence, POC v1 replay templates, the contract-gated agent chain with operator approval, the retest pack, and the offline evidence bundle (ADR-34–39).
 - **AI surface:** MCP only. The server exposes 41 tools (the same list in every launch mode — ADR-34), including `mutate_flow`, `send_request`, `save_poc_to_repeater`, the Case Files set, the contract-gated chain set, `list_verdict_rules`, SPA discovery, the authorization matrix, and code mode. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25; their engine-side guards survive in the MCP path.
-- **Quality:** 772/772 tests across 79 files; Biome lint, `tsc --noEmit`, and the secret scan are clean.
-- **Recent delivery:** Phase 3 Stages 0–7 (ADR-34–39): the single MCP surface + stdio bridge, typed failure causes and safe chunked reframing, the secret boundary + hash-chained audit, verdict semantics, the production chain, chain UX, the retest pack, and the signed offline deliverable.
+- **Quality:** 788/788 tests across 80 files; Biome lint, `tsc --noEmit`, and the secret scan are clean.
+- **Recent delivery:** Verdict rule catalog expansion (2026-12-25, ADR-35 amendment): `oast-interaction@1` (class `oob`) and `dom-sink@1` (class `dom`), both confirm-only, with `verdict` chain steps validating and attaching OAST/DOM proof evidence. Before that, Phase 3 Stages 0–7 (ADR-34–39): the single MCP surface + stdio bridge, typed failure causes and safe chunked reframing, the secret boundary + hash-chained audit, verdict semantics, the production chain, chain UX, the retest pack, and the signed offline deliverable.
 - **Historical gates:** Gate A **PASS** 2026-10-21, Gate B **PASS** 2026-10-25, S1 **GO** 2026-11-09, Gate C **PASS** 2026-11-11; Phase 2 Gates A–D and Phase 3 Gates 3A–3H all **PASS** (2026-12). Gate C remains a historical record of the Chat guardrails; it does not mean the Chat UI still ships.
 - **Next:** the remaining backlog menu is themes and an extension manager (§11). The Phase 3 wrap-up items (elicitation-based approval, the pinned-model benchmark, OS containment, a PDF engine, 100k-flow tuning) are out of scope with trigger conditions recorded in [PLAN.phase3.md](./PLAN.phase3.md).
 

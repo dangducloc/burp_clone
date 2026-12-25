@@ -195,7 +195,7 @@ unchanged.
 | `attach_evidence` | Sends nothing | Links flow/OAST/DOM/passive/POC evidence as baseline, proof, or retest |
 | `get_case` | Sends nothing | Reads metadata, evidence timeline, and flow relations |
 | `record_retest` | Sends caller-supplied raw bytes | Attaches the retest flow(s), records `retest_of` lineage and routes the reported outcome through the verdict service (an agent-supplied verdict is an operator-labelled override, never rule-derived; a flaky multi-repetition reproduction refuses a claimed confirmation) |
-| `list_verdict_rules` | Sends nothing | Lists the deterministic, versioned verdict rules (id, version, class, required inputs). Read-only — rule evaluation and verdict overrides have no MCP tool: conclusions come from engine/operator paths only |
+| `list_verdict_rules` | Sends nothing | Lists the deterministic, versioned verdict rules (id, version, class, required inputs): `response-differential@1` (class `differential`), `oast-interaction@1` (class `oob`), and `dom-sink@1` (class `dom`). Read-only — rule evaluation and verdict overrides have no MCP tool: conclusions come from engine/operator paths only |
 | `export_case` | Sends nothing | Returns redacted deterministic Markdown with verdict provenance (rule id/version or operator override), hashes and comparison metadata |
 
 ### Contract-bound chains (Stage 4)

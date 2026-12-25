@@ -6,7 +6,7 @@ import { flowMessage } from "../api/rest_serialize.js";
 import { evaluateFixedRule, evaluateVerdictRule } from "../cases/evaluate.js";
 import { materializePoc } from "../cases/poc_v1.js";
 import { attachCaseEvidence } from "../cases/service.js";
-import { getFlow } from "../store/repo.js";
+import { getFlow, listOastInteractions } from "../store/repo.js";
 import { compareMessages } from "../tools/comparer.js";
 import { resolveSendRequest } from "../tools/probe/index.js";
 import { getSteps } from "./store.js";
@@ -218,6 +218,45 @@ function verdictStep(db, blobStore, runId, params) {
 			}
 		}
 	}
+	// OOB/DOM rules: token ids and sink-event ids ride in params (recorded-data
+	// references validated at plan time). Attach the non-flow evidence too so
+	// the case timeline carries the mechanism, mirroring the flow attach above.
+	if (Array.isArray(params.dom_sink_event_ids)) {
+		for (const sinkId of params.dom_sink_event_ids) {
+			try {
+				attachCaseEvidence(db, {
+					caseId,
+					kind: "dom_sink_event",
+					evidenceId: Number(sinkId),
+					role: "proof",
+					actor: "agent",
+				});
+			} catch {
+				// already linked
+			}
+		}
+	}
+	if (Array.isArray(params.oast_token_ids)) {
+		for (const tokenId of params.oast_token_ids) {
+			const hits = listOastInteractions(db, {
+				tokenId: Number(tokenId),
+				limit: 50,
+			});
+			for (const hit of hits) {
+				try {
+					attachCaseEvidence(db, {
+						caseId,
+						kind: "oast_interaction",
+						evidenceId: hit.id,
+						role: "proof",
+						actor: "agent",
+					});
+				} catch {
+					// already linked
+				}
+			}
+		}
+	}
 	const inputs = {
 		...(params.expectation === undefined
 			? {}
@@ -228,6 +267,19 @@ function verdictStep(db, blobStore, runId, params) {
 		...(params.prior_normalized_hash === undefined
 			? {}
 			: { prior_normalized_hash: params.prior_normalized_hash }),
+		...(params.min_interactions === undefined
+			? {}
+			: { min_interactions: params.min_interactions }),
+		...(params.window_ms === undefined ? {} : { window_ms: params.window_ms }),
+		...(params.oast_token_ids === undefined
+			? {}
+			: { oast_token_ids: params.oast_token_ids }),
+		...(params.control_oast_token_ids === undefined
+			? {}
+			: { control_oast_token_ids: params.control_oast_token_ids }),
+		...(params.dom_sink_event_ids === undefined
+			? {}
+			: { dom_sink_event_ids: params.dom_sink_event_ids }),
 		control_flow_ids: flowIdsFor("control"),
 		probe_flow_ids: flowIdsFor("probe"),
 		...(refs.fixed_probe === undefined

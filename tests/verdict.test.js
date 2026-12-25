@@ -227,13 +227,38 @@ describe("verdict service (Stage 2.1)", () => {
 describe("verdict rules (Stage 2.2)", () => {
 	it("exposes a versioned catalog", () => {
 		const rules = listVerdictRules();
-		expect(rules).toHaveLength(1);
+		expect(rules).toHaveLength(3);
 		expect(rules[0]).toMatchObject({
 			id: "response-differential",
 			version: 1,
 			class: "differential",
 		});
 		expect(rules[0]?.required_inputs).toContain("probe_flow_ids");
+		expect(rules).toContainEqual(
+			expect.objectContaining({
+				id: "oast-interaction",
+				version: 1,
+				class: "oob",
+			}),
+		);
+		expect(rules).toContainEqual(
+			expect.objectContaining({ id: "dom-sink", version: 1, class: "dom" }),
+		);
+	});
+
+	it("refuses the fixed variant for confirm-only rule classes", () => {
+		const db = openDb(":memory:");
+		const caseId = createCase(db, { title: "fixed unsupported" }).investigation
+			.id;
+		for (const ruleId of ["oast-interaction", "dom-sink"]) {
+			expect(() =>
+				evaluateFixedRule(db, null, {
+					caseId,
+					ruleId,
+					inputs: { fixed_probe_flow_ids: [1], positive_control_flow_ids: [1] },
+				}),
+			).toThrow(/fixed-unsupported-for-rule-class/);
+		}
 	});
 
 	it("confirms from N identical repetitions against a benign control", async () => {

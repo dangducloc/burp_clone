@@ -2,39 +2,22 @@
 // are already linked to the case, normalizes dynamic content, and applies the
 // versioned rule. Refusals throw typed errors (no verdict row); supported
 // outcomes are recorded through the verdict service as rule-derived verdicts.
+// This module owns the dispatcher + the `differential` class; the `oob` and
+// `dom` classes live in rule_oast.js / rule_dom.js.
 import { flowMessage } from "../api/rest_serialize.js";
-import { getFlow, listScopeRules } from "../store/repo.js";
-import { environmentFingerprint } from "./fingerprint.js";
+import { getFlow } from "../store/repo.js";
 import { normalizedEvidenceHash, normalizeEvidence } from "./normalize.js";
+import { evaluateDomRule } from "./rule_dom.js";
+import { evaluateOobRule } from "./rule_oast.js";
+import {
+	asFlowIds,
+	DEFAULT_REPETITIONS,
+	fingerprintFor,
+	MAX_REPETITIONS,
+	makeRecorder,
+	requireCaseFlow,
+} from "./rule_shared.js";
 import { getVerdictRule } from "./rules.js";
-import { recordVerdict } from "./verdict.js";
-
-const MAX_REPETITIONS = 10;
-const DEFAULT_REPETITIONS = 3;
-
-/**
- * @param {import("better-sqlite3").Database} db
- * @param {number} caseId
- * @param {number} flowId
- */
-function requireCaseFlow(db, caseId, flowId) {
-	if (!Number.isInteger(flowId) || flowId < 1)
-		throw new Error(`unknown-flow: ${JSON.stringify(flowId)}`);
-	const linked = db
-		.prepare(
-			`SELECT 1 FROM evidence_link WHERE investigation_id = ? AND kind = 'flow' AND evidence_id = ?`,
-		)
-		.get(caseId, flowId);
-	if (linked === undefined)
-		throw new Error(
-			`evidence-not-linked: flow #${flowId} is not linked to case #${caseId}`,
-		);
-	const flow = getFlow(db, flowId);
-	if (flow === undefined) throw new Error(`unknown-flow: #${flowId}`);
-	if (flow.state !== "complete")
-		throw new Error(`evidence-incomplete: flow #${flowId} is ${flow.state}`);
-	return flow;
-}
 
 /**
  * @param {import("better-sqlite3").Database} db
@@ -49,19 +32,6 @@ function loadRun(db, blobStore, flowId) {
 	const normalized = normalizeEvidence(text);
 	const hash = normalizedEvidenceHash(raw);
 	return { flow, text, normalized, hash, status: flow.status };
-}
-
-/** @param {unknown[]} ids */
-function asFlowIds(ids) {
-	if (
-		!Array.isArray(ids) ||
-		ids.length === 0 ||
-		!ids.every((id) => typeof id === "number" && Number.isInteger(id) && id > 0)
-	)
-		throw new Error(
-			"rule inputs: flow id lists must be non-empty integer arrays",
-		);
-	return /** @type {number[]} */ (ids);
 }
 
 /**
@@ -104,26 +74,6 @@ function validateExpectation(expectation) {
 }
 
 /**
- * @param {import("better-sqlite3").Database} db
- * @param {Record<string, any>} run
- * @param {{ id: string, version: number }} rule
- */
-function fingerprintFor(db, run, rule) {
-	const rules = listScopeRules(db)
-		.map((entry) => `${entry.kind}:${entry.host_regex}`)
-		.sort();
-	return environmentFingerprint({
-		target: {
-			scheme: String(run.flow.scheme ?? "http"),
-			host: String(run.flow.host ?? ""),
-			port: Number(run.flow.port ?? 0),
-		},
-		rule,
-		scope: rules.join("|"),
-	});
-}
-
-/**
  * Evaluates a verdict rule for a case and records the outcome as a
  * rule-derived verdict. Refusals (unknown rule, missing/broken evidence,
  * broken positive control) throw — they never write a verdict row.
@@ -138,6 +88,22 @@ export function evaluateVerdictRule(db, blobStore, input) {
 	for (const key of rule.requiredInputs)
 		if (inputs[key] === undefined)
 			throw new Error(`rule inputs: missing required input ${key}`);
+	if (rule.class === "oob") return evaluateOobRule(db, rule, inputs, input);
+	if (rule.class === "dom") return evaluateDomRule(db, rule, inputs, input);
+	return evaluateDifferentialRule(db, blobStore, rule, inputs, input);
+}
+
+/**
+ * The `differential` class evaluator: control + probe exchanges compared on
+ * normalized response content. Refusals (missing/broken evidence, broken
+ * positive control) throw — they never write a verdict row.
+ * @param {import("better-sqlite3").Database} db
+ * @param {import("../store/blobs.js").BlobStore | null} blobStore
+ * @param {{ id: string, version: number, class: string }} rule
+ * @param {Record<string, unknown>} inputs
+ * @param {{ caseId: number, actor?: string }} input
+ */
+function evaluateDifferentialRule(db, blobStore, rule, inputs, input) {
 	validateExpectation(
 		/** @type {Record<string, unknown>} */ (inputs.expectation ?? {}),
 	);
@@ -168,24 +134,12 @@ export function evaluateVerdictRule(db, blobStore, input) {
 		inputs.expectation
 	);
 
-	/**
-	 * @param {"confirmed" | "inconclusive" | "changed"} verdict
-	 * @param {string} reason
-	 * @param {string} fingerprint
-	 * @param {Record<string, unknown>} [extra]
-	 */
-	const record = (verdict, reason, fingerprint, extra = {}) =>
-		recordVerdict(db, {
-			caseId: input.caseId,
-			verdict,
-			source: "rule",
-			ruleId: rule.id,
-			ruleVersion: rule.version,
-			reason,
-			environmentFingerprint: fingerprint,
-			inputs: { ...inputs, ...extra },
-			actor: input.actor,
-		});
+	const record = makeRecorder(db, {
+		caseId: input.caseId,
+		rule,
+		inputs,
+		actor: input.actor,
+	});
 
 	// Probes: every repetition must match the expectation and agree with the
 	// others on status + normalized content (repeatability).
@@ -194,7 +148,7 @@ export function evaluateVerdictRule(db, blobStore, input) {
 			return record(
 				"inconclusive",
 				"probe exchange did not match the declared expectation — no differential observed",
-				fingerprintFor(db, probes[0], rule),
+				fingerprintFor(db, probes[0].flow, rule),
 				{ normalized_hash: probes[0].hash },
 			);
 		}
@@ -207,7 +161,7 @@ export function evaluateVerdictRule(db, blobStore, input) {
 		return record(
 			"inconclusive",
 			`flaky: probe repetitions disagree on status or normalized content (${probes.length} runs)`,
-			fingerprintFor(db, first, rule),
+			fingerprintFor(db, first.flow, rule),
 			{ normalized_hash: first.hash },
 		);
 	}
@@ -215,7 +169,7 @@ export function evaluateVerdictRule(db, blobStore, input) {
 		return record(
 			"inconclusive",
 			`only ${probes.length} of ${minRepetitions} required repetitions were provided`,
-			fingerprintFor(db, first, rule),
+			fingerprintFor(db, first.flow, rule),
 			{ normalized_hash: first.hash },
 		);
 	}
@@ -227,7 +181,7 @@ export function evaluateVerdictRule(db, blobStore, input) {
 			return record(
 				"inconclusive",
 				"control exchange did not match the declared control expectation — control broken",
-				fingerprintFor(db, first, rule),
+				fingerprintFor(db, first.flow, rule),
 				{ normalized_hash: first.hash },
 			);
 		}
@@ -236,13 +190,13 @@ export function evaluateVerdictRule(db, blobStore, input) {
 			return record(
 				"inconclusive",
 				"benign control shows the probe signal — control broken, differential meaningless",
-				fingerprintFor(db, first, rule),
+				fingerprintFor(db, first.flow, rule),
 				{ normalized_hash: first.hash },
 			);
 		}
 	}
 
-	const fingerprint = fingerprintFor(db, first, rule);
+	const fingerprint = fingerprintFor(db, first.flow, rule);
 	const marker = expectation.probe_contains;
 	// Gate 3C: status-only never confirms. The declared marker must appear in
 	// the probe and NOT in the control — a bare status difference (or a
@@ -293,7 +247,17 @@ export function evaluateVerdictRule(db, blobStore, input) {
 export function evaluateFixedRule(db, blobStore, input) {
 	const rule = getVerdictRule(input.ruleId);
 	if (rule === undefined) throw new Error(`unknown-rule: ${input.ruleId}`);
+	if (rule.class !== "differential")
+		throw new Error(
+			`fixed-unsupported-for-rule-class: ${rule.id}@${rule.version} (${rule.class}) ships confirm-only`,
+		);
 	const inputs = input.inputs ?? {};
+	const record = makeRecorder(db, {
+		caseId: input.caseId,
+		rule,
+		inputs,
+		actor: input.actor,
+	});
 	const fixedIds = inputs.fixed_probe_flow_ids;
 	const positiveIds = inputs.positive_control_flow_ids;
 	if (fixedIds === undefined || positiveIds === undefined)
@@ -335,44 +299,25 @@ export function evaluateFixedRule(db, blobStore, input) {
 	}
 	for (const probe of fixedProbes) {
 		if (probe.normalized.includes(marker))
-			return recordVerdict(db, {
-				caseId: input.caseId,
-				verdict: "inconclusive",
-				source: "rule",
-				ruleId: rule.id,
-				ruleVersion: rule.version,
-				reason:
-					"fixed probe still matches the vulnerable marker — target still vulnerable",
-				environmentFingerprint: fingerprintFor(db, first, rule),
-				inputs,
-				actor: input.actor,
-			});
+			return record(
+				"inconclusive",
+				"fixed probe still matches the vulnerable marker — target still vulnerable",
+				fingerprintFor(db, first.flow, rule),
+			);
 	}
 	const agree = fixedProbes.every(
 		(run) => run.status === first.status && run.normalized === first.normalized,
 	);
 	if (!agree) {
-		return recordVerdict(db, {
-			caseId: input.caseId,
-			verdict: "inconclusive",
-			source: "rule",
-			ruleId: rule.id,
-			ruleVersion: rule.version,
-			reason: `flaky: fixed-probe repetitions disagree (${fixedProbes.length} runs)`,
-			environmentFingerprint: fingerprintFor(db, first, rule),
-			inputs,
-			actor: input.actor,
-		});
+		return record(
+			"inconclusive",
+			`flaky: fixed-probe repetitions disagree (${fixedProbes.length} runs)`,
+			fingerprintFor(db, first.flow, rule),
+		);
 	}
-	return recordVerdict(db, {
-		caseId: input.caseId,
-		verdict: "fixed",
-		source: "rule",
-		ruleId: rule.id,
-		ruleVersion: rule.version,
-		reason: `safe probe no longer matches the marker across ${fixedProbes.length} identical repetitions; positive control still vulnerable on the same stable fingerprint`,
-		environmentFingerprint: fingerprintFor(db, first, rule),
-		inputs,
-		actor: input.actor,
-	});
+	return record(
+		"fixed",
+		`safe probe no longer matches the marker across ${fixedProbes.length} identical repetitions; positive control still vulnerable on the same stable fingerprint`,
+		fingerprintFor(db, first.flow, rule),
+	);
 }

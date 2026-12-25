@@ -65,6 +65,17 @@ export function getOastTokenByValue(db, token) {
 
 /**
  * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {OastTokenRow | undefined}
+ */
+export function getOastToken(db, id) {
+	return /** @type {OastTokenRow | undefined} */ (
+		db.prepare("SELECT * FROM oast_token WHERE id = ?").get(id)
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
  * @param {{ limit?: number, offset?: number }} [opts]
  * @returns {OastTokenRow[]}
  */
@@ -235,6 +246,17 @@ export function listDomSinkEvents(db, opts = {}) {
 				limit: opts.limit ?? 100,
 				offset: opts.offset ?? 0,
 			})
+	);
+}
+
+/**
+ * @param {import("better-sqlite3").Database} db
+ * @param {number} id
+ * @returns {DomSinkRow | undefined}
+ */
+export function getDomSinkEvent(db, id) {
+	return /** @type {DomSinkRow | undefined} */ (
+		db.prepare("SELECT * FROM dom_sink_event WHERE id = ?").get(id)
 	);
 }
 

@@ -152,10 +152,13 @@ function validateStepParams(db, id, kind, params, seen) {
 			break;
 		}
 		case "verdict": {
-			const ruleId = params.rule_id;
-			if (typeof ruleId !== "string" || getVerdictRule(ruleId) === undefined)
+			const rule =
+				typeof params.rule_id === "string"
+					? getVerdictRule(params.rule_id)
+					: undefined;
+			if (rule === undefined)
 				throw new Error(
-					`unknown-rule: ${id} references rule ${String(ruleId)}`,
+					`unknown-rule: ${id} references rule ${String(params.rule_id)}`,
 				);
 			const refs = /** @type {Record<string, unknown>} */ (
 				typeof params.refs === "object" && params.refs !== null
@@ -166,9 +169,60 @@ function validateStepParams(db, id, kind, params, seen) {
 			if (buckets.length === 0)
 				throw new Error(`bad-step: ${id} verdict requires refs buckets`);
 			for (const ref of buckets) requirePriorStep(ref, "refs");
+			// oob/dom rules reference non-flow recorded evidence by id (paired
+			// OAST tokens, DOM sink events): each id must resolve to a recorded
+			// row before the plan is stored — recorded data only (I-33).
+			if (rule.class === "oob") {
+				requireExistingIds(
+					db,
+					params.oast_token_ids,
+					"oast_token",
+					"unknown-oast-token",
+					id,
+				);
+				requireExistingIds(
+					db,
+					params.control_oast_token_ids,
+					"oast_token",
+					"unknown-oast-token",
+					id,
+				);
+			}
+			if (rule.class === "dom")
+				requireExistingIds(
+					db,
+					params.dom_sink_event_ids,
+					"dom_sink_event",
+					"unknown-dom-sink-event",
+					id,
+				);
 			break;
 		}
 		default:
 			throw new Error(`bad-step: ${id} unknown kind ${kind}`);
 	}
+}
+
+/**
+ * A verdict-rule evidence id list (OAST tokens, DOM sink events) must be a
+ * non-empty integer array whose ids all exist in the named table.
+ * @param {import("better-sqlite3").Database} db
+ * @param {unknown} value
+ * @param {string} table
+ * @param {string} code
+ * @param {string} id
+ */
+function requireExistingIds(db, value, table, code, id) {
+	if (
+		!Array.isArray(value) ||
+		value.length === 0 ||
+		!value.every((v) => typeof v === "number" && Number.isInteger(v) && v > 0)
+	)
+		throw new Error(
+			`bad-step: ${id} ${code} requires a non-empty integer id array`,
+		);
+	const stmt = db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`);
+	for (const v of value)
+		if (stmt.get(v) === undefined)
+			throw new Error(`${code}: step "${id}" references ${table} #${v}`);
 }
