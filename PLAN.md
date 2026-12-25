@@ -124,8 +124,12 @@ the old single-row `project` table.
 ## 5. Engine API and MCP Tools
 
 The engine is the contract. The web UI, CLI, and MCP server are clients of
-the same REST/WS core and the same shared sender. MCP exposes **35 tools**
-over stdio: 11 read tools, 9 discovery tools, `mutate_flow`,
+the same REST/WS core and the same shared sender. MCP exposes **41 tools**
+over stdio: 19 read tools, the Case Files set (`create_case`, `get_case`,
+`attach_evidence`, `record_retest`, `export_case`), the contract-gated chain
+set (`plan_chain`, `run_chain`, `get_chain`, `verify_chain`, `cancel_chain`),
+`list_verdict_rules` and `list_role_profiles`, the advanced-discovery tools
+(`discover_spa`, `get_endpoint_context`, `run_authz_matrix`), `mutate_flow`,
 `run_passive_scan`, `crawl_target`, `send_request`, `save_poc_to_repeater`,
 and the code-mode pair `run_code` + `get_code_api`. The complete tool
 reference and code-mode threat model live in [docs/mcp.md](./docs/mcp.md) and
@@ -315,18 +319,23 @@ Current test strategy:
 - **Performance budget:** p95 added latency < 20 ms loopback; 200 concurrent
   connections; < 500 MB RAM with 10k flows.
 
-**Current inventory (2026-12-17): 559 tests across 55 files.** The repository
-also enforces the module-barrel and 400-line source limits.
+**Current inventory (2026-12-24): 772 tests across 79 files** (76 engine-side
+plus 3 UI). The repository also enforces the module-barrel and 400-line source
+limits.
 
 | Area | Files | Covers |
 | --- | --- | --- |
-| HTTP core | `parser.test.js`, `proxy.test.js`, `proxy-tls.test.js`, `tls.test.js` | malformed corpus round-trips, byte-exact forwarding, TLS MITM, concurrent connections |
+| HTTP core | `parser.test.js`, `proxy.test.js`, `proxy-tls.test.js`, `tls.test.js`, `rules-framing.test.js`, `target-resolution.test.js`, `failure-cause.test.js` | malformed corpus round-trips, byte-exact forwarding, TLS MITM, safe chunked reframing, explicit scheme+port targets, typed failure causes |
 | HTTP/2 and WebSocket | `h2.test.js`, `h2-stage2.test.js`, `ws-history.test.js` | h2↔h2, h1.1 translation, M&R/intercept/trailers, frame parsing and storage |
-| Storage and projects | `store.test.js`, `project.test.js`, `maintenance.test.js`, `har.test.js`, `har-import.test.js` | migrations, blobs, FTS, snapshots, restore/compact/prune/GC, HAR |
-| Scope and manipulation | `scope.test.js`, `rules.test.js`, `intercept.test.js`, `repeater.test.js`, `redirect.test.js`, `cookies.test.js`, `repeater-poc.test.js` | two-tier scope, RE2/ReDoS, intercept lifecycle, redirect chains, per-send jar, MCP→Repeater hand-off |
-| Tools | `intruder.test.js`, `macro.test.js`, `sitemap.test.js`, `comparer.test.js`, `passive.test.js`, `oast.test.js`, `export.test.js`, `decoder.test.js` | Intruder modes, token extraction, sitemap/compare, passive findings, OAST callbacks, byte-exact export, decoders |
-| API and browser | `api.test.js`, `api-events.test.js`, `static.test.js`, `render.test.js`, `cdp.test.js`, `correlate.test.js`, `browser-launcher.test.js`, `extension-bridge.test.js` | REST/WS contracts, safe rendering, raw CDP, correlation, observation-only production defaults and the optional nav-block helper, profile cleanup, MV3 bridge |
-| MCP | `mcp.test.js`, `mcp-tools.test.js`, `mcp-all-tools.test.js`, `mcp-stdio.test.js`, `code-mode.test.js` | shared tool behavior, mutation/discovery tools, complete tool/doc guards, stdio EOF shutdown, code-mode sandbox and budgets |
+| Storage and projects | `store.test.js`, `project.test.js`, `maintenance.test.js`, `har.test.js`, `har-import.test.js`, `project-snapshot-parity.test.js`, `reproducibility.test.js` | migrations, blobs, FTS, snapshots, restore/compact/prune/GC, snapshot parity, reproducible runs, HAR |
+| Scope and manipulation | `scope.test.js`, `rules.test.js`, `intercept.test.js`, `repeater.test.js`, `redirect.test.js`, `cookies.test.js`, `repeater-poc.test.js`, `set-path.test.js` | two-tier scope, RE2/ReDoS, intercept lifecycle, redirect chains, per-send jar, MCP→Repeater hand-off, path mutation |
+| Tools | `intruder.test.js`, `intruder-macro-refresh.test.js`, `macro.test.js`, `sitemap.test.js`, `comparer.test.js`, `passive.test.js`, `passive-dedupe.test.js`, `oast.test.js`, `export.test.js`, `decoder.test.js`, `poc-template.test.js`, `retest-pack.test.js` | Intruder modes + per-request macro refresh, token extraction, sitemap/compare, passive findings + dedupe, OAST callbacks, byte-exact export, decoders, POC v1 templates, the retest pack |
+| API, auth, and browser | `api.test.js`, `api-auth.test.js`, `api-events.test.js`, `api-history-summary.test.js`, `static.test.js`, `render.test.js`, `cdp.test.js`, `correlate.test.js`, `browser-launcher.test.js`, `extension-bridge.test.js`, `kill-switch.test.js`, `hooks.test.js`, `smoke.test.js` | REST/WS contracts, per-run API auth, safe rendering, raw CDP, correlation, observation-only production defaults and the optional nav-block helper, profile cleanup, MV3 bridge, operator kill switch, hooks, packaged smoke |
+| Evidence and verdicts | `cases.test.js`, `cases-api.test.js`, `verdict.test.js`, `audit-chain.test.js`, `secret-boundary.test.js`, `role-profiles.test.js`, `authz.test.js`, `discovery.test.js`, `advanced-tools.test.js`, `bundle-report.test.js` | Case Files engine + REST, verdict rules, hash-chained audit, secret boundary, role profiles, authorization matrix, SPA discovery, the offline report bundle |
+| Agent chain | `chain-contract.test.js`, `chain-operator.test.js`, `chain-run.test.js` | contract allowlists/budgets, the operator queue/CLI/UI approval surface, run/verify/cancel lifecycle |
+| MCP | `mcp.test.js`, `mcp-tools.test.js`, `mcp-all-tools.test.js`, `mcp-stdio.test.js`, `mcp-modes.test.js`, `mcp-cases.test.js`, `mcp-output-contract.test.js`, `code-mode.test.js`, `code-mode-escape.test.js` | shared tool behavior, launch-mode parity, cases/output contracts, complete tool/doc guards, stdio EOF shutdown, code-mode sandbox/escape/budgets |
+| UI | `ui/src/lib/repeaterTabs.test.jsx`, `ui/src/tabs/chain-panel.test.jsx`, `ui/src/tabs/ui-scope.test.jsx` | Repeater deep links, the chain approval panel, scope UI behavior |
+| Adversarial and eval | `tests/adversarial/injection.test.js`, `tests/eval/harness.test.js` | scripted injection resistance, the held-out eval harness |
 | Repository guards | `index-files.test.js`, `line-limit.test.js` | module barrels and source-file size ratchet |
 
 The former Chat/agent test files were removed with those features. The fuzz
@@ -391,14 +400,14 @@ corpus remains under `tests/fuzz/corpus/` and is seeded/rebuilt separately.
 
 **Remaining:** themes and an extension manager. Single-binary SEA stays on the list only as "SEA + sidecar + bundler", with the blockers written down in ADR-15.
 
-## 12. Where We Are (2026-12-13)
+## 12. Where We Are (2026-12-24)
 
-- **Product:** the Burp-style clone is complete: HTTP/1.1 + HTTPS MITM, isolated browser/CDP, History/FTS, Scope, Intercept, Match & Replace, Repeater, Decoder, Intruder, Macros, Sitemap, Comparer, passive checks, HAR import, project snapshots, WebSocket history, HTTP/2 stages 1–2, OAST, and the MV3 browser bridge.
-- **AI surface:** MCP only. The server exposes 34 tools, including `mutate_flow`, `send_request`, `save_poc_to_repeater`, Case Files, SPA discovery, authorization matrix, and code mode. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25; their engine-side guards survive in the MCP path.
-- **Quality:** current inventory is 559 tests across 55 files; Biome lint and `tsc --noEmit` are clean. The standard parallel run passes **559/559**. The MCP stdio lifecycle test now has bounded handshake/exit waits and child-process cleanup; the HTTP/2 intercept test now waits for the flow's terminal `aborted` state instead of racing the batch writer's flush boundary.
-- **Recent delivery:** MCP code mode (ADR-26), portable bundle (ADR-15), HTTP/2 through the MITM (ADR-19), project-storage maintenance, and the Repeater redirect chain + per-send cookie jar.
-- **Historical gates:** Gate A **PASS** 2026-10-21, Gate B **PASS** 2026-10-25, S1 **GO** 2026-11-09, Gate C **PASS** 2026-11-11. Gate C remains a historical record of the Chat guardrails; it does not mean the Chat UI still ships.
-- **Next:** Phase 2 Stage 2 — data integrity and measured performance; see [PLAN.phase2.md](./PLAN.phase2.md).
+- **Product:** the Burp-style clone is complete: HTTP/1.1 + HTTPS MITM, isolated browser/CDP, History/FTS, Scope, Intercept, Match & Replace, Repeater, Decoder, Intruder, Macros, Sitemap, Comparer, passive checks, HAR import, project snapshots, WebSocket history, HTTP/2 stages 1–2, OAST, the MV3 browser bridge, Case Files, SPA discovery, and the authorization matrix. Phase 3 added the accountable-autonomy layer: verdict rules over redacted evidence, POC v1 replay templates, the contract-gated agent chain with operator approval, the retest pack, and the offline evidence bundle (ADR-34–39).
+- **AI surface:** MCP only. The server exposes 41 tools (the same list in every launch mode — ADR-34), including `mutate_flow`, `send_request`, `save_poc_to_repeater`, the Case Files set, the contract-gated chain set, `list_verdict_rules`, SPA discovery, the authorization matrix, and code mode. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25; their engine-side guards survive in the MCP path.
+- **Quality:** 772/772 tests across 79 files; Biome lint, `tsc --noEmit`, and the secret scan are clean.
+- **Recent delivery:** Phase 3 Stages 0–7 (ADR-34–39): the single MCP surface + stdio bridge, typed failure causes and safe chunked reframing, the secret boundary + hash-chained audit, verdict semantics, the production chain, chain UX, the retest pack, and the signed offline deliverable.
+- **Historical gates:** Gate A **PASS** 2026-10-21, Gate B **PASS** 2026-10-25, S1 **GO** 2026-11-09, Gate C **PASS** 2026-11-11; Phase 2 Gates A–D and Phase 3 Gates 3A–3H all **PASS** (2026-12). Gate C remains a historical record of the Chat guardrails; it does not mean the Chat UI still ships.
+- **Next:** the remaining backlog menu is themes and an extension manager (§11). The Phase 3 wrap-up items (elicitation-based approval, the pinned-model benchmark, OS containment, a PDF engine, 100k-flow tuning) are out of scope with trigger conditions recorded in [PLAN.phase3.md](./PLAN.phase3.md).
 
 ### Historical milestone detail
 

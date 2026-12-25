@@ -6,12 +6,15 @@ web UI, and an MCP server for external AI clients.
 Full architecture and roadmap: [PLAN.md](./PLAN.md). Architecture decisions:
 [docs/adr/](./docs/adr/README.md).
 
-**Status (2026-12-17):** the core roadmap is complete and Phase 2 Stages 0–3
-have passed Gates A–D; Stage 4 is complete as an optional follow-up. The
-shipped product is the Burp-style clone plus an MCP
-integration; the built-in Chat, active scanner, and autonomous-agent surfaces
-remain removed. Historical Gates A, B, S1, and C all passed. The current test
-inventory is recorded in [PLAN.md](./PLAN.md); lint and typecheck are clean.
+**Status (2026-12-24):** the core roadmap is complete and Phase 2 has passed
+Gates A–D. **Phase 3 "Accountable Autonomy" is complete** — Stages 0–7 shipped
+under Gates 3A–3H: verdict rules, POC v1 replay, the contract-gated agent
+chain with operator approval, the retest pack, and the offline evidence
+bundle ([PLAN.phase3.md](./PLAN.phase3.md)). The shipped product is the
+Burp-style clone plus an MCP integration; the built-in Chat, active scanner,
+and autonomous-agent surfaces remain removed. Historical Gates A, B, S1, and
+C all passed. The current test inventory is recorded in [PLAN.md](./PLAN.md);
+lint and typecheck are clean.
 
 Stage 0 closes the local REST/WS trust boundary and centralizes actual network
 budgets/audit/cancellation (ADR-27/28). Stage 1 unifies HTTP completion and
@@ -159,23 +162,29 @@ second time.
 
 ## MCP integration
 
-`bc mcp` exposes **35 tools** over stdio:
+`bc mcp` exposes **41 tools** over stdio:
 
-- 11 tools to read stored flows, bodies, sitemap entries, scopes, and passive
-  findings.
-- 9 discovery tools for scope verdicts, audit entries, OAST interactions, DOM
-  sinks, browser events, macros, and Intruder jobs.
+- 19 read tools for flows, bodies, sitemap entries, scopes, passive findings,
+  audit entries, OAST interactions, DOM sinks, browser events, macros, and
+  Intruder jobs/results.
 - `mutate_flow` to materialize an exact mutated request without sending it.
 - `send_request` to submit caller-supplied raw requests and
   `save_poc_to_repeater` to park them for operator review; `crawl_target`
-  separately performs bounded same-origin GETs.
-- `run_passive_scan` and `crawl_target` for bounded traffic analysis.
+  performs bounded same-origin GETs and `run_passive_scan` bounded traffic
+  analysis.
+- Case Files tools (`create_case`, `get_case`, `attach_evidence`,
+  `record_retest`, `export_case`) for investigations, evidence, explicit
+  retests, and redacted Markdown export.
+- Chain tools (`plan_chain`, `run_chain`, `get_chain`, `verify_chain`,
+  `cancel_chain`) for contract-gated investigation-to-attack runs with
+  operator approval.
+- Advanced discovery: `discover_spa`, `get_endpoint_context`, and
+  `run_authz_matrix` for explicit, bounded follow-up work.
+- `list_verdict_rules` for the verdict catalog and `list_role_profiles` for
+  named role profiles: the authorization matrix references roles by name, the
+  engine resolves their encrypted credential headers at send time, and values
+  never appear in any output.
 - `run_code` and `get_code_api` for code mode.
-- Case Files tools to create investigations, attach evidence, record explicit retests, and export redacted Markdown.
-- Browser-backed SPA discovery and authorization matrix tools for explicit, bounded follow-up work.
-- `list_role_profiles` for named role profiles: the authorization matrix
-  references roles by name, the engine resolves their encrypted credential
-  headers at send time, and values never appear in any output.
 
 Every send uses the shared engine sender, so scope enforcement, flow recording,
 and audit logging are identical to the web UI's behavior.
@@ -351,8 +360,9 @@ burpclone/
 The original roadmap (M0–M12 plus S1/M8/M11) is complete. The post-MVP work
 is also largely complete: cluster bomb, WebSocket history, portable packaging,
 OAST, browser bridge, HTTP/2 stages 1 and 2, MCP discovery/materialization,
-MCP Repeater hand-off, and MCP code mode have shipped.
+MCP Repeater hand-off, and MCP code mode have shipped. Phase 3 "Accountable
+Autonomy" is complete (see [PLAN.phase3.md](./PLAN.phase3.md)).
 
 The remaining menu is themes and an extension manager. See
 [PLAN.md](./PLAN.md#11-post-mvp-backlog) for the detailed history and
-[PLAN.md](./PLAN.md#12-where-we-are-2026-12-13) for the current state.
+[PLAN.md](./PLAN.md#12-where-we-are-2026-12-24) for the current state.
