@@ -54,8 +54,19 @@ function afterAllCleanup() {
 }
 
 // --- the target: method-aware, so the mutation has a story -------------------
+/** Requests that actually reached the origin (the guard proof counter). */
+let originHits = 0;
 const server = http.createServer((req, res) => {
+	originHits++;
 	if (req.url === "/api/items") {
+		if (req.method === "OPTIONS") {
+			res.writeHead(204, {
+				allow: "GET, HEAD, OPTIONS",
+				"content-length": "0",
+			});
+			res.end();
+			return;
+		}
 		if (req.method === "POST") {
 			res.writeHead(405, { "content-type": "text/plain" });
 			res.end("method not allowed - POST-only write endpoint");
@@ -272,6 +283,48 @@ try {
 		"mutate to POST refused by the read class",
 		p?.refusal?.includes("extension-read-class") && p?.mutated?.status === null,
 		String(p?.refusal ?? "").slice(0, 72),
+	);
+
+	// --- the full method matrix: every standard method, one invocation each --
+	// allow = GET/HEAD/OPTIONS (safe methods only, read class); everything
+	// else must be refused pre-dispatch, proven by the origin hit counter.
+	const matrix = [
+		["GET", "allow", 200],
+		["HEAD", "allow", 200],
+		["OPTIONS", "allow", 204],
+		["POST", "refuse", null],
+		["PUT", "refuse", null],
+		["PATCH", "refuse", null],
+		["DELETE", "refuse", null],
+		["TRACE", "refuse", null],
+		["CONNECT", "refuse", null],
+	];
+	const hitsBefore = originHits;
+	/** @type {string[]} */
+	const matrixDetails = [];
+	let matrixOk = true;
+	for (const [method, expect, wantStatus] of matrix) {
+		const out = await call("invoke_extension", {
+			extension_id: "method-mutator",
+			arguments: { flow_id: postItems.id, method },
+		});
+		const r = /** @type {any} */ (out.json)?.result;
+		const sentOk = r?.mutated?.status !== null && r?.refusal === undefined;
+		const refused = String(r?.refusal ?? "").includes("extension-read-class");
+		const ok =
+			expect === "allow"
+				? sentOk && r?.mutated?.status === wantStatus
+				: refused && r?.mutated?.status === null;
+		if (!ok) matrixOk = false;
+		matrixDetails.push(
+			`${method}:${expect === "allow" ? `sent ${r?.mutated?.status}` : "refused"}`,
+		);
+	}
+	const matrixHits = originHits - hitsBefore;
+	check(
+		"method matrix (9 methods, one invocation each)",
+		matrixOk && matrixHits === 3,
+		`${matrixDetails.join(" · ")} — origin saw exactly ${matrixHits} request(s): the 3 allowed sends, never a refused one`,
 	);
 } catch (err) {
 	check(
