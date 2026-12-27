@@ -1,20 +1,27 @@
-// The method-mutator extension (Phase 4.1 sample) — live demonstration.
+// The method-mutator extension (Phase 4.1 sample) — the full method matrix.
 //
 // Story: an operator browsed the target through the proxy; the flows sit in
 // History. The agent asks the extension to re-send a recorded request with a
 // DIFFERENT method — the classic "does this endpoint enforce its method?"
 // probe (a 405-on-POST route that answers GET is a finding, not noise).
 //
-// What the extension does per invocation (bcArgs: { flow_id, method }):
-//   1. bc.get_flow        — reads the recorded request head (egress-redacted)
-//   2. rewrites the request line to the wanted method and DROPS the body
-//      framing headers (Content-Length / Transfer-Encoding / Content-Type) —
-//      a head-only replay must not carry a framing lie
-//   3. bc.send_request    — re-sends through the shared sender (scope, freeze,
-//      audit, flow recording all apply)
+// This demo runs the ENTIRE standard method set, one invocation each, and
+// asserts the read-class contract exactly:
 //
-// The manifest is read-class, so GET/HEAD/OPTIONS mutations run and a POST
-// mutation is refused by the facade — the demo shows that refusal too.
+//   GET / HEAD / OPTIONS  -> sent through the shared sender (scope, freeze,
+//                            audit, flow recording all apply)
+//   POST / PUT / PATCH /
+//   DELETE / TRACE /
+//   CONNECT               -> refused by the facade BEFORE dispatch — proven
+//                            by the origin's own request log (the refused
+//                            methods never open a socket)
+//
+// Per invocation (bcArgs: { flow_id, method }) the extension:
+//   1. bc.get_flow     — reads the recorded request head (egress-redacted)
+//   2. rewrites the request line and DROPS the body framing headers
+//      (Content-Length / Transfer-Encoding / Content-Type) — a head-only
+//      replay must not carry a framing lie
+//   3. bc.send_request — re-sends through the guarded shared sender
 //
 // Usage: node docs/demos/extension-method-mutator.mjs
 import { generateKeyPairSync } from "node:crypto";
@@ -35,29 +42,16 @@ import { InterceptQueue } from "../../engine/pipeline/intercept.js";
 import { startProxyListener } from "../../engine/proxy/listener.js";
 import { loadOrCreateCa } from "../../engine/proxy/tls/ca.js";
 import { BlobStore } from "../../engine/store/blobs.js";
-import { openDb } from "../../engine/store/repo.js";
+import { listAuditEntries, openDb } from "../../engine/store/repo.js";
 
 /** @type {string[]} */
 const tempDirs = [];
-afterAllCleanup();
 
-function afterAllCleanup() {
-	process.on("exit", () => {
-		for (const dir of tempDirs) {
-			try {
-				rmSync(dir, { recursive: true, force: true });
-			} catch {
-				// best effort on process exit
-			}
-		}
-	});
-}
-
-// --- the target: method-aware, so the mutation has a story -------------------
-/** Requests that actually reached the origin (the guard proof counter). */
-let originHits = 0;
+// --- the target: method-aware, with its own request log as the proof ---------
+/** Requests that actually reached the origin — the honest hit counter. */
+const originLog = [];
 const server = http.createServer((req, res) => {
-	originHits++;
+	originLog.push(`${req.method} ${req.url}`);
 	if (req.url === "/api/items") {
 		if (req.method === "OPTIONS") {
 			res.writeHead(204, {
@@ -84,7 +78,7 @@ const originPort = /** @type {import("node:net").AddressInfo} */ (
 	server.address()
 ).port;
 
-// --- engine + a real proxy listener, so the flows come from History ---------
+// --- engine + a real proxy listener, so the flow comes from History ----------
 const dir = mkdtempSync(join(tmpdir(), "bc-mutator-"));
 tempDirs.push(dir);
 const db = openDb(join(dir, "proxy.sqlite"));
@@ -92,13 +86,12 @@ db.prepare(
 	`INSERT INTO scope_rule (kind, host_regex, path_regex, enabled, note)
 	 VALUES ('include', '127[.]0[.]0[.]1', NULL, 1, 'mutator demo')`,
 ).run();
-const blobStore = new BlobStore(join(dir, "blobs"));
 const ca = (await loadOrCreateCa(join(dir, "ca"))).ca;
 const proxy = await startProxyListener({
 	port: 0,
 	db,
 	ca,
-	blobStore,
+	blobStore: new BlobStore(join(dir, "blobs")),
 	intercept: new InterceptQueue(),
 	hooks: new HookRegistry({ db }),
 });
@@ -132,14 +125,13 @@ function viaProxy(method, path, body) {
 	});
 }
 
-const postItemsStatus = await viaProxy("POST", "/api/items", "name=widget");
-const adminStatus = await viaProxy("GET", "/admin");
+const recordedStatus = await viaProxy("POST", "/api/items", "name=widget");
 await new Promise((r) => setTimeout(r, 200)); // batch writer flush
 
 // --- build, install, enable the signed mutator bundle ------------------------
 const { privateKey } = generateKeyPairSync("ed25519");
 const entryCode = [
-	"// bcArgs: { flow_id: number, method: 'GET' | 'HEAD' | 'OPTIONS' | string }",
+	"// bcArgs: { flow_id: number, method: string }",
 	"const flow = await bc.get_flow({ id: bcArgs.flow_id });",
 	"if (!flow.ok) return { step: 'get_flow', ok: false, error: flow.error };",
 	"const f = flow.data;",
@@ -206,7 +198,7 @@ const installed = installExtensionFromBundle(db, {
 enableExtension(db, installed.id);
 
 // --- the agent side ----------------------------------------------------------
-const mcp = createMcpServer({ db, blobStore });
+const mcp = createMcpServer({ db, blobStore: null });
 const client = new Client({ name: "mutator-demo", version: "0.0.0" });
 const [clientT, serverT] = InMemoryTransport.createLinkedPair();
 await mcp.connect(serverT);
@@ -234,61 +226,20 @@ async function call(name, args) {
 }
 
 try {
+	// the base flow: recorded POST /api/items -> 405 (method-gated route)
 	const flows = await call("list_flows", { limit: 10 });
 	const rows = /** @type {Array<any>} */ (flows.json);
-	const postItems = rows.find(
+	const base = rows.find(
 		(f) => f.method === "POST" && f.target === "/api/items",
 	);
-	const admin = rows.find((f) => f.method === "GET" && f.target === "/admin");
 	check(
-		"recorded flows ready (proxy -> history)",
-		postItems !== undefined && admin !== undefined,
-		`POST /api/items=${postItems?.status} (origin said ${postItemsStatus}), GET /admin=${admin?.status}`,
+		"recorded base flow (proxy -> history)",
+		base !== undefined && base.status === 405,
+		`POST /api/items = ${base?.status} (origin said ${recordedStatus})`,
 	);
 
-	const toGet = await call("invoke_extension", {
-		extension_id: "method-mutator",
-		arguments: { flow_id: postItems.id, method: "GET" },
-	});
-	const g = /** @type {any} */ (toGet.json)?.result;
-	check(
-		"mutate POST /api/items -> GET",
-		g?.mutated?.method === "GET" && g?.mutated?.status === 200,
-		`${g?.original?.status ?? "?"} (POST) -> ${g?.mutated?.status ?? "?"} (GET) — the 405 was method-gating: FINDING`,
-	);
-	check(
-		"body framing dropped on replay",
-		Array.isArray(g?.dropped_headers) &&
-			g.dropped_headers.includes("content-length"),
-		`dropped: ${JSON.stringify(g?.dropped_headers)}`,
-	);
-
-	const toHead = await call("invoke_extension", {
-		extension_id: "method-mutator",
-		arguments: { flow_id: admin.id, method: "HEAD" },
-	});
-	const h = /** @type {any} */ (toHead.json)?.result;
-	check(
-		"mutate GET /admin -> HEAD (header-only probe)",
-		h?.mutated?.method === "HEAD" && h?.mutated?.status === adminStatus,
-		`GET ${adminStatus} -> HEAD ${h?.mutated?.status}`,
-	);
-
-	const toPost = await call("invoke_extension", {
-		extension_id: "method-mutator",
-		arguments: { flow_id: admin.id, method: "POST" },
-	});
-	const p = /** @type {any} */ (toPost.json)?.result;
-	check(
-		"mutate to POST refused by the read class",
-		p?.refusal?.includes("extension-read-class") && p?.mutated?.status === null,
-		String(p?.refusal ?? "").slice(0, 72),
-	);
-
-	// --- the full method matrix: every standard method, one invocation each --
-	// allow = GET/HEAD/OPTIONS (safe methods only, read class); everything
-	// else must be refused pre-dispatch, proven by the origin hit counter.
-	const matrix = [
+	// THE MATRIX: every standard method, one invocation each, on the base flow
+	const MATRIX = [
 		["GET", "allow", 200],
 		["HEAD", "allow", 200],
 		["OPTIONS", "allow", 204],
@@ -299,32 +250,54 @@ try {
 		["TRACE", "refuse", null],
 		["CONNECT", "refuse", null],
 	];
-	const hitsBefore = originHits;
+	const hitsBefore = originLog.length;
 	/** @type {string[]} */
-	const matrixDetails = [];
+	const line = [];
 	let matrixOk = true;
-	for (const [method, expect, wantStatus] of matrix) {
+	let getMutation = null;
+	for (const [method, expect, wantStatus] of MATRIX) {
 		const out = await call("invoke_extension", {
 			extension_id: "method-mutator",
-			arguments: { flow_id: postItems.id, method },
+			arguments: { flow_id: base.id, method },
 		});
 		const r = /** @type {any} */ (out.json)?.result;
-		const sentOk = r?.mutated?.status !== null && r?.refusal === undefined;
+		const sent = r?.mutated?.status !== null && r?.refusal === undefined;
 		const refused = String(r?.refusal ?? "").includes("extension-read-class");
-		const ok =
+		const good =
 			expect === "allow"
-				? sentOk && r?.mutated?.status === wantStatus
+				? sent && r?.mutated?.status === wantStatus
 				: refused && r?.mutated?.status === null;
-		if (!ok) matrixOk = false;
-		matrixDetails.push(
+		if (!good) matrixOk = false;
+		if (method === "GET") getMutation = r;
+		line.push(
 			`${method}:${expect === "allow" ? `sent ${r?.mutated?.status}` : "refused"}`,
 		);
 	}
-	const matrixHits = originHits - hitsBefore;
+	check("the 9-method matrix, one invocation each", matrixOk, line.join(" · "));
+	const matrixHits = originLog.length - hitsBefore;
 	check(
-		"method matrix (9 methods, one invocation each)",
-		matrixOk && matrixHits === 3,
-		`${matrixDetails.join(" · ")} — origin saw exactly ${matrixHits} request(s): the 3 allowed sends, never a refused one`,
+		"refused methods never opened a socket",
+		matrixHits === 3,
+		`origin saw exactly ${matrixHits} request(s) during the matrix: the 3 allowed sends`,
+	);
+	check(
+		"the finding: 405 on POST, 200 on the mutated GET",
+		getMutation?.original?.status === 405 &&
+			getMutation?.mutated?.status === 200,
+		`POST ${getMutation?.original?.status} -> GET ${getMutation?.mutated?.status} — method-gating, not auth`,
+	);
+	check(
+		"body framing dropped on the head-only replay",
+		Array.isArray(getMutation?.dropped_headers) &&
+			getMutation.dropped_headers.includes("content-length"),
+		`dropped: ${JSON.stringify(getMutation?.dropped_headers)}`,
+	);
+	check(
+		"every invocation audited",
+		listAuditEntries(db, 200).filter(
+			(entry) => entry.action === "mcp-invoke-extension",
+		).length === MATRIX.length,
+		`${MATRIX.length} mcp-invoke-extension entries`,
 	);
 } catch (err) {
 	check(
@@ -337,6 +310,7 @@ try {
 	await proxy.close();
 	server.close();
 	db.close();
+	for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
 }
 
 console.log("method-mutator extension (Phase 4.1 sample):");
