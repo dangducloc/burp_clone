@@ -203,6 +203,54 @@ export function mergeConfiguration(db, snap, formatVersion) {
 }
 
 /**
+/**
+ * Copies extension run records with new ids (the registry itself never
+ * travels — only the redacted run evidence does, Phase 4.1).
+ * @param {import("better-sqlite3").Database} db
+ * @param {import("better-sqlite3").Database} snap
+ * @param {number} formatVersion
+ * @returns {{ count: number, runIds: Map<number, number> }}
+ */
+export function mergeExtensionRuns(db, snap, formatVersion) {
+	const rows = snapshotRows(snap, "extension_run", formatVersion);
+	const insert = db.prepare(
+		`INSERT INTO extension_run (
+			 ts_ms, extension_id, version, bundle_hash, actor, ok, error,
+			 result_json, duration_ms, tool_calls, send_calls
+		 ) VALUES (
+			 @ts_ms, @extension_id, @version, @bundle_hash, @actor, @ok, @error,
+			 @result_json, @duration_ms, @tool_calls, @send_calls
+		 )`,
+	);
+	/** @type {Map<number, number>} */
+	const runIds = new Map();
+	let count = 0;
+	for (const row of rows) {
+		/** @type {Record<string, unknown>} */
+		const params = {};
+		for (const column of [
+			"ts_ms",
+			"extension_id",
+			"version",
+			"bundle_hash",
+			"actor",
+			"ok",
+			"error",
+			"result_json",
+			"duration_ms",
+			"tool_calls",
+			"send_calls",
+		]) {
+			params[column] = requiredValue(row, column, formatVersion, null);
+		}
+		const info = insert.run(params);
+		runIds.set(Number(row.id), Number(info.lastInsertRowid));
+		count += 1;
+	}
+	return { count, runIds };
+}
+
+/**
  * Copies Case Files and remaps every polymorphic evidence ID through the maps
  * produced above. A missing target is malformed input, never a silently
  * detached link.
@@ -212,6 +260,7 @@ export function mergeConfiguration(db, snap, formatVersion) {
  * @param {Map<number, number>} flowIds
  * @param {Record<string, Map<number, number>>} flowTableRowIds
  * @param {Map<number, number>} oastInteractionIds
+ * @param {Map<number, number>} extensionRunIds
  */
 export function mergeCaseTables(
 	db,
@@ -220,6 +269,7 @@ export function mergeCaseTables(
 	flowIds,
 	flowTableRowIds,
 	oastInteractionIds,
+	extensionRunIds,
 ) {
 	const investigations = snapshotRows(snap, "investigation", formatVersion);
 	const insertInvestigation = db.prepare(
@@ -260,7 +310,9 @@ export function mergeCaseTables(
 				? flowIds
 				: kind === "oast_interaction"
 					? oastInteractionIds
-					: flowTableRowIds[kind];
+					: kind === "extension_run"
+						? extensionRunIds
+						: flowTableRowIds[kind];
 		const mapped = mapping?.get(id);
 		if (mapped === undefined) {
 			throw new Error(

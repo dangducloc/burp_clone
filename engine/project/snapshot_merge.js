@@ -7,6 +7,7 @@ import { mergeOastEvidence } from "./snapshot_merge_oast.js";
 import {
 	mergeCaseTables,
 	mergeConfiguration,
+	mergeExtensionRuns,
 	mergeFlowTables,
 } from "./snapshot_merge_tables.js";
 import { readSnapshotManifest } from "./snapshot_policy.js";
@@ -44,6 +45,11 @@ export function mergeProjectSnapshot(db, blobDir, snapshotPath) {
 				manifest.formatVersion,
 				flows.idMap,
 			);
+			const extensionRuns = mergeExtensionRuns(
+				db,
+				snap,
+				manifest.formatVersion,
+			);
 			const config = mergeConfiguration(db, snap, manifest.formatVersion);
 			const cases = mergeCaseTables(
 				db,
@@ -52,10 +58,11 @@ export function mergeProjectSnapshot(db, blobDir, snapshotPath) {
 				flows.idMap,
 				rowIds,
 				oast.interactionIds,
+				extensionRuns.runIds,
 			);
-			return { flows, tables, oast, config, cases };
+			return { flows, tables, oast, config, extensionRuns, cases };
 		});
-		const { flows, tables, oast, config, cases } = mergeAll();
+		const { flows, tables, oast, config, extensionRuns, cases } = mergeAll();
 		return {
 			flows: flows.count,
 			findings: tables.passive_finding ?? 0,
@@ -65,6 +72,7 @@ export function mergeProjectSnapshot(db, blobDir, snapshotPath) {
 			trailers: tables.flow_trailer ?? 0,
 			dom_sinks: tables.dom_sink_event ?? 0,
 			repeater_pocs: tables.repeater_poc ?? 0,
+			extension_runs: extensionRuns.count,
 			oast_tokens: oast.tokens,
 			oast_interactions: oast.interactions,
 			reused_oast_tokens: oast.reused,

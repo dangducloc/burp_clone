@@ -11,8 +11,9 @@
 // child that could spawn children would break the one-run budget model.
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { attachEvidenceLink } from "../cases/repo.js";
 import { getCase } from "../cases/service.js";
-import { getExtension } from "../extension/index.js";
+import { getExtension, recordExtensionRun } from "../extension/index.js";
 import { runExtension } from "../extension/runtime.js";
 import { getFreeze } from "../pipeline/kill.js";
 import { addAuditEntry } from "../store/repo.js";
@@ -174,9 +175,31 @@ export function registerExtensionInvokeTool(server, { db, gate, callTool }) {
 					}),
 					resultSummary: `extension ${row.id}@${row.version}: ${stats.tool_calls} tool call(s), ${stats.send_calls} send(s), ${stats.duration_ms}ms${stats.cut ? `, cut (${stats.cut_reason ?? "log cap"})` : ""}`,
 				});
+				// Stage 4.1.5: the run record is evidence — stored redacted, and
+				// attached to the case when the caller named one. Extensions
+				// never write verdicts: no verdict table is touched here.
+				const runId = recordExtensionRun(db, {
+					row,
+					ok: out.ok,
+					...(safeError !== undefined ? { error: safeError } : {}),
+					result: safeValue ?? null,
+					durationMs: stats.duration_ms,
+					toolCalls: stats.tool_calls,
+					sendCalls: stats.send_calls,
+				});
+				if (case_id !== undefined) {
+					attachEvidenceLink(db, {
+						investigationId: case_id,
+						kind: "extension_run",
+						evidenceId: runId,
+						role: "proof",
+						note: `extension ${row.id}@${row.version}`,
+					});
+				}
 				return jsonResult({
 					ok: out.ok,
 					extension: `${row.id}@${row.version}`,
+					run_id: runId,
 					...(safeError !== undefined ? { error: safeError } : {}),
 					result: resultFieldFor(safeValue, 64 * 1024),
 					...(redactedKinds.size > 0

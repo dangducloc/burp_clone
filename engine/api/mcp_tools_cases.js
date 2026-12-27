@@ -76,7 +76,7 @@ export function registerCaseTools(server, { db, blobStore, hooks }) {
 		{
 			title: "Attach case evidence",
 			description:
-				"Link a flow, OAST callback, DOM sink, passive finding, or parked Repeater POC as baseline, proof, or retest.",
+				"Link a flow, OAST callback, DOM sink, passive finding, parked Repeater POC, or extension run as baseline, proof, or retest.",
 			inputSchema: {
 				case_id: z.number().int().positive(),
 				kind: z.enum(EVIDENCE_KINDS),

@@ -15,6 +15,12 @@ export {
 	listExtensions,
 	removeExtension,
 } from "./registry.js";
+export {
+	extensionRunMetadata,
+	getExtensionRun,
+	listExtensionRuns,
+	recordExtensionRun,
+} from "./runs.js";
 export { extensionManifestView, serializeExtension } from "./serialize.js";
 export {
 	buildExtensionSignature,

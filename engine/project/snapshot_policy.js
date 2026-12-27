@@ -63,7 +63,12 @@ export const SNAPSHOT_TABLE_POLICY = {
 	poc_template: {
 		policy: "merge_remap_case",
 		reason:
-			"POC v1 replay templates — placeholders only by construction, no credentials inside",
+			"POC v1 replay templates - placeholders only by construction, no credentials inside",
+	},
+	extension_run: {
+		policy: "merge_new_ids",
+		reason:
+			"extension run evidence - the redacted result travels with new ids; the extension registry itself stays machine-local (never merged)",
 	},
 };
 
@@ -166,7 +171,8 @@ export function snapshotRows(snap, table, formatVersion, orderBy = "id") {
 		// v0 (pre-manifest) is lenient for every table; v1 must carry the Case
 		// Files tables; v2 must carry everything except role_profile, which
 		// arrived with Stage 1.7 (format v3); case_verdict/poc_template arrived
-		// with Stage 2 (format v4) — older snapshots legitimately lack them.
+		// with Stage 2 (format v4); extension_run arrived with Phase 4.1 and
+		// older snapshots legitimately lack it.
 		const caseTables = ["investigation", "evidence_link", "flow_relation"];
 		const lenientThrough =
 			formatVersion === 0
@@ -177,7 +183,9 @@ export function snapshotRows(snap, table, formatVersion, orderBy = "id") {
 						? 2
 						: table === "case_verdict" || table === "poc_template"
 							? 3
-							: -1;
+							: table === "extension_run"
+								? Number.MAX_SAFE_INTEGER
+								: -1;
 		if (formatVersion > lenientThrough) {
 			throw new Error(`malformed project snapshot: missing table ${table}`);
 		}

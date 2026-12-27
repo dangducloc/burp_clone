@@ -1,5 +1,7 @@
 // Case Files persistence. Polymorphic evidence is checked here because SQLite
-// cannot express one foreign key across five evidence tables.
+// cannot express one foreign key across six evidence tables.
+
+import { extensionRunMetadata } from "../extension/runs.js";
 
 export const CASE_SEVERITIES = ["info", "low", "medium", "high", "critical"];
 export const CASE_STATUSES = [
@@ -15,6 +17,7 @@ export const EVIDENCE_KINDS = [
 	"dom_sink_event",
 	"passive_finding",
 	"repeater_poc",
+	"extension_run",
 ];
 export const EVIDENCE_ROLES = ["baseline", "proof", "retest"];
 
@@ -254,6 +257,10 @@ export function loadEvidenceMetadata(db, kind, id) {
 				"SELECT id, ts_ms, name, scheme, port, host, target, method, claimed_at FROM repeater_poc WHERE id = ?",
 			)
 			.get(id);
+	}
+	if (kind === "extension_run") {
+		// the run record IS the summary: identity + outcome + redacted keys
+		return extensionRunMetadata(db, Number(id));
 	}
 	return undefined;
 }
