@@ -8,13 +8,19 @@
 //      just the schema.
 //
 // The read-only tools are proven read-only: the flow count must not change.
-import { readFileSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMcpServer } from "../engine/api/mcp_server.js";
+import {
+	installExtensionFromBundle,
+	writeExtensionBundle,
+} from "../engine/extension/index.js";
 import { HookRegistry } from "../engine/pipeline/hooks.js";
 import { bus } from "../engine/store/bus.js";
 import {
@@ -541,6 +547,95 @@ describe("verdict rule catalog tool", () => {
 		});
 		// read-only: no flows were recorded, no audit entry was written
 		expect(listFlows(db).length).toBe(before);
+		await client.close();
+	});
+});
+
+describe("extension discovery tools", () => {
+	/** @param {import("better-sqlite3").Database} db */
+	function installFixture(db) {
+		const { privateKey } = generateKeyPairSync("ed25519");
+		const dir = mkdtempSync(join(tmpdir(), "bc-ext-mcp-"));
+		cleanups.push(async () => rmSync(dir, { recursive: true, force: true }));
+		const bundle = join(dir, "bundle");
+		writeExtensionBundle(bundle, {
+			manifest: {
+				schema: "extension-manifest@1",
+				id: "jwt-replay",
+				name: "JWT replay helper",
+				version: "1.2.0",
+				entry: "main.js",
+				capabilities: {
+					tools: ["get_flow", "search_flows"],
+					network_class: "read",
+				},
+				budgets: {
+					wall_clock_ms: 5000,
+					max_tool_calls: 20,
+					max_sends: 5,
+					max_output_bytes: 65536,
+				},
+			},
+			files: { "main.js": "export async function run() { return {}; }\n" },
+			signingKeyPem: privateKey
+				.export({ format: "pem", type: "pkcs8" })
+				.toString(),
+		});
+		return installExtensionFromBundle(db, {
+			bundleDir: bundle,
+			extensionsDir: join(dir, "managed"),
+			installedBy: "test",
+		});
+	}
+
+	it("list_extensions reads the registry with metadata only", async () => {
+		const { client, db } = await makeClient();
+		await installFixture(db);
+		const before = listFlows(db).length;
+
+		const out = await call(client, "list_extensions", {});
+		expect(out.isError).toBe(false);
+		const parsed =
+			/** @type {{ extensions: Array<Record<string, unknown>> }} */ (out.json);
+		expect(parsed.extensions).toHaveLength(1);
+		expect(parsed.extensions[0]).toMatchObject({
+			id: "jwt-replay",
+			version: "1.2.0",
+			enabled: false,
+			signature_status: "verified",
+			tools: ["get_flow", "search_flows"],
+			network_class: "read",
+		});
+		// metadata only: no bundle paths, no code
+		expect(out.text).not.toContain("bundle_dir");
+		expect(out.text).not.toContain("main.js");
+		// read-only: no flows, no audit entries
+		expect(listFlows(db).length).toBe(before);
+		await client.close();
+	});
+
+	it("get_extension_manifest returns the full capability document", async () => {
+		const { client, db } = await makeClient();
+		await installFixture(db);
+
+		const out = await call(client, "get_extension_manifest", {
+			extension_id: "jwt-replay",
+		});
+		expect(out.isError).toBe(false);
+		const parsed = /** @type {Record<string, any>} */ (out.json);
+		expect(parsed.extension_id).toBe("jwt-replay");
+		expect(parsed.manifest.schema).toBe("extension-manifest@1");
+		expect(parsed.manifest.capabilities.tools).toEqual([
+			"get_flow",
+			"search_flows",
+		]);
+		expect(parsed.manifest_hash).toMatch(/^[0-9a-f]{64}$/);
+
+		const missing = await call(client, "get_extension_manifest", {
+			extension_id: "nope",
+		});
+		expect(missing.isError).toBe(true);
+		expect(missing.text.startsWith("unknown-extension")).toBe(true);
 		await client.close();
 	});
 });

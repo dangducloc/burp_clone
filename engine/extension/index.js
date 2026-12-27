@@ -15,6 +15,7 @@ export {
 	listExtensions,
 	removeExtension,
 } from "./registry.js";
+export { extensionManifestView, serializeExtension } from "./serialize.js";
 export {
 	buildExtensionSignature,
 	bundleHash,

@@ -14,6 +14,7 @@ import {
 	installExtensionFromBundle,
 	listExtensions,
 	removeExtension,
+	serializeExtension,
 } from "../../extension/index.js";
 import { addAuditEntry } from "../../store/repo.js";
 
@@ -23,38 +24,6 @@ const EXTENSION_INSTALL = z.object({
 	allow_unsigned: z.boolean().optional(),
 	note: z.string().max(500).optional(),
 });
-
-/**
- * @param {import("../../extension/registry.js").ExtensionRow} row
- */
-function serializeExtension(row) {
-	/** @type {Record<string, unknown> | null} */
-	let manifest = null;
-	try {
-		manifest = JSON.parse(row.manifest_json);
-	} catch {
-		manifest = null;
-	}
-	const capabilities = /** @type {{ capabilities?: any, budgets?: any }} */ (
-		manifest
-	);
-	return {
-		id: row.id,
-		name: row.name,
-		version: row.version,
-		enabled: row.enabled === 1,
-		signature_status: row.signature_status,
-		key_fingerprint: row.key_fingerprint,
-		tools: capabilities?.capabilities?.tools ?? [],
-		network_class: capabilities?.capabilities?.network_class ?? null,
-		budgets: capabilities?.budgets ?? null,
-		manifest_hash: row.manifest_hash,
-		bundle_hash: row.bundle_hash,
-		installed_ms: row.installed_ms,
-		installed_by: row.installed_by,
-		note: row.note,
-	};
-}
 
 /**
  * Registry mutations throw plain Errors whose message starts with a typed

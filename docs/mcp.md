@@ -22,7 +22,7 @@ entry point or database are not reliable.
 ## Launch modes
 
 `bc mcp` speaks MCP over stdio. What runs *behind* that stdio pipe is decided
-by what is actually running - the same command, the same 41 tools, in every
+by what is actually running - the same command, the same 43 tools, in every
 mode:
 
 1. **Bridge (default with a live engine).** When a `bc serve` engine for the
@@ -120,9 +120,10 @@ of scope (ADR-9).
 
 ## Available tools
 
-The server exposes **41 tools** in total: the read and discovery tools below,
-the Case Files tools, the chain tools, advanced discovery/authorization tools,
-the traffic/state tools, and the two code-mode tools.
+The server exposes **43 tools** in total: the read and discovery tools below,
+the extension discovery tools, the Case Files tools, the chain tools,
+advanced discovery/authorization tools, the traffic/state tools, and the two
+code-mode tools.
 
 ### Read stored data
 
@@ -195,7 +196,9 @@ unchanged.
 | `attach_evidence` | Sends nothing | Links flow/OAST/DOM/passive/POC evidence as baseline, proof, or retest |
 | `get_case` | Sends nothing | Reads metadata, evidence timeline, and flow relations |
 | `record_retest` | Sends caller-supplied raw bytes | Attaches the retest flow(s), records `retest_of` lineage and routes the reported outcome through the verdict service (an agent-supplied verdict is an operator-labelled override, never rule-derived; a flaky multi-repetition reproduction refuses a claimed confirmation) |
-| `list_verdict_rules` | Sends nothing | Lists the deterministic, versioned verdict rules (id, version, class, required inputs): `response-differential@1` (class `differential`), `oast-interaction@1` (class `oob`), and `dom-sink@1` (class `dom`). Read-only — rule evaluation and verdict overrides have no MCP tool: conclusions come from engine/operator paths only |
+| `list_verdict_rules` | Sends nothing | Lists the deterministic, versioned verdict rules (id, version, class, required inputs): `response-differential@1` (class `differential`), `oast-interaction@1` (class `oob`), and `dom-sink@1` (class `dom`). Read-only - rule evaluation and verdict overrides have no MCP tool: conclusions come from engine/operator paths only |
+| `list_extensions` | Sends nothing | Lists operator-installed extensions with their capability summaries (id, version, enabled, declared tools, network class, budgets, signature status) - metadata only, no bundle paths or code. The registry has no MCP mutation tool: install/enable/disable/remove are operator CLI/REST only |
+| `get_extension_manifest` | Sends nothing | Reads one extension's full `extension-manifest@1` document: the declared tool allowlist, network class and budgets that bound `invoke_extension`, plus signature status and integrity hashes. Read-only |
 | `export_case` | Sends nothing | Returns redacted deterministic Markdown with verdict provenance (rule id/version or operator override), hashes and comparison metadata |
 
 ### Contract-bound chains (Stage 4)

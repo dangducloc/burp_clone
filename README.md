@@ -162,7 +162,7 @@ second time.
 
 ## MCP integration
 
-`bc mcp` exposes **41 tools** over stdio:
+`bc mcp` exposes **43 tools** over stdio:
 
 - 19 read tools for flows, bodies, sitemap entries, scopes, passive findings,
   audit entries, OAST interactions, DOM sinks, browser events, macros, and
@@ -184,6 +184,10 @@ second time.
   named role profiles: the authorization matrix references roles by name, the
   engine resolves their encrypted credential headers at send time, and values
   never appear in any output.
+- `list_extensions` and `get_extension_manifest` for the operator-installed
+  extension registry: agents read what each extension may do (its declared
+  tools, network class, and budgets) but the registry itself has no MCP
+  mutation tool — install and lifecycle are operator CLI/REST only.
 - `run_code` and `get_code_api` for code mode.
 
 Every send uses the shared engine sender, so scope enforcement, flow recording,
