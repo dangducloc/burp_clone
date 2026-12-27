@@ -22,7 +22,12 @@ import { createMcpServer } from "../mcp_server.js";
  */
 export function createMirrorClient(ctx) {
 	return (async () => {
-		const server = createMcpServer(ctx, { withCodeMode: false });
+		// the mirror carries neither code mode nor extension invocation: a
+		// child that could spawn children would break the one-run budget model
+		const server = createMcpServer(ctx, {
+			withCodeMode: false,
+			withExtensionInvoke: false,
+		});
 		const client = new Client({
 			name: "burpclone-code-mode",
 			version: "0.1.0",

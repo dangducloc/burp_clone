@@ -3,12 +3,14 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { HookRegistry } from "../pipeline/hooks.js";
 import { engineGate } from "./capability.js";
 import { registerCodeModeTools } from "./code_mode/index.js";
+import { createMirrorClient } from "./code_mode/mirror.js";
 import { registerActiveTools } from "./mcp_tools_active.js";
 import { registerAuthzTools } from "./mcp_tools_authz.js";
 import { registerCaseTools } from "./mcp_tools_cases.js";
 import { registerChainTools } from "./mcp_tools_chain.js";
 import { registerDiscoveryTools } from "./mcp_tools_discovery.js";
 import { registerExtensionTools } from "./mcp_tools_extensions.js";
+import { registerExtensionInvokeTool } from "./mcp_tools_invoke.js";
 import { registerMutateTools } from "./mcp_tools_mutate.js";
 import { registerPocTools } from "./mcp_tools_poc.js";
 import { registerReadTools } from "./mcp_tools_read.js";
@@ -47,8 +49,9 @@ import { registerVerdictTools } from "./mcp_tools_verdict.js";
 
 /**
  * @param {McpOptions} opts
- * @param {{ withCodeMode?: boolean }} [inner] the mirror server omits code
- *   mode; external callers never pass this
+ * @param {{ withCodeMode?: boolean, withExtensionInvoke?: boolean }} [inner]
+ *   the mirror server omits code mode and extension invocation; external
+ *   callers never pass this
  * @returns {McpServer}
  */
 export function createMcpServer(opts, inner = {}) {
@@ -71,6 +74,24 @@ export function createMcpServer(opts, inner = {}) {
 	registerExtensionTools(server, { db });
 	registerVerdictTools(server);
 	registerSpaTools(server, { discovery: opts.discovery, gate });
+	// the extension invocation tool needs a mirror of the real tool handlers;
+	// the mirror itself must never carry it (a child that spawns children
+	// would break the one-run budget model)
+	if (inner.withExtensionInvoke !== false) {
+		const mirror = createMirrorClient({ db, blobStore });
+		registerExtensionInvokeTool(server, {
+			db,
+			gate,
+			callTool: async (name, args) => {
+				const client = await mirror;
+				const res = await client.callTool({ name, arguments: args });
+				const text =
+					/** @type {{ content?: Array<{ text?: string }> }} */ (res)
+						.content?.[0]?.text ?? "";
+				return { text, isError: res.isError === true };
+			},
+		});
+	}
 	if (inner.withCodeMode !== false) {
 		registerCodeModeTools(server, {
 			db,

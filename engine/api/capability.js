@@ -57,6 +57,7 @@ export const ENGINE_TOOLS = Object.freeze([
 	"send_request",
 	"crawl_target",
 	"discover_spa",
+	"invoke_extension",
 	"run_authz_matrix",
 ]);
 

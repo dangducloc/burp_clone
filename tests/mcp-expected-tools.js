@@ -24,6 +24,7 @@ export const EXPECTED_TOOLS = [
 	"get_flow_body",
 	"get_intruder_results",
 	"get_sitemap",
+	"invoke_extension",
 	"list_audit_entries",
 	"list_browser_events",
 	"list_dom_sinks",
@@ -58,6 +59,7 @@ export const EXPECTED_TOOLS = [
 export const ENGINE_TOOLS = [
 	"crawl_target",
 	"discover_spa",
+	"invoke_extension",
 	"run_authz_matrix",
 	"send_request",
 ];

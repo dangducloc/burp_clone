@@ -133,33 +133,53 @@ export async function runScript(opts) {
 			// Stop accepting new work, abort network already dispatched through
 			// the mirror, then wait for its terminal cleanup before returning.
 			opts.abort?.();
+			let killed = false;
 			try {
 				child.kill("SIGKILL");
+				killed = true;
 			} catch {
 				// already gone — the exit handler only cleans up now
 			}
-			void Promise.allSettled([...pending]).then(() => {
-				const finalCutReason = cutReason ?? opts.execution.cutReason;
-				resolve({
-					ok: outcome.ok,
-					...(outcome.spawn_failed ? { spawn_failed: true } : {}),
-					...(outcome.error !== undefined ? { error: outcome.error } : {}),
-					...(outcome.value !== undefined ? { value: outcome.value } : {}),
-					logs,
-					stats: {
-						duration_ms: Date.now() - started,
-						tool_calls: toolCalls,
-						send_calls: opts.execution.networkRequests,
-						tool_result_bytes: toolResultBytes,
-						cut: finalCutReason !== undefined || logsCut,
-						...(finalCutReason !== undefined
-							? { cut_reason: finalCutReason }
-							: {}),
-						...(logsCut ? { logs_cut: true } : {}),
-						...(stderrTail !== "" ? { stderr: stderrTail } : {}),
-					},
+			// wait for the child's stdio handles to close before resolving: on
+			// Windows a still-open pipe after SIGKILL trips a libuv assertion
+			// at teardown; 'close' may already have fired (childDone), in which
+			// case a short backstop keeps this bounded
+			const childDone = child.exitCode !== null || child.signalCode !== null;
+			/** @type {Promise<void>} */
+			const childClosed =
+				killed && !childDone
+					? new Promise((r) => {
+							const backstop = setTimeout(r, 500);
+							child.once("close", () => {
+								clearTimeout(backstop);
+								r(undefined);
+							});
+						})
+					: Promise.resolve();
+			void Promise.allSettled([...pending])
+				.then(() => childClosed)
+				.then(() => {
+					const finalCutReason = cutReason ?? opts.execution.cutReason;
+					resolve({
+						ok: outcome.ok,
+						...(outcome.spawn_failed ? { spawn_failed: true } : {}),
+						...(outcome.error !== undefined ? { error: outcome.error } : {}),
+						...(outcome.value !== undefined ? { value: outcome.value } : {}),
+						logs,
+						stats: {
+							duration_ms: Date.now() - started,
+							tool_calls: toolCalls,
+							send_calls: opts.execution.networkRequests,
+							tool_result_bytes: toolResultBytes,
+							cut: finalCutReason !== undefined || logsCut,
+							...(finalCutReason !== undefined
+								? { cut_reason: finalCutReason }
+								: {}),
+							...(logsCut ? { logs_cut: true } : {}),
+							...(stderrTail !== "" ? { stderr: stderrTail } : {}),
+						},
+					});
 				});
-			});
 		}
 
 		// the child's own vm timeout fires at timeoutMs for synchronous

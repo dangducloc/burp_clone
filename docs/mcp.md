@@ -22,7 +22,7 @@ entry point or database are not reliable.
 ## Launch modes
 
 `bc mcp` speaks MCP over stdio. What runs *behind* that stdio pipe is decided
-by what is actually running - the same command, the same 43 tools, in every
+by what is actually running - the same command, the same 44 tools, in every
 mode:
 
 1. **Bridge (default with a live engine).** When a `bc serve` engine for the
@@ -120,10 +120,10 @@ of scope (ADR-9).
 
 ## Available tools
 
-The server exposes **43 tools** in total: the read and discovery tools below,
-the extension discovery tools, the Case Files tools, the chain tools,
-advanced discovery/authorization tools, the traffic/state tools, and the two
-code-mode tools.
+The server exposes **44 tools** in total: the read and discovery tools below,
+the extension discovery/invocation tools, the Case Files tools, the chain
+tools, advanced discovery/authorization tools, the traffic/state tools, and
+the two code-mode tools.
 
 ### Read stored data
 
@@ -199,6 +199,7 @@ unchanged.
 | `list_verdict_rules` | Sends nothing | Lists the deterministic, versioned verdict rules (id, version, class, required inputs): `response-differential@1` (class `differential`), `oast-interaction@1` (class `oob`), and `dom-sink@1` (class `dom`). Read-only - rule evaluation and verdict overrides have no MCP tool: conclusions come from engine/operator paths only |
 | `list_extensions` | Sends nothing | Lists operator-installed extensions with their capability summaries (id, version, enabled, declared tools, network class, budgets, signature status) - metadata only, no bundle paths or code. The registry has no MCP mutation tool: install/enable/disable/remove are operator CLI/REST only |
 | `get_extension_manifest` | Sends nothing | Reads one extension's full `extension-manifest@1` document: the declared tool allowlist, network class and budgets that bound `invoke_extension`, plus signature status and integrity hashes. Read-only |
+| `invoke_extension` | Sends per the manifest's tool allowlist (read class = safe methods only), through the shared sender | Runs an enabled extension in the sandbox child (no db, no sockets of its own); every `bc.<tool>(args)` call must be in the manifest, budgets cut the run, scope/freeze/flow recording/audit apply unchanged, and output is redacted. Registry mutation is operator-only; `write`/`probe`-class extensions do not invoke yet (contract-gated chain step, planned) |
 | `export_case` | Sends nothing | Returns redacted deterministic Markdown with verdict provenance (rule id/version or operator override), hashes and comparison metadata |
 
 ### Contract-bound chains (Stage 4)
