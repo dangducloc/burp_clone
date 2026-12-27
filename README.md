@@ -369,8 +369,9 @@ OAST, browser bridge, HTTP/2 stages 1 and 2, MCP discovery/materialization,
 MCP Repeater hand-off, and MCP code mode have shipped. Phase 3 "Accountable
 Autonomy" is complete (see [PLAN.phase3.md](./PLAN.phase3.md)).
 
-The extension manager is scoped as Phase 4.1 — an operator-gated MCP
-extension registry ([PLAN.phase4.md](./PLAN.phase4.md)); the remaining menu
-is themes (documentation correction only). See
+The extension manager shipped as Phase 4.1 — an operator-gated MCP
+extension registry with sandboxed invocation
+([PLAN.phase4.md](./PLAN.phase4.md), [docs/extensions.md](./docs/extensions.md));
+the remaining menu is themes (documentation correction only). See
 [PLAN.md](./PLAN.md#11-post-mvp-backlog) for the detailed history and
 [PLAN.md](./PLAN.md#12-where-we-are-2026-12-24) for the current state.

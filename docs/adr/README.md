@@ -54,12 +54,17 @@ The current product uses the **MCP server as its sole AI integration surface**. 
 | ADR-34 | Single MCP surface: engine-hosted HTTP + the `bc mcp` stdio bridge | Done at Phase 3 Stage 0.6/4 — [adr-034](./adr-034-single-mcp-surface-and-bridge.md) |
 | ADR-38 | Production chain protocol: contract-gated execution with write-ahead intent | Done at Phase 3 Stage 4 — [adr-038](./adr-038-production-chain-protocol.md) |
 | ADR-39 | Chain UX, the retest pack, and the offline deliverable | Done at Phase 3 Stages 5–7 — [adr-039](./adr-039-chain-ux-retest-pack-and-deliverable.md) |
+| ADR-40 | Extension registry, signed bundles, operator-only mutation gate | Done at Phase 4.1 (Gate 4A) — [adr-040](./adr-040-extension-registry-and-operator-gate.md) |
+| ADR-41 | Extension runtime containment; read-class invocation limit | Done at Phase 4.1 (Gate 4B) — [adr-041](./adr-041-extension-runtime-containment.md) |
 
 ADR-1 → ADR-33 + ADR-S1 cover the roadmap through Phase 2; ADR-15 onward comes
 from post-MVP work. Phase 3 continues the sequence: ADR-34 (single MCP
 surface + bridge), ADR-35 (conclusion semantics, rule catalog, POC format),
 ADR-36 (threat model v2), ADR-37 (agent posture + Gate 3D), ADR-38 (production
 chain protocol) and ADR-39 (Stages 5–7) are written as their stages complete.
+Phase 4.1 closes the extension-manager backlog item with ADR-40 (registry,
+manifest, operator-only mutation) and ADR-41 (runtime containment, the
+read-class limit).
 
 ## Milestone ADR dispositions
 
