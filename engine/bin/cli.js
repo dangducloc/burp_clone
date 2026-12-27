@@ -180,6 +180,13 @@ commands:
   control thaw              lift the freeze
       [--port N]            target a specific engine (default: the single
                             live one)
+  extension list            operator extension registry (Phase 4.1 - no MCP
+  extension install <dir>   tool can mutate it); install a signed bundle
+      [--allow-unsigned]    directory, enable re-verifies the bundle hash,
+      [--note text]         unsigned installs are audited as unsigned-dev
+  extension enable|disable|remove <id>
+      [--port N]            target a specific engine (default: the single
+                            live one)
   chain pending             operator chain surface (Stage 5): the approval
   chain show <id>           queue, the one-screen contract display, approval
   chain approve <id>        with a typed plan-hash acknowledgement

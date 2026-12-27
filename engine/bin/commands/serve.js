@@ -51,6 +51,9 @@ export async function serve(argv) {
 	// in development Vite serves it instead and this stays unset
 	const uiDir = flagValue(argv, "--ui-dir");
 	const shouldOpenUi = argv.includes("--open-ui");
+	// the engine-managed extension bundle directory (Phase 4.1)
+	const extensionsDir =
+		flagValue(argv, "--extensions-dir") ?? "data/extensions";
 	const auth = generateApiAuth();
 	// the OAST listener: where a target's out-of-band callbacks land
 	const oastPort = Number(flagValue(argv, "--oast-port") ?? 8085);
@@ -118,6 +121,7 @@ export async function serve(argv) {
 		auth,
 		blobStore,
 		tempDir: tempDirFor(dbPath),
+		extensionsDir,
 		intercept,
 		hooks,
 		intruder,

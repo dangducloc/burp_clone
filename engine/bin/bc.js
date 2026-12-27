@@ -5,6 +5,7 @@ import {
 	bundleCommand,
 	chainCommand,
 	controlCommand,
+	extensionCommand,
 	mcpCommand,
 	projectCommand,
 	rolesCommand,
@@ -71,6 +72,10 @@ async function main() {
 	}
 	if (command === "control") {
 		await controlCommand(args);
+		return;
+	}
+	if (command === "extension") {
+		await extensionCommand(args);
 		return;
 	}
 	if (command === "chain") {

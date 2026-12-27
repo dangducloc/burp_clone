@@ -17,6 +17,7 @@ import {
 	registerDataRoutes,
 	registerDiscoveryRoutes,
 	registerEventRoutes,
+	registerExtensionRoutes,
 	registerHookRoutes,
 	registerIntruderRoutes,
 	registerMacroRoutes,
@@ -131,6 +132,7 @@ export function createApiApp(opts) {
 		registerControlRoutes(app, deps);
 		registerAuditRoutes(app, deps);
 		registerAuthzRoutes(app, deps);
+		registerExtensionRoutes(app, deps);
 		registerDiscoveryRoutes(app, deps);
 		registerRulesRoutes(app, deps);
 		registerRepeaterRoutes(app, deps);

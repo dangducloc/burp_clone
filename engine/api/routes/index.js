@@ -19,6 +19,7 @@ export { registerControlRoutes } from "./control.js";
 export { registerDataRoutes } from "./data.js";
 export { registerDiscoveryRoutes } from "./discovery.js";
 export { registerEventRoutes } from "./events.js";
+export { registerExtensionRoutes } from "./extensions.js";
 export { registerHookRoutes } from "./hooks.js";
 export { registerIntruderRoutes } from "./intruder.js";
 export { registerMacroRoutes } from "./macro.js";
