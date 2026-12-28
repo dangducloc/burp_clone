@@ -79,8 +79,6 @@ export async function serve(argv) {
 		hooks,
 		macros: macroManager,
 	});
-	// the extension copy the browser loads points at this process's API port
-	const extensionDir = prepareExtensionDir(apiPort, auth.credential);
 	// the OAST listener is its own server: a target has to reach it directly,
 	// so it gets its own port (and optionally its own public base URL)
 	const oast = new OastManager({
@@ -129,6 +127,9 @@ export async function serve(argv) {
 		oast,
 		browser: {
 			open: async (openUrl) => {
+				// only browser launches need the per-port bridge copy: preparing it at
+				// serve startup littered data/extension-<port> for every eval run
+				const extensionDir = prepareExtensionDir(apiPort, auth.credential);
 				const { executablePath } = await ensureChromeExecutable({
 					cacheDir: "data/browsers",
 				});
