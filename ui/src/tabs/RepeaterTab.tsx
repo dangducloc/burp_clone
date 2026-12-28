@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CodeView } from "../components/CodeView";
 import { HopStrip } from "../components/HopStrip";
 import { HtmlFrame } from "../components/HtmlView";
+import { MethodMenu } from "../components/MethodMenu";
 import { RepeaterTabStrip } from "../components/RepeaterTabStrip";
 import { RequestEditor } from "../components/RequestEditor";
 import { api } from "../lib/api";
@@ -182,10 +183,8 @@ export function RepeaterTab({
 		};
 	}, [resView, shownRes]);
 
-	/** Apply an incoming "Send to Repeater" once per seq bump: a flow already
-	 * on the strip just gets focused (one flow = one tab — its edited request
-	 * is never silently replaced); anything else opens a NEW tab for the
-	 * flow, named after it. */
+	/** Apply an incoming "Send to Repeater" once per seq bump: focus the
+	 * flow's existing tab, or open a new one named after its flow. */
 	useEffect(() => {
 		if (importPayload === null || importPayload.seq === lastSeq.current) return;
 		lastSeq.current = importPayload.seq;
@@ -194,8 +193,7 @@ export function RepeaterTab({
 		publish(next.focusId);
 	}, [importPayload, publish, tabs]);
 
-	/** POCs parked by the MCP server (or the REST API) land as new tabs
-	 * (ADR-24): the engine holds them until the Repeater takes them. */
+	/** Parked POCs land as new tabs; the engine holds them (ADR-24). */
 	useRepeaterPocs(
 		useCallback(
 			(poc) => {
@@ -256,10 +254,8 @@ export function RepeaterTab({
 		[tabs, activeId, publish],
 	);
 
-	/** Replays a recorded send: the stored response head and body are put
-	 * back into the pane, exactly like a fresh send would show them. The
-	 * replayed flow owns the panes — any chain from the last send steps
-	 * aside (hops collapses to the replayed flow). */
+	/** Replays a recorded send into the panes; the replayed flow owns the
+	 * panes - any chain from the last send collapses to it. */
 	const replay = useCallback(
 		(flowId: number) => {
 			run(
@@ -357,8 +353,7 @@ export function RepeaterTab({
 		[patch, run, macroIds, ensureHop],
 	);
 
-	/** An empty tab waits for a raw request: a paste anywhere in the window
-	 * lands here, and History can send one over. */
+	/** An empty tab waits for a raw request: a paste or History fills it. */
 	const isEmpty = active.reqText.trim() === "";
 	// while a hop is on, the pane header describes THAT hop's request
 	const shownReqText = hopIdx > 0 ? (hopView?.req ?? "") : active.reqText;
@@ -498,7 +493,13 @@ export function RepeaterTab({
 							<header className="rep-pane-head">
 								<span className="rep-pane-title">Request</span>
 								{reqMethod !== "" && (
-									<span className="rep-method">{reqMethod}</span>
+									<MethodMenu
+										key={active.id}
+										method={reqMethod}
+										editable={hopIdx === 0}
+										reqText={active.reqText}
+										onChange={(reqText) => patch(active.id, { reqText })}
+									/>
 								)}
 								<span className="rep-path" title={reqPath}>
 									{reqPath}

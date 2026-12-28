@@ -139,6 +139,7 @@ describe("UI scope authority", () => {
 
 		expect(send).toBeDefined();
 		expect(send).not.toContain("disabled");
+		expect(html).toContain("rep-method-btn"); // method-mutator menu trigger
 		expect(html).not.toContain("Blocked: target is out of scope");
 	});
 
