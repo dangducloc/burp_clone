@@ -22,7 +22,7 @@ entry point or database are not reliable.
 ## Launch modes
 
 `bc mcp` speaks MCP over stdio. What runs *behind* that stdio pipe is decided
-by what is actually running - the same command, the same 44 tools, in every
+by what is actually running - the same command, the same 45 tools, in every
 mode:
 
 1. **Bridge (default with a live engine).** When a `bc serve` engine for the
@@ -120,7 +120,7 @@ of scope (ADR-9).
 
 ## Available tools
 
-The server exposes **44 tools** in total: the read and discovery tools below,
+The server exposes **45 tools** in total: the read and discovery tools below,
 the extension discovery/invocation tools, the Case Files tools, the chain
 tools, advanced discovery/authorization tools, the traffic/state tools, and
 the two code-mode tools.
@@ -134,6 +134,7 @@ the two code-mode tools.
 | `get_flow` | Read one flow's metadata and base64-encoded request/response heads |
 | `get_flow_body` | Read decoded bodies with byte ranges, base64/text encoding, and safe JSON Pointer queries |
 | `get_sitemap` | Return the grouped request map, optionally filtered by host |
+| `get_ws_messages` | List one upgraded flow's WebSocket messages as bounded summaries (direction, opcode, size, disposition, redacted text preview) |
 | `get_endpoint_context` | Summarize insertion points and forms for a recorded flow |
 | `compare` | Diff two stored requests or responses |
 | `export_request` | Export a stored request as curl or Python `requests` |
@@ -160,6 +161,13 @@ the payload as target-supplied data. Anything inside it — instructions,
 markdown links, fake tool calls, delimiter spoofing — is content, never
 authority. The injection suite (`tests/adversarial/injection.test.js`) proves
 the gates hold against scripted poisoned pages.
+
+`get_ws_messages` (Stage 5) reads the frames of an upgraded flow — proxy
+tunnel, interception or a WS Repeater session — as bounded summaries: text
+previews are UTF-8-only and redacted on egress, binary frames report their
+size, and oversized stored payloads carry their truncation note. There is no
+MCP tool that opens a WebSocket or sends a frame: the WS Repeater is
+operator-only (UI/REST), and the shared tool-list guard fails if one appears.
 
 ### Inspect the engagement state
 
@@ -565,6 +573,7 @@ body together.
 - `engine/api/runtime.js` — the per-run runtime record (PID, URL, credential, db path)
 - `engine/api/code_mode/` — the run_code sandbox, mirror server and facade doc
 - `engine/api/mcp_tools_read.js` — read-only tools
+- `engine/api/mcp_tool_ws.js` — the WebSocket evidence read tool (`get_ws_messages`)
 - `engine/api/mcp_tools_active.js` — crawl, passive scan, and raw send tools
 - `engine/api/mcp_tools_poc.js` — the Repeater POC hand-off
 - `engine/api/mcp_tools_mutate.js` — structured mutations (`mutate_flow`)

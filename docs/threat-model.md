@@ -59,6 +59,7 @@ Every control below names its posture strength.
 | T11 | Snapshot authorization import | Merge policy: scope/rules/hooks `merge_disabled`, imported disabled; role values reset (names only); freeze excluded/reset; audit+checkpoint excluded; Stage 4: approvals dropped, contracts/plans `pending-approval` | shipped (partial — approvals come with T2) |
 | T12 | Auto-accept approvals | No approval surface exists yet; Stage 4: elicitation provenance recorded (`human_verified=false`), approval binds contract+plan hashes + expiry, code-mode mirror can never self-approve (`pending-approval`) | planned (4.6) |
 | T13 | Supply chain | Pinned lockfile, `engines` pin, Chromium pinned via `@puppeteer/browsers`, no new dependency without a milestone proposal; CI: Biome + tsc + vitest + fuzz + secret scan | shipped |
+| T14 | WebSocket frame content treated as trusted (it is target-controlled) | Frames stored capped (1 MiB payload, 64 MiB frame read) with honest truncation notes; previews escaped/redacted; `ws_message`/`ws_repeater` bus events metadata-only (payloads fetched per row); mutation gated at complete plain messages only (compressed mutation refused); WS Repeater operator-only — scope pre-socket, freeze-guarded, in-flight cut, no MCP send tool (all-tools guard) | shipped (Phase 5) |
 
 ## 4. Residual risks (accepted, stated)
 

@@ -84,7 +84,7 @@ UI files stay credential-free, while Host and Origin checks apply throughout.
 
 ## Web UI
 
-The current UI has 13 routeable tools:
+The current UI has 14 routeable tools:
 
 | Tool | Purpose |
 | --- | --- |
@@ -92,8 +92,9 @@ The current UI has 13 routeable tools:
 | History | Searchable, filterable traffic history with raw/pretty/hex views and WebSocket frame history |
 | Scope | Include/exclude rules enforced by the engine |
 | Match & Replace | RE2-backed request/response rules with ordering and size caps |
-| Intercept | Hold, edit, forward, or drop requests and responses |
+| Intercept | Hold, edit, forward, or drop requests, responses, and WebSocket messages |
 | Repeater | Byte-exact manual requests, tabs, redirect chains, macros, and an optional per-send cookie jar |
+| WS Repeater | A guarded operator-only WebSocket client: connect, send frames, watch replies |
 | Intruder | Sniper, Pitchfork, and Cluster Bomb payload automation |
 | Decoder | Base64, hex, URL, HTML entities, gzip, and JWT decoding |
 | Browser | CDP tabs, correlation events, DOM sink reports, and page-to-Repeater handoff |
@@ -111,8 +112,10 @@ clients integrate through MCP instead.
   `parse → serialize` is byte-exact and raw bytes are stored before parsing.
 - **HTTPS interception** — per-SNI leaf certificates, an optional no-MITM
   list, and an isolated CA that is never installed into the OS trust store.
-- **WebSocket passthrough and history** — frames are observed in both
-  directions without changing a byte on the wire.
+- **WebSocket parity** — byte-exact passthrough and history; message-level
+  interception and RE2 rules; a guarded operator-only WS Repeater; frames are
+  read in both directions without changing a byte unless a gate says so
+  ([docs/websocket.md](./docs/websocket.md)).
 - **HTTP/2** — h2 streams are bridged with `node:http2`; each stream becomes a
   flow marked `fidelity = reconstructed`, while HTTP/1.1 keeps the byte-exact
   path.
@@ -162,11 +165,11 @@ second time.
 
 ## MCP integration
 
-`bc mcp` exposes **44 tools** over stdio:
+`bc mcp` exposes **45 tools** over stdio:
 
-- 19 read tools for flows, bodies, sitemap entries, scopes, passive findings,
-  audit entries, OAST interactions, DOM sinks, browser events, macros, and
-  Intruder jobs/results.
+- 20 read tools for flows, bodies, sitemap entries, WebSocket message
+  summaries, scopes, passive findings, audit entries, OAST interactions, DOM
+  sinks, browser events, macros, and Intruder jobs/results.
 - `mutate_flow` to materialize an exact mutated request without sending it.
 - `send_request` to submit caller-supplied raw requests and
   `save_poc_to_repeater` to park them for operator review; `crawl_target`

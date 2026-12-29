@@ -28,6 +28,7 @@ classes; every surface below is classified into exactly one.
 | `get_flow_body` | `data` (base64, binary slice) | raw local fidelity view | binary passes byte-exact (its documented contract); binary content is NOT pattern-scannable — residual, stated |
 | `get_flow_body` | `origin.target` | redacted evidence | query-token shapes masked |
 | `list_flows`, `search_flows`, `get_sitemap` | `target` | redacted evidence | via the shared `flowSummary` projection |
+| `get_ws_messages` | `text_preview` | redacted evidence | UTF-8-only, secret shapes masked, capped at 2048 chars; binary frames report `size` only - frame bytes never egress (Phase 5) |
 | `export_request` | exported curl/Python text | redacted evidence | credential header values masked; the operator re-supplies secrets when reproducing (raw path: the UI/REST export) |
 | `mutate_flow` | `request_b64` | redacted evidence + marker | credential headers masked, body secret shapes masked, Content-Length re-synced, note explains the Stage 4 handle path for full-fidelity authenticated mutations |
 | `compare` | diff rows (`a`/`b`) | redacted evidence | line content masked |

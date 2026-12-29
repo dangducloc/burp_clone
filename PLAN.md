@@ -2,7 +2,7 @@
 
 Oct 21, 2026 · @phuong_linh
 
-**Current product state (2026-12-21):** the Burp-style clone is complete and
+**Current product state (2026-12-29):** the Burp-style clone is complete and
 the **MCP server is the sole AI integration surface**. The built-in Chat,
 active scanner, and autonomous-agent surfaces were removed on 2026-11-25 after
 they did not justify their product surface; the engine-side scope guards,
@@ -14,8 +14,11 @@ verification, and Case Files evidence workflows (ADR-27–32). **Phase 3
 ("Accountable Autonomy") is complete** — contract-gated agent chains with
 write-ahead intent and operator approval, verdict rules over redacted
 evidence, POC v1 replay templates, the retest pack, and the offline evidence
-bundle (ADR-34–39); gate records and the current plan live in
-[PLAN.phase3.md](./PLAN.phase3.md).
+bundle (ADR-34–39). **Phase 5 (WebSocket parity) is complete** — WS
+interception, WS Match & Replace, the guarded operator-only WS Repeater, and
+the `get_ws_messages` evidence read tool (ADR-42/43); the gate records and
+plan live in [PLAN.phase5.md](./PLAN.phase5.md) and the surfaces in
+[docs/websocket.md](./docs/websocket.md).
 
 The v5 roadmap below is preserved as the implementation history that produced
 the current product. Historical Chat/agent milestones remain in the record,
@@ -400,14 +403,14 @@ corpus remains under `tests/fuzz/corpus/` and is seeded/rebuilt separately.
 
 **Remaining:** themes and an extension manager. Single-binary SEA stays on the list only as "SEA + sidecar + bundler", with the blockers written down in ADR-15.
 
-## 12. Where We Are (2026-12-25)
+## 12. Where We Are (2026-12-29)
 
-- **Product:** the Burp-style clone is complete: HTTP/1.1 + HTTPS MITM, isolated browser/CDP, History/FTS, Scope, Intercept, Match & Replace, Repeater, Decoder, Intruder, Macros, Sitemap, Comparer, passive checks, HAR import, project snapshots, WebSocket history, HTTP/2 stages 1–2, OAST, the MV3 browser bridge, Case Files, SPA discovery, and the authorization matrix. Phase 3 added the accountable-autonomy layer: verdict rules over redacted evidence, POC v1 replay templates, the contract-gated agent chain with operator approval, the retest pack, and the offline evidence bundle (ADR-34–39).
-- **AI surface:** MCP only. The server exposes 41 tools (the same list in every launch mode — ADR-34), including `mutate_flow`, `send_request`, `save_poc_to_repeater`, the Case Files set, the contract-gated chain set, `list_verdict_rules`, SPA discovery, the authorization matrix, and code mode. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25; their engine-side guards survive in the MCP path.
-- **Quality:** 788/788 tests across 80 files; Biome lint, `tsc --noEmit`, and the secret scan are clean.
-- **Recent delivery:** Verdict rule catalog expansion (2026-12-25, ADR-35 amendment): `oast-interaction@1` (class `oob`) and `dom-sink@1` (class `dom`), both confirm-only, with `verdict` chain steps validating and attaching OAST/DOM proof evidence. Before that, Phase 3 Stages 0–7 (ADR-34–39): the single MCP surface + stdio bridge, typed failure causes and safe chunked reframing, the secret boundary + hash-chained audit, verdict semantics, the production chain, chain UX, the retest pack, and the signed offline deliverable.
-- **Historical gates:** Gate A **PASS** 2026-10-21, Gate B **PASS** 2026-10-25, S1 **GO** 2026-11-09, Gate C **PASS** 2026-11-11; Phase 2 Gates A–D and Phase 3 Gates 3A–3H all **PASS** (2026-12). Gate C remains a historical record of the Chat guardrails; it does not mean the Chat UI still ships.
-- **Next:** the extension manager shipped as **Phase 4.1** (2026-12-28): an operator-gated MCP extension registry — signed-bundle install (operator CLI/REST only), agent-readable discovery, sandboxed `invoke_extension` for read-class extensions, run records as case evidence; see [PLAN.phase4.md](./PLAN.phase4.md). Themes remain on the menu (documentation correction only). The Phase 3 wrap-up items (elicitation-based approval, the pinned-model benchmark, OS containment, a PDF engine, 100k-flow tuning) are out of scope with trigger conditions recorded in [PLAN.phase3.md](./PLAN.phase3.md).
+- **Product:** the Burp-style clone is complete: HTTP/1.1 + HTTPS MITM, isolated browser/CDP, History/FTS, Scope, Intercept, Match & Replace, Repeater, WS Repeater, Decoder, Intruder, Macros, Sitemap, Comparer, passive checks, HAR import, project snapshots, WebSocket parity (byte-exact passthrough + history, message-level interception, WS rules, the guarded operator-only WS client; ADR-42/43), HTTP/2 stages 1-2, OAST, the MV3 browser bridge, Case Files, SPA discovery, and the authorization matrix. Phase 3 added the accountable-autonomy layer: verdict rules over redacted evidence, POC v1 replay templates, the contract-gated agent chain with operator approval, the retest pack, and the offline evidence bundle (ADR-34-39).
+- **AI surface:** MCP only. The server exposes 45 tools (the same list in every launch mode - ADR-34), including `mutate_flow`, `send_request`, `save_poc_to_repeater`, `get_ws_messages`, the Case Files set, the contract-gated chain set, `list_verdict_rules`, SPA discovery, the authorization matrix, and code mode. The built-in Chat, active scanner, and autonomous-agent surfaces were removed on 2026-11-25; their engine-side guards survive in the MCP path.
+- **Quality:** 907/907 tests across 94 files; Biome lint, `tsc --noEmit`, and the secret scan are clean.
+- **Recent delivery:** **Phase 5 — WebSocket parity** (2026-12-29, ADR-42/43): WS message interception + WS Match & Replace with honest deflate policy (`--ws-no-deflate`), the guarded operator-only WS Repeater (scope pre-socket, freeze-guarded, in-flight cut), `get_ws_messages` MCP evidence read, snapshot v5 with WS evidence columns, and `docs/websocket.md`. Before that, Phase 4.1 (2026-12-28, ADR-40/41): the extension registry with signed bundles and sandboxed read-class invocation.
+- **Historical gates:** Gate A **PASS** 2026-10-21, Gate B **PASS** 2026-10-25, S1 **GO** 2026-11-09, Gate C **PASS** 2026-11-11; Phase 2 Gates A-D, Phase 3 Gates 3A-3H, Phase 4.1 Gates 4A-4B, and Phase 5 Gates 5A-5B all **PASS** (2026-12). Gate C remains a historical record of the Chat guardrails; it does not mean the Chat UI still ships.
+- **Next:** Phase 5 is complete. Themes remain on the menu (documentation correction only), and the deferred 4.2 contract-bound extensions (run-contract `gateRequest()` + the extension chain step) plus the Phase 3 wrap-up items (elicitation-based approval, the pinned-model benchmark, OS containment, a PDF engine, 100k-flow tuning) are out of scope with trigger conditions recorded in [PLAN.phase3.md](./PLAN.phase3.md) / [PLAN.phase4.md](./PLAN.phase4.md).
 
 ### Historical milestone detail
 
