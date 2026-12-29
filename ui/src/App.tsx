@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
 import { api } from "./lib/api";
-import { useLiveEvents, useScopeRules, useTheme } from "./lib/hooks";
+import { scopeSummary } from "./lib/flowDisplay";
+import {
+	useFlowEvents,
+	useLiveEvents,
+	useScopeRules,
+	useTheme,
+} from "./lib/hooks";
 import { flowResponse, type RepeaterImport } from "./lib/repeaterTabs";
 import {
 	onPop,
@@ -27,6 +33,7 @@ import { RepeaterTab } from "./tabs/RepeaterTab";
 import { RulesTab } from "./tabs/RulesTab";
 import { ScopeTab } from "./tabs/ScopeTab";
 import { SitemapTab } from "./tabs/SitemapTab";
+import { WsRepeaterTab } from "./tabs/WsRepeaterTab";
 
 const VIEW_TITLES = TAB_TITLES;
 
@@ -84,17 +91,21 @@ export function App() {
 		inScope: "",
 	});
 	// every flow mutation (live WS event, scope pruning) bumps this —
-	// HistoryTab refreshes on it
-	const [flowEvent, setFlowEvent] = useState<{
-		seq: number;
-		doneIds: number[];
-	}>({ seq: 0, doneIds: [] });
+	// HistoryTab refreshes on it (bursts coalesce into one refresh)
+	const { flowEvent, onFlow } = useFlowEvents();
 	// a WebSocket message landed on a flow: the History detail re-reads its
 	// frame list (the event itself carries no payload — see bus.js)
 	const [wsEvent, setWsEvent] = useState<{ seq: number; flowId: number }>({
 		seq: 0,
 		flowId: 0,
 	});
+	// WS Repeater: session/frame events bump the tab; a History pick prefills
+	// its connect form
+	const [wsRepeaterVersion, setWsRepeaterVersion] = useState(0);
+	const [wsRepeaterPick, setWsRepeaterPick] = useState<{
+		flowId: number;
+		seq: number;
+	} | null>(null);
 	// OAST: bumped when a callback lands, so the tab re-reads the lists
 	const [oastVersion, setOastVersion] = useState(0);
 	// Cases opened from History focus after the Cases tab mounts.
@@ -128,29 +139,14 @@ export function App() {
 		}
 	}, []);
 
-	// Coalesce a burst of flow events into one refresh. A page load can emit
-	// dozens of events; each one used to refetch the entire History list.
-	const pendingFlowEvent = useRef<{ seq: number; doneIds: number[] }>({
-		seq: 0,
-		doneIds: [],
-	});
-	const flowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	// Coalesce a burst of flow events into one refresh (useFlowEvents).
 
 	const live = useLiveEvents({
-		onFlow: (kind, id) => {
-			const pending = pendingFlowEvent.current;
-			pending.seq += 1;
-			if (kind === "done" && id !== undefined) pending.doneIds.push(id);
-			if (flowTimer.current !== null) clearTimeout(flowTimer.current);
-			flowTimer.current = setTimeout(() => {
-				flowTimer.current = null;
-				setFlowEvent({ ...pendingFlowEvent.current });
-				pendingFlowEvent.current.doneIds = [];
-			}, 100);
-		},
+		onFlow,
 		onIntercept: () => setInterceptVersion((v) => v + 1),
 		onIntruder: () => setIntruderVersion((v) => v + 1),
 		onWsMessage: (flowId) => setWsEvent({ seq: Date.now(), flowId }),
+		onWsRepeater: () => setWsRepeaterVersion((v) => v + 1),
 		onOast: () => setOastVersion((v) => v + 1),
 		onBrowser: (kind, flowId) => {
 			// the extension asked for a page in Repeater: open it
@@ -251,6 +247,16 @@ export function App() {
 		[sendToRepeater, run],
 	);
 
+	/** History → WS Repeater: prefill the connect form from a recorded 101
+	 * flow (the engine rebuilds the handshake, key regenerated). */
+	const sendToWsRepeater = useCallback(
+		(flow: FlowDetail) => {
+			setTab("wsrepeater");
+			setWsRepeaterPick({ flowId: flow.id, seq: Date.now() });
+		},
+		[setTab],
+	);
+
 	/** History → Comparer: the first click fills slot A, the second fills B
 	 * and opens the Comparer tab. */
 	const addToComparer = useCallback(
@@ -330,16 +336,12 @@ export function App() {
 							flowEvent={flowEvent}
 							wsEvent={wsEvent}
 							sendToRepeater={sendToRepeater}
+							sendToWsRepeater={sendToWsRepeater}
 							addToComparer={addToComparer}
 							openCases={openCases}
 						/>
 					) : tab === "scope" ? (
-						<ScopeTab
-							run={run}
-							onFlowsChanged={() =>
-								setFlowEvent((s) => ({ ...s, seq: Date.now() }))
-							}
-						/>
+						<ScopeTab run={run} onFlowsChanged={() => onFlow()} />
 					) : tab === "rules" ? (
 						<RulesTab run={run} />
 					) : tab === "repeater" ? (
@@ -348,6 +350,12 @@ export function App() {
 							run={run}
 							routeId={route.repeaterId}
 							onRouteChange={onRepeaterRoute}
+						/>
+					) : tab === "wsrepeater" ? (
+						<WsRepeaterTab
+							run={run}
+							version={wsRepeaterVersion}
+							pick={wsRepeaterPick}
 						/>
 					) : tab === "intruder" ? (
 						<IntruderTab version={intruderVersion} run={run} />
@@ -380,16 +388,7 @@ export function App() {
 					/>
 					<span className="status-live">{live ? "tap live" : "tap down"}</span>
 					<span className="spacer" />
-					<span className="status-scope">
-						{(() => {
-							const active = scopeRules.filter((r) => r.enabled === 1);
-							const inc = active.filter((r) => r.kind === "include").length;
-							const exc = active.filter((r) => r.kind === "exclude").length;
-							return active.length === 0
-								? "Scope empty"
-								: `${active.length} rule${active.length === 1 ? "" : "s"} · ${inc} include, ${exc} exclude`;
-						})()}
-					</span>
+					<span className="status-scope">{scopeSummary(scopeRules)}</span>
 				</div>
 			</div>
 		</div>

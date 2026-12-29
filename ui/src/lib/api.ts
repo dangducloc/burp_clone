@@ -211,16 +211,22 @@ export const api = {
 	deleteRule: (id: number) =>
 		send<{ deleted: number }>("DELETE", `/v1/rules/${id}`),
 	getIntercept: () =>
-		get<{ enabled: boolean; items: InterceptItem[] }>("/v1/intercept"),
+		get<{ enabled: boolean; ws_enabled: boolean; items: InterceptItem[] }>(
+			"/v1/intercept",
+		),
 	setInterceptEnabled: (enabled: boolean) =>
 		send<{ enabled: boolean }>("PUT", "/v1/intercept/enabled", { enabled }),
+	setInterceptWsEnabled: (enabled: boolean) =>
+		send<{ ws_enabled: boolean }>("PUT", "/v1/intercept/ws/enabled", {
+			enabled,
+		}),
 	getInterceptItem: (id: number) =>
 		get<{ item: InterceptItemDetail }>(`/v1/intercept/${id}`),
-	forwardIntercept: (id: number, rawB64?: string) =>
+	forwardIntercept: (id: number, rawB64?: string, ws = false) =>
 		send<{ forwarded: number }>(
 			"POST",
 			`/v1/intercept/${id}/forward`,
-			rawB64 === undefined ? {} : { raw_b64: rawB64 },
+			rawB64 === undefined ? {} : { [ws ? "payload_b64" : "raw_b64"]: rawB64 },
 		),
 	dropIntercept: (id: number) =>
 		send<{ dropped: number }>("POST", `/v1/intercept/${id}/drop`),

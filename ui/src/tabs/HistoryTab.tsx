@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExportDialog, ExportMenu } from "../components/ExportMenu";
+import { FidelityBadge } from "../components/FidelityBadge";
 import { HtmlFrame } from "../components/HtmlView";
 import { HttpView } from "../components/HttpView";
 import { WsMessages } from "../components/WsMessages";
 import { api } from "../lib/api";
-import { causeHint, statusColor } from "../lib/flowDisplay";
+import { causeHint, paneBody, statusColor } from "../lib/flowDisplay";
 import { useHistoryPages } from "../lib/historyPages";
-import { b64ToText, pretty } from "../lib/text";
+import { b64ToText } from "../lib/text";
 import type { BrowserEvent, FlowDetail, HistoryFilters } from "../lib/types";
 import { HistoryList } from "./HistoryList";
 
@@ -22,6 +23,7 @@ export function HistoryTab({
 	flowEvent,
 	wsEvent,
 	sendToRepeater,
+	sendToWsRepeater,
 	addToComparer,
 	openCases,
 }: {
@@ -30,6 +32,7 @@ export function HistoryTab({
 	flowEvent: { seq: number; doneIds: number[] };
 	wsEvent: { seq: number; flowId: number };
 	sendToRepeater: (flow: FlowDetail) => void;
+	sendToWsRepeater: (flow: FlowDetail) => void;
 	addToComparer: (flowId: number) => void;
 	openCases: (caseId?: number) => void;
 }) {
@@ -189,31 +192,19 @@ export function HistoryTab({
 		run(api.renderMeta(selected.id, "res").then(setRenderMeta));
 	}, [view, selected, run]);
 
-	/** One pane's body: decoded (pretty JSON) or raw, or a placeholder. */
-	function paneBody(
-		raw: string | null,
-		decoded: string | null,
-		contentType: string | undefined,
-	): string {
-		if (view === "pretty" && decoded !== null) {
-			if ((contentType ?? "").includes("json")) return pretty(decoded);
-			return decoded;
-		}
-		if (raw === null) return "(no body)";
-		return raw;
-	}
-
 	// the Render view is always offered for a response with a body — the
 	// engine decides whether it is previewable (html or image), so flows
 	// recorded before content types were stored work exactly like new ones
 	const renderable = selected !== null && selected.res_body_len > 0;
 
 	const reqShown = paneBody(
+		view,
 		reqBody,
 		reqDecoded,
 		selected?.req_content_type ?? undefined,
 	);
 	const resShown = paneBody(
+		view,
 		resBody,
 		resDecoded,
 		selected?.res_content_type ?? undefined,
@@ -262,6 +253,15 @@ export function HistoryTab({
 									>
 										+ Repeater
 									</button>
+									{selected.status === 101 && (
+										<button
+											type="button"
+											onClick={() => sendToWsRepeater(selected)}
+											title="open a WS Repeater session from this upgrade"
+										>
+											+ WS
+										</button>
+									)}
 									<button
 										type="button"
 										onClick={() => addToComparer(selected.id)}
@@ -314,6 +314,7 @@ export function HistoryTab({
 											{selected.cause}
 										</span>
 									) : null}
+									<FidelityBadge fidelity={selected.fidelity} />
 									{selected.in_scope === 1 ? (
 										<span className="badge in">in scope</span>
 									) : (

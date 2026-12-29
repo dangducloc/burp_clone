@@ -7,7 +7,14 @@ interface Props {
 	run: (p: Promise<unknown>) => void;
 }
 
-const TARGETS: MrrRule["target"][] = ["request", "response", "header", "body"];
+const TARGETS: MrrRule["target"][] = [
+	"request",
+	"response",
+	"header",
+	"body",
+	"ws_client_to_server",
+	"ws_server_to_client",
+];
 
 /** Match & Replace editor (M5): RE2 rules applied per direction, in
  * order_index order, before the intercept gate. */

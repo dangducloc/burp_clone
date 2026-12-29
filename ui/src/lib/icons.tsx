@@ -9,6 +9,7 @@ const PATHS = {
 		"M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 1v3M8 12v3M1 8h3M12 8h3",
 	repeater:
 		"M3 7V6a2 2 0 0 1 2-2h7M10 2l2 2-2 2M13 9v1a2 2 0 0 1-2 2H4M6 14l-2-2 2-2",
+	wsrepeater: "M1.5 8h3M11.5 8h3M4.5 5h7v6h-7zM6.5 8h.01M9.5 8h.01",
 	intruder: "M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z",
 	decoder: "M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5",
 	replace: "M2 5h10M9.5 2.5L12 5 9.5 7.5M14 11H4M6.5 8.5L4 11l2.5 2.5",

@@ -23,6 +23,7 @@ export function WsMessages({
 }) {
 	const [messages, setMessages] = useState<WsMessage[]>([]);
 	const [openId, setOpenId] = useState<number | null>(null);
+	const [showOriginal, setShowOriginal] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -73,7 +74,10 @@ export function WsMessages({
 						key={message.id}
 						type="button"
 						className={`ws-row${message.id === openId ? " is-open" : ""}`}
-						onClick={() => setOpenId(message.id === openId ? null : message.id)}
+						onClick={() => {
+							setOpenId(message.id === openId ? null : message.id);
+							setShowOriginal(false);
+						}}
 						title={message.direction.replaceAll("_", " ")}
 					>
 						<span
@@ -89,6 +93,21 @@ export function WsMessages({
 						<span className="ws-size">{message.size}B</span>
 						<span className="ws-preview">
 							{message.text ?? `${message.payload_b64.length} b64 chars`}
+							{message.disposition !== undefined && (
+								<span
+									className={`badge ${message.disposition === "forwarded" ? "out" : "err"}`}
+									title={
+										message.via === null || message.via === undefined
+											? message.disposition
+											: `${message.disposition} via ${message.via}`
+									}
+								>
+									{message.disposition}
+								</span>
+							)}
+							{message.via !== null && message.via !== undefined && (
+								<span className="badge out">via {message.via}</span>
+							)}
 						</span>
 						{message.note !== null && (
 							<span className="ws-note" title={message.note}>
@@ -99,9 +118,27 @@ export function WsMessages({
 				))}
 			</div>
 			{selected !== null && (
-				<pre className="ws-payload">
-					{selected.text ?? b64ToText(selected.payload_b64)}
-				</pre>
+				<div>
+					{selected.original_payload_b64 !== null &&
+						selected.original_payload_b64 !== undefined && (
+							<button
+								type="button"
+								onClick={() => setShowOriginal(!showOriginal)}
+							>
+								{showOriginal
+									? "show forwarded payload"
+									: "show original payload"}
+							</button>
+						)}
+					<pre className="ws-payload">
+						{showOriginal &&
+						selected.original_payload_b64 !== null &&
+						selected.original_payload_b64 !== undefined
+							? (selected.original_text ??
+								b64ToText(selected.original_payload_b64))
+							: (selected.text ?? b64ToText(selected.payload_b64))}
+					</pre>
+				</div>
 			)}
 		</div>
 	);

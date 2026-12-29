@@ -24,19 +24,86 @@ function metaStr(item: InterceptItem, key: string): string {
 	return v === undefined || v === null ? "" : String(v);
 }
 
+/** One held queue row (exported so static render tests can exercise WS items). */
+export function InterceptRow({
+	item,
+	selected,
+	onOpen,
+}: {
+	item: InterceptItem;
+	selected: boolean;
+	onOpen: (id: number) => void;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={() => onOpen(item.id)}
+			style={{
+				display: "flex",
+				gap: 8,
+				width: "100%",
+				padding: "4px 8px",
+				cursor: "pointer",
+				textAlign: "left",
+				background: selected ? "var(--sel-bg)" : undefined,
+				border: "none",
+				borderBottom: "1px solid var(--bg-input)",
+				alignItems: "center",
+			}}
+		>
+			<span className="muted" style={{ width: 44 }}>
+				#{item.id}
+			</span>
+			<span className={`badge ${item.kind === "response" ? "out" : "in"}`}>
+				{item.kind === "request"
+					? "req"
+					: item.kind === "ws_message"
+						? metaStr(item, "direction") === "client_to_server"
+							? "ws>"
+							: "ws<"
+						: "res"}
+			</span>
+			<span style={{ flex: 1, overflow: "hidden" }}>
+				{item.kind === "ws_message" ? (
+					<>
+						{metaStr(item, "host")}
+						{metaStr(item, "target")} {metaStr(item, "opcode_name")}{" "}
+						{metaStr(item, "flow_id")
+							? `flow #${metaStr(item, "flow_id")}`
+							: ""}
+					</>
+				) : (
+					<>
+						{metaStr(item, "method")}{" "}
+						{metaStr(item, "scheme") === "https" ? "https://" : ""}
+						{metaStr(item, "host")}
+						{metaStr(item, "target")}
+						{item.kind === "response" && item.meta.status !== undefined
+							? ` (${String(item.meta.status)})`
+							: ""}
+					</>
+				)}
+			</span>
+			<span className="muted">{item.length}B</span>
+		</button>
+	);
+}
+
 /** Intercept queue (M5): each held request/response waits here until the
  * user forwards it (optionally edited), drops it, or the 30s timeout
- * auto-forwards the original bytes. Bytes are edited as latin1 — invalid
+ * auto-forwards the original bytes. Bytes are edited as latin1 - invalid
  * UTF-8 shows as mojibake. The browser editor cannot hold a CR, so an edited
  * head is sent with CRLF line endings again (see {@link crlfHead}). */
 export function InterceptTab({ version, run }: Props) {
 	const [enabled, setEnabled] = useState(false);
+	const [wsEnabled, setWsEnabled] = useState(false);
 	const [items, setItems] = useState<InterceptItem[]>([]);
 	const [sel, setSel] = useState<Editor | null>(null);
 
 	const refresh = useCallback(async () => {
 		const data = await api.getIntercept();
 		setEnabled(data.enabled);
+		setWsEnabled(data.ws_enabled ?? false);
 		setItems(data.items);
 	}, []);
 
@@ -123,8 +190,26 @@ export function InterceptTab({ version, run }: Props) {
 					>
 						{enabled ? "Disable" : "Enable"}
 					</button>
+					<span className={`badge ${wsEnabled ? "in" : "out"}`}>
+						{wsEnabled ? "WS intercept on" : "WS intercept off"}
+					</span>
+					<button
+						type="button"
+						onClick={() =>
+							run(
+								(async () => {
+									const r = await api.setInterceptWsEnabled(!wsEnabled);
+									setWsEnabled(r.ws_enabled);
+									await refresh();
+								})(),
+							)
+						}
+					>
+						{wsEnabled ? "Disable WS" : "Enable WS"}
+					</button>
 					<span className="muted">
-						{items.length} held · auto-forward after 30s
+						{items.length} held · auto-forward after 30s; WS control frames
+						(ping/pong/close) are never held
 					</span>
 				</div>
 				<div style={{ flex: 1, overflowY: "auto" }}>
@@ -136,42 +221,12 @@ export function InterceptTab({ version, run }: Props) {
 						</p>
 					)}
 					{items.map((item) => (
-						<button
-							type="button"
+						<InterceptRow
 							key={item.id}
-							onClick={() => openItem(item.id)}
-							style={{
-								display: "flex",
-								gap: 8,
-								width: "100%",
-								padding: "4px 8px",
-								cursor: "pointer",
-								textAlign: "left",
-								background: sel?.id === item.id ? "var(--sel-bg)" : undefined,
-								border: "none",
-								borderBottom: "1px solid var(--bg-input)",
-								alignItems: "center",
-							}}
-						>
-							<span className="muted" style={{ width: 44 }}>
-								#{item.id}
-							</span>
-							<span
-								className={`badge ${item.kind === "request" ? "in" : "out"}`}
-							>
-								{item.kind === "request" ? "req" : "res"}
-							</span>
-							<span style={{ flex: 1, overflow: "hidden" }}>
-								{metaStr(item, "method")}{" "}
-								{metaStr(item, "scheme") === "https" ? "https://" : ""}
-								{metaStr(item, "host")}
-								{metaStr(item, "target")}
-								{item.kind === "response" && item.meta.status !== undefined
-									? ` (${String(item.meta.status)})`
-									: ""}
-							</span>
-							<span className="muted">{item.length}B</span>
-						</button>
+							item={item}
+							selected={sel?.id === item.id}
+							onOpen={openItem}
+						/>
 					))}
 				</div>
 			</div>
@@ -212,7 +267,11 @@ export function InterceptTab({ version, run }: Props) {
 								type="button"
 								disabled={!sel.dirty}
 								onClick={() =>
-									act(api.forwardIntercept(sel.id, btoa(crlfHead(sel.text))))
+									act(
+										sel.kind === "ws_message"
+											? api.forwardIntercept(sel.id, btoa(sel.text), true)
+											: api.forwardIntercept(sel.id, btoa(crlfHead(sel.text))),
+									)
 								}
 							>
 								Forward edited
@@ -224,7 +283,7 @@ export function InterceptTab({ version, run }: Props) {
 								Drop
 							</button>
 							{sel.dirty && (
-								<span className="muted">edited — not forwarded yet</span>
+								<span className="muted">edited - not forwarded yet</span>
 							)}
 						</div>
 						<textarea
@@ -245,9 +304,9 @@ export function InterceptTab({ version, run }: Props) {
 							}}
 						/>
 						<p className="muted" style={{ padding: "0 8px 8px" }}>
-							edited as raw bytes (latin1) — non-UTF-8 shows mojibake; the head
-							is sent with CRLF line endings again, because the browser editor
-							cannot hold a CR
+							{sel.kind === "ws_message"
+								? "edited as raw message payload (latin1) - re-framed as one RFC 6455 frame with a fresh client mask; compressed messages are never mutated"
+								: "edited as raw bytes (latin1) - non-UTF-8 shows mojibake; the head is sent with CRLF line endings again, because the browser editor cannot hold a CR"}
 						</p>
 					</>
 				)}

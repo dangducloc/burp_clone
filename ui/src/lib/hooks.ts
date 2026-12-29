@@ -57,6 +57,43 @@ export function useTheme(): [Theme, () => void] {
 }
 
 /**
+ * Coalesces a burst of flow events into one refresh: a page load can emit
+ * dozens of events and each one used to refetch the entire History list.
+ * Done ids travel along so a selected flow's final state can be pulled.
+ */
+export function useFlowEvents(): {
+	flowEvent: { seq: number; doneIds: number[] };
+	onFlow: (kind?: string, id?: number) => void;
+} {
+	const [flowEvent, setFlowEvent] = useState<{
+		seq: number;
+		doneIds: number[];
+	}>({ seq: 0, doneIds: [] });
+	const pending = useRef<{ seq: number; doneIds: number[] }>({
+		seq: 0,
+		doneIds: [],
+	});
+	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (timer.current !== null) clearTimeout(timer.current);
+		},
+		[],
+	);
+	const onFlow = useCallback((kind?: string, id?: number) => {
+		pending.current.seq += 1;
+		if (kind === "done" && id !== undefined) pending.current.doneIds.push(id);
+		if (timer.current !== null) clearTimeout(timer.current);
+		timer.current = setTimeout(() => {
+			timer.current = null;
+			setFlowEvent({ ...pending.current });
+			pending.current.doneIds = [];
+		}, 100);
+	}, []);
+	return { flowEvent, onFlow };
+}
+
+/**
  * The live WebSocket to /v1/events, with auto-reconnect. The on* callbacks
  * are kept in refs so a reconnecting socket never resubscribes mid-session.
  * Returns the connection state for the LED in the status bar.
@@ -67,6 +104,8 @@ export function useLiveEvents(handlers: {
 	onIntruder: () => void;
 	/** A WebSocket message was recorded on this flow (backlog: WS history). */
 	onWsMessage: (flowId: number) => void;
+	/** A WS Repeater session opened, received a frame or closed (Stage 5.3). */
+	onWsRepeater: (event: string, sessionId?: number) => void;
 	/** An out-of-band callback landed on the OAST listener (backlog). */
 	onOast: () => void;
 	/** The browser extension reported sinks or asked for a page in Repeater
@@ -104,6 +143,9 @@ export function useLiveEvents(handlers: {
 				if (msg.type === "intruder") h.current.onIntruder();
 				if (msg.type === "ws_message" && msg.flow_id !== undefined) {
 					h.current.onWsMessage(msg.flow_id);
+				}
+				if (msg.type === "ws_repeater") {
+					h.current.onWsRepeater(msg.event ?? "", msg.id);
 				}
 				if (msg.type === "oast") h.current.onOast();
 				if (msg.type === "browser") {

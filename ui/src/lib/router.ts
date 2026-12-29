@@ -14,6 +14,7 @@ export type TabName =
 	| "rules"
 	| "intercept"
 	| "repeater"
+	| "wsrepeater"
 	| "intruder"
 	| "decoder"
 	| "browser"
@@ -29,6 +30,7 @@ const TABS: readonly TabName[] = [
 	"rules",
 	"intercept",
 	"repeater",
+	"wsrepeater",
 	"intruder",
 	"decoder",
 	"browser",
@@ -44,6 +46,7 @@ export const TAB_TITLES: Record<TabName, string> = {
 	history: "History",
 	intercept: "Intercept",
 	repeater: "Repeater",
+	wsrepeater: "WS Repeater",
 	intruder: "Intruder",
 	decoder: "Decoder",
 	rules: "Match & Replace",

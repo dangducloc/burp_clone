@@ -18,6 +18,7 @@ const NAV_GROUPS: {
 		title: "Send",
 		items: [
 			["repeater", "Repeater", "repeater"],
+			["wsrepeater", "WS Repeater", "wsrepeater"],
 			["intruder", "Intruder", "intruder"],
 		],
 	},

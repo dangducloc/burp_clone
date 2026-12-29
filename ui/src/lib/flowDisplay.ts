@@ -1,5 +1,6 @@
 // Small display helpers shared by the History list and its detail panes.
-import type { FlowRow } from "./types";
+import { pretty } from "./text";
+import type { FlowRow, ScopeRule } from "./types";
 
 /** Fixed row height of the virtualized History list (px). */
 export const ROW_H = 24;
@@ -45,4 +46,33 @@ export function causeHint(cause: string): string {
 		default:
 			return "Inspect the error detail and conn_event timeline, then retry.";
 	}
+}
+
+/**
+ * One detail pane's body: decoded (pretty JSON) or raw, or a placeholder.
+ * Lives here so HistoryTab stays under the line rule.
+ * @param {"pretty" | "raw" | "render"} view
+ * @param {string | null} raw
+ * @param {string | null} decoded
+ * @param {string | undefined} contentType
+ * @returns {string}
+ */
+export function paneBody(view, raw, decoded, contentType) {
+	if (view === "pretty" && decoded !== null) {
+		if ((contentType ?? "").includes("json")) return pretty(decoded);
+		return decoded;
+	}
+	if (raw === null) return "(no body)";
+	return raw;
+}
+
+/** The status bar's one-line scope summary (informational only — the engine
+ * enforces scope; this never approximates a verdict). */
+export function scopeSummary(rules: ScopeRule[]): string {
+	const active = rules.filter((r) => r.enabled === 1);
+	const inc = active.filter((r) => r.kind === "include").length;
+	const exc = active.filter((r) => r.kind === "exclude").length;
+	return active.length === 0
+		? "Scope empty"
+		: `${active.length} rule${active.length === 1 ? "" : "s"} · ${inc} include, ${exc} exclude`;
 }

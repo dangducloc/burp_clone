@@ -61,10 +61,16 @@ export interface WsMessage {
 	size: number;
 	/** Why the stored payload is not exactly the wire bytes (truncated, ...). */
 	note: string | null;
+	/** What reached the peer: forwarded, edited by intercept/rule, or dropped. */
+	disposition?: "forwarded" | "edited" | "dropped";
+	via?: "intercept" | "rule" | null;
 	ts_ms: number;
 	payload_b64: string;
 	/** Convenience view; null for binary frames or invalid UTF-8. */
 	text: string | null;
+	/** Present when edited/dropped: what the peer would have received. */
+	original_payload_b64?: string | null;
+	original_text?: string | null;
 }
 
 export interface BrowserTab {
@@ -96,9 +102,17 @@ export interface ScopeRule {
 	note: string;
 }
 
+export type MrrRuleTarget =
+	| "request"
+	| "response"
+	| "header"
+	| "body"
+	| "ws_client_to_server"
+	| "ws_server_to_client";
+
 export interface MrrRule {
 	id: number;
-	target: "request" | "response" | "header" | "body";
+	target: MrrRuleTarget;
 	regex: string;
 	replacement: string;
 	order_index: number;
@@ -107,7 +121,7 @@ export interface MrrRule {
 
 export interface InterceptItem {
 	id: number;
-	kind: "request" | "response";
+	kind: "request" | "response" | "ws_message";
 	meta: Record<string, unknown>;
 	length: number;
 	ts: number;
@@ -115,8 +129,9 @@ export interface InterceptItem {
 
 export interface InterceptItemDetail {
 	id: number;
-	kind: "request" | "response";
+	kind: "request" | "response" | "ws_message";
 	meta: Record<string, unknown>;
+	opcode?: number | null;
 	raw_b64: string;
 }
 
