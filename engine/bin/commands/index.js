@@ -1,5 +1,6 @@
 export * from "./browser.js";
 export * from "./bundle.js";
+export * from "./ca.js";
 export * from "./chain.js";
 export * from "./control.js";
 export * from "./extension.js";

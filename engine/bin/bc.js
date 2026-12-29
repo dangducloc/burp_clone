@@ -3,6 +3,7 @@ import { usage } from "./cli.js";
 import {
 	browserOpen,
 	bundleCommand,
+	caCommand,
 	chainCommand,
 	controlCommand,
 	extensionCommand,
@@ -21,6 +22,8 @@ import {
 //       is running, otherwise serves the same tool list standalone
 //   bc browser open [url] [--proxy-port N] [--db path]
 //       proxy + isolated Chrome for Testing in one command
+//   bc ca export <file> [--ca-dir data/ca] [--force]
+//       copy the public root CA cert for external tools (never the key)
 //   bc project save -o <file> [--db path]
 //       write a self-contained project snapshot (run with the engine stopped)
 //   bc project restore <file> [--db path]
@@ -64,6 +67,10 @@ async function main() {
 			return;
 		}
 		await browserOpen(args);
+		return;
+	}
+	if (command === "ca") {
+		caCommand(args);
 		return;
 	}
 	if (command === "project") {

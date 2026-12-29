@@ -161,6 +161,9 @@ commands:
       [--proxy-port 8080]   proxy listen port (default 8080)
       [--db data/proxy.sqlite]  project database path
       [--cache-dir data/browsers]  Chrome for Testing cache
+  ca export <file>          copy the public root CA cert to <file> for other
+      [--ca-dir data/ca]    tools (docs/ca.md); the private key is never read
+      [--force]             overwrite an existing <file>
   project save -o <file>    export the project to a snapshot file
       [--db data/proxy.sqlite]
   project restore <file>    restore a snapshot over the project database
