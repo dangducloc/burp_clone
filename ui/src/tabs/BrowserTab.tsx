@@ -75,6 +75,13 @@ export function BrowserTab({ run, version }: Props) {
 				<button type="button" onClick={() => run(refresh())}>
 					Refresh
 				</button>
+				<button
+					type="button"
+					onClick={() => run(api.downloadCaCert())}
+					title="Download the proxy CA cert to trust in another browser or tool (docs/ca.md)"
+				>
+					Export CA cert
+				</button>
 			</div>
 			{tabs.length === 0 && (
 				<p className="muted">

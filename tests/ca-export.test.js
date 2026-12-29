@@ -17,6 +17,8 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { computeSpkiPin } from "../engine/browser/launcher.js";
 import { loadOrCreateCa } from "../engine/proxy/tls/ca.js";
+import { openDb } from "../engine/store/repo.js";
+import { createApiTestApp } from "./helpers/api.js";
 
 /** @type {string[]} */
 const tempDirs = [];
@@ -130,4 +132,45 @@ describe("bc ca export", () => {
 		expect(res.code).toBe(1);
 		expect(res.text).toContain("usage: bc ca export");
 	}, 15_000);
+});
+
+describe("GET /v1/ca/cert", () => {
+	it("serves the public cert as a download and never the key", async () => {
+		const root = makeRoot();
+		const caDir = join(root, "ca");
+		await loadOrCreateCa(caDir);
+		const app = createApiTestApp({
+			db: openDb(":memory:"),
+			blobStore: null,
+			caDir,
+		});
+		try {
+			const res = await app.inject({ method: "GET", url: "/v1/ca/cert" });
+			expect(res.statusCode).toBe(200);
+			expect(res.headers["content-type"]).toContain(
+				"application/x-x509-ca-cert",
+			);
+			expect(res.headers["content-disposition"]).toContain("burpclone-ca.crt");
+			expect(res.body).toBe(readFileSync(join(caDir, "ca.cert.pem"), "utf8"));
+			expect(res.body).not.toContain("PRIVATE KEY");
+		} finally {
+			await app.close();
+		}
+	});
+
+	it("answers 404 no-ca when no CA was generated yet", async () => {
+		const root = makeRoot();
+		const app = createApiTestApp({
+			db: openDb(":memory:"),
+			blobStore: null,
+			caDir: join(root, "ca"),
+		});
+		try {
+			const res = await app.inject({ method: "GET", url: "/v1/ca/cert" });
+			expect(res.statusCode).toBe(404);
+			expect(res.json().error).toBe("no-ca");
+		} finally {
+			await app.close();
+		}
+	});
 });

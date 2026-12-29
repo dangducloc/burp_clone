@@ -194,6 +194,8 @@ export function sendFailure(reply, err) {
  *   files; when absent the blob directory is used (older embedders)
  * @property {string} [extensionsDir] - engine-managed extension bundle
  *   directory (Phase 4.1); defaults to "data/extensions"
+ * @property {string} [caDir] - machine-local CA directory (docs/ca.md);
+ *   defaults to "data/ca"
  * @property {number} [bodyLimit]
  * @property {import("./auth.js").ApiAuthOptions} auth - per-run local API credentials
  * @property {{ open: (url?: string) => Promise<{ pid: number, profileDir: string, debugPort?: number | null }>, tabs?: () => Array<{ targetId: string, url: string, title: string }>, discovery?: (input: { targetUrl: string, maxPages: number, maxRequests: number, timeoutMs: number, caseId?: number, actor: "user" | "agent" }) => Promise<unknown> }} [browser]

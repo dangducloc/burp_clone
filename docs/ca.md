@@ -15,13 +15,21 @@ browser) to trust the proxy as well.
 
 ## Export the cert for other tools
 
-`bc ca export <file>` copies the public certificate to `<file>` — the
-supported way to hand the CA to curl, another browser, or a second machine.
-It never reads or writes the private key, refuses to overwrite an existing
-file without `--force`, and refuses with a `no-ca` error when the engine has
-not generated a CA yet (`--ca-dir` overrides the CA directory, default
-`data/ca`). The exported file prints its subject, expiry, and SPKI pin so you
-can verify what a tool actually trusted.
+Two ways to get the same public certificate:
+
+- **UI:** the Browser tab's "Export CA cert" button downloads
+  `burpclone-ca.crt` straight from the engine.
+- **CLI:** `bc ca export <file>` copies the certificate to `<file>` —
+  the supported way to hand the CA to curl, another browser, or a second
+  machine over a shell.
+
+Both serve the same bytes: `bc ca export` never reads or writes the private
+key, refuses to overwrite an existing file without `--force`, and refuses
+with a `no-ca` error when the engine has not generated a CA yet (`--ca-dir`
+overrides the CA directory, default `data/ca`). The exported file prints its
+subject, expiry, and SPKI pin so you can verify what a tool actually trusted.
+The REST twin is `GET /v1/ca/cert` (`application/x-x509-ca-cert`, download
+header; 404 `no-ca` when the engine never generated one).
 
 ```sh
 bc ca export ca.crt

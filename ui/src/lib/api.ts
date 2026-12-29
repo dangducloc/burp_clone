@@ -260,6 +260,24 @@ export const api = {
 			debugPort?: number;
 		}>("POST", "/v1/browser/open", { url }),
 	browserTabs: () => get<{ tabs: BrowserTab[] }>("/v1/browser/tabs"),
+	/** Downloads the public root CA cert as burpclone-ca.crt (docs/ca.md);
+	 * the engine never serves the private key. */
+	downloadCaCert: async (): Promise<void> => {
+		const res = await fetch("/v1/ca/cert");
+		if (!res.ok) {
+			const reason = await explain(res);
+			throw new Error(
+				`CA export -> ${res.status}${reason === "" ? "" : ` ${reason}`}`,
+			);
+		}
+		const blob = await res.blob();
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = "burpclone-ca.crt";
+		a.click();
+		URL.revokeObjectURL(url);
+	},
 	startIntruderJob: (body: {
 		raw_b64: string;
 		mode: IntruderMode;

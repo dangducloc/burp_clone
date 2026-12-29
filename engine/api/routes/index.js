@@ -13,6 +13,7 @@
 export { registerAuditRoutes } from "./audit.js";
 export { registerAuthzRoutes } from "./authz.js";
 export { registerBrowserRoutes } from "./browser.js";
+export { registerCaRoutes } from "./ca.js";
 export { registerCaseRoutes } from "./cases.js";
 export { registerChainRoutes } from "./chain.js";
 export { registerControlRoutes } from "./control.js";

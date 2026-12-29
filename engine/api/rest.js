@@ -11,6 +11,7 @@ import {
 	registerAuditRoutes,
 	registerAuthzRoutes,
 	registerBrowserRoutes,
+	registerCaRoutes,
 	registerCaseRoutes,
 	registerChainRoutes,
 	registerControlRoutes,
@@ -127,6 +128,7 @@ export function createApiApp(opts) {
 	app.register(async function routes(_fastify) {
 		registerDataRoutes(app, deps);
 		registerBrowserRoutes(app, deps);
+		registerCaRoutes(app, deps);
 		registerCaseRoutes(app, deps);
 		registerChainRoutes(app, deps);
 		registerControlRoutes(app, deps);
