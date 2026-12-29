@@ -147,6 +147,8 @@ commands:
       [--oast-port 8085] [--oast-host 127.0.0.1] [--oast-base-url URL]
                             out-of-band listener for OAST callbacks; the base
                             URL is what payloads carry (env BC_OAST_BASE_URL)
+      [--ws-no-deflate]     strip Sec-WebSocket-Extensions from forwarded WS
+                            upgrades so frames stay plain and mutable
   mcp                       MCP server (stdio) — bridges to a live engine for
       [--db data/proxy.sqlite]   this project db when one is running; otherwise
                             serves the same tool list standalone (engine tools

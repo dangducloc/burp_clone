@@ -13,6 +13,7 @@ import {
 	addDomSinkEvent,
 	addIntruderResult,
 	addOastInteraction,
+	addWsMessage,
 	createIntruderJob,
 	createMacro,
 	createOastToken,
@@ -541,6 +542,78 @@ describe("the discovery tools", () => {
 		);
 		expect(matchedRows).toHaveLength(1);
 		expect(matchedRows[0].payload).toBe("admin");
+		await client.close();
+	});
+});
+
+describe("get_ws_messages", () => {
+	it("summarizes frames with redacted previews and never payload bytes", async () => {
+		const { client, db } = await makeClient();
+		const flowId = insertFlow(db, {
+			target: "/chat",
+			reqHead: "GET /chat HTTP/1.1\r\nHost: lab\r\nUpgrade: websocket\r\n\r\n",
+			resHead: "HTTP/1.1 101 Switching Protocols\r\n\r\n",
+			resBody: Buffer.alloc(0),
+		});
+		addWsMessage(db, {
+			flowId,
+			direction: "client_to_server",
+			opcode: 1,
+			payload: Buffer.from("login token=sk-live-abcdefghijklmnop1234", "utf8"),
+			size: 38,
+		});
+		addWsMessage(db, {
+			flowId,
+			direction: "server_to_client",
+			opcode: 2,
+			payload: Buffer.from([0x00, 0x01, 0x02]),
+			size: 3,
+		});
+		addWsMessage(db, {
+			flowId,
+			direction: "server_to_client",
+			opcode: 1,
+			payload: Buffer.alloc(2 * 1024 * 1024, 0x61),
+			size: 2 * 1024 * 1024,
+			note: "truncated at 1048576 bytes",
+		});
+
+		const res = await client.callTool({
+			name: "get_ws_messages",
+			arguments: { flow_id: flowId },
+		});
+		const rows = /** @type {Array<Record<string, unknown>>} */ (
+			resultJson(res)
+		);
+		expect(rows).toHaveLength(3);
+		expect(rows[0]).toMatchObject({
+			direction: "client_to_server",
+			opcode: 1,
+			size: 38,
+			disposition: "forwarded",
+			via: null,
+		});
+		// the text preview is redacted on egress — the key value never leaves
+		const preview = String(rows[0].text_preview);
+		expect(preview).toContain("login");
+		expect(preview).not.toContain("sk-live-abcdefghijklmnop1234");
+		// binary frames report their size, never bytes
+		expect(rows[1].text_preview).toBeUndefined();
+		// the truncation note survives so the summary is honest
+		expect(rows[2].note).toBe("truncated at 1048576 bytes");
+		const asText = resultText(res);
+		expect(asText).not.toContain("payload_b64");
+		await client.close();
+	});
+
+	it("refuses an unknown flow as a tool error", async () => {
+		const { client } = await makeClient();
+		const res = await client.callTool({
+			name: "get_ws_messages",
+			arguments: { flow_id: 999 },
+		});
+		expect(/** @type {{ isError?: boolean }} */ (res).isError).toBe(true);
+		expect(resultText(res)).toContain("not found");
 		await client.close();
 	});
 });

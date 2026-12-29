@@ -8,6 +8,9 @@
  * @property {import("../../tools/oast/manager.js").OastManager} oast
  * @property {import("../../tools/intruder/manager.js").IntruderManager} intruder
  * @property {import("../../tools/macro/manager.js").MacroManager} macros
+ * @property {import("../../tools/ws_repeater/manager.js").WsRepeaterManager} [wsRepeater]
+ *   present when the embedder shares one manager (bc serve); otherwise the
+ *   WS Repeater routes create one from `opts.db`
  */
 
 export { registerAuditRoutes } from "./audit.js";
@@ -29,3 +32,4 @@ export { registerRepeaterRoutes } from "./repeater.js";
 export { registerRoleRoutes } from "./roles.js";
 export { registerRulesRoutes } from "./rules.js";
 export { registerViewRoutes } from "./views.js";
+export { registerWsRepeaterRoutes } from "./ws_repeater.js";

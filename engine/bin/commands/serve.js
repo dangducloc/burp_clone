@@ -27,6 +27,7 @@ import { IntruderManager } from "../../tools/intruder/manager.js";
 import { MacroManager } from "../../tools/macro/manager.js";
 import { OastManager } from "../../tools/oast/manager.js";
 import { startOastServer } from "../../tools/oast/server.js";
+import { WsRepeaterManager } from "../../tools/ws_repeater/manager.js";
 import {
 	blobDirFor,
 	flagValue,
@@ -60,6 +61,9 @@ export async function serve(argv) {
 	const oastHost = flagValue(argv, "--oast-host") ?? "127.0.0.1";
 	const oastBaseUrl =
 		flagValue(argv, "--oast-base-url") ?? process.env.BC_OAST_BASE_URL;
+	// --ws-no-deflate (Phase 5): the operator opt-in that strips
+	// Sec-WebSocket-Extensions from forwarded upgrades so frames stay mutable
+	const wsNoDeflate = argv.includes("--ws-no-deflate");
 
 	const ca = await loadOrCreateCa("data/ca");
 	const db = openDb(dbPath);
@@ -72,6 +76,9 @@ export async function serve(argv) {
 	// the macro engine is shared: Repeater/Macro routes resolve through it and
 	// the Intruder refreshes its tokens before every request (Stage 0.7)
 	const macroManager = new MacroManager({ db, blobStore, hooks });
+	// the WS Repeater (Stage 5.3): shares the proxy's batch writer so session
+	// frames persist through the same queue
+	const wsRepeater = new WsRepeaterManager({ db, blobStore, writer });
 	const intruder = new IntruderManager({
 		db,
 		blobStore,
@@ -109,6 +116,7 @@ export async function serve(argv) {
 		intercept,
 		hooks,
 		batchWriter: writer,
+		wsNoDeflate,
 	});
 
 	const spkiPin = computeSpkiPin(ca.certPem);
@@ -125,6 +133,7 @@ export async function serve(argv) {
 		intruder,
 		macros: macroManager,
 		oast,
+		wsRepeater,
 		browser: {
 			open: async (openUrl) => {
 				// only browser launches need the per-port bridge copy: preparing it at
@@ -272,6 +281,9 @@ export async function serve(argv) {
 		closed = true;
 		clearInterval(maintenanceTimer);
 		await api.close();
+		// the WS Repeater's live sockets close first: their final flow states
+		// and queued frame rows must land before the writer stops
+		await wsRepeater.closeAll();
 		await proxy.close();
 		writer.stop();
 		checkpointWal(db);

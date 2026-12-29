@@ -4,6 +4,7 @@ import { HookRegistry } from "../pipeline/hooks.js";
 import { IntruderManager } from "../tools/intruder/manager.js";
 import { MacroManager } from "../tools/macro/manager.js";
 import { OastManager } from "../tools/oast/manager.js";
+import { WsRepeaterManager } from "../tools/ws_repeater/manager.js";
 import { registerApiAuth } from "./auth.js";
 import { registerMcpHttpRoute } from "./mcp_http.js";
 import { DEFAULT_BODY_LIMIT } from "./rest_schemas.js";
@@ -27,6 +28,7 @@ import {
 	registerRoleRoutes,
 	registerRulesRoutes,
 	registerViewRoutes,
+	registerWsRepeaterRoutes,
 } from "./routes/index.js";
 import { registerStaticUi } from "./static.js";
 
@@ -111,6 +113,12 @@ export function createApiApp(opts) {
 			// Stage 0.7: macros refresh before every Intruder request
 			macros,
 		});
+	// the WS Repeater (Stage 5.3): `bc serve` shares its manager so session
+	// frames land in the proxy's batch writer; standalone API apps get one
+	// that writes directly
+	const wsRepeater =
+		opts.wsRepeater ??
+		new WsRepeaterManager({ db: opts.db, blobStore: opts.blobStore ?? null });
 	// The websocket plugin's onRoute hook only sees routes registered after it
 	// boots (avvio order) — so every route below lives inside this nested
 	// plugin. Routes registered directly on `app` would silently miss the
@@ -123,6 +131,7 @@ export function createApiApp(opts) {
 		oast,
 		intruder,
 		macros,
+		wsRepeater,
 	};
 	app.register(fastifyWebsocket, { options: { maxPayload: 1024 * 1024 } });
 	app.register(async function routes(_fastify) {
@@ -144,6 +153,7 @@ export function createApiApp(opts) {
 		registerMacroRoutes(app, deps);
 		registerViewRoutes(app, deps);
 		registerHookRoutes(app, deps);
+		registerWsRepeaterRoutes(app, deps);
 		registerEventRoutes(app, deps);
 	});
 

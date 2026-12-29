@@ -24,6 +24,7 @@ export const EXPECTED_TOOLS = [
 	"get_flow_body",
 	"get_intruder_results",
 	"get_sitemap",
+	"get_ws_messages",
 	"invoke_extension",
 	"list_audit_entries",
 	"list_browser_events",

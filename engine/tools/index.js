@@ -7,3 +7,4 @@ export * from "./passive/index.js";
 export * from "./probe/index.js";
 export * from "./repeater.js";
 export * from "./sitemap.js";
+export * from "./ws_repeater/index.js";

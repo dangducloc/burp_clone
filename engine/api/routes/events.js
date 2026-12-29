@@ -30,6 +30,9 @@ export function registerEventRoutes(app, deps) {
 		const onWsMessage = (payload) =>
 			forward({ type: "ws_message", ...payload });
 		/** @param {Record<string, unknown>} payload */
+		const onWsRepeater = (payload) =>
+			forward({ type: "ws_repeater", ...payload });
+		/** @param {Record<string, unknown>} payload */
 		const onOast = (payload) => forward({ type: "oast", ...payload });
 		/** @param {Record<string, unknown>} payload */
 		const onBrowser = (payload) => forward({ type: "browser", ...payload });
@@ -39,6 +42,7 @@ export function registerEventRoutes(app, deps) {
 		bus.on("intruder", onIntruder);
 		bus.on("hook", onHook);
 		bus.on("ws_message", onWsMessage);
+		bus.on("ws_repeater", onWsRepeater);
 		bus.on("oast", onOast);
 		bus.on("browser", onBrowser);
 		socket.on("close", () => {
@@ -48,6 +52,7 @@ export function registerEventRoutes(app, deps) {
 			bus.off("intruder", onIntruder);
 			bus.off("hook", onHook);
 			bus.off("ws_message", onWsMessage);
+			bus.off("ws_repeater", onWsRepeater);
 			bus.off("oast", onOast);
 			bus.off("browser", onBrowser);
 		});

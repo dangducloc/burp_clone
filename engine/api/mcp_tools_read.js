@@ -23,6 +23,7 @@ import { runGetEndpointContext } from "../tools/probe/index.js";
 import { redactText } from "../tools/redact.js";
 import { flowSummary, jsonListResult } from "./mcp_result.js";
 import { registerBodyTool, registerFlowTool } from "./mcp_tool_body.js";
+import { registerWsMessagesTool } from "./mcp_tool_ws.js";
 
 const FLOW_LIST_SHAPE = {
 	limit: z.number().int().min(1).max(1000).default(100),
@@ -94,9 +95,11 @@ export function registerReadTools(server, { db, blobStore }) {
 		},
 	);
 
-	// get_flow lives with the body tool (flow-detail responsibility, 400-line rule)
+	// get_flow lives with the body tool (flow-detail responsibility, 400-line
+	// rule); the WS evidence tool lives with its own file too
 	registerFlowTool(server, { db });
 	registerBodyTool(server, { db, blobStore });
+	registerWsMessagesTool(server, { db });
 
 	server.registerTool(
 		"list_scope_rules",
