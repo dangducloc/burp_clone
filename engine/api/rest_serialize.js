@@ -60,6 +60,10 @@ export function serializeOastInteraction(row) {
  */
 export function serializeWsMessage(row) {
 	const payload = row.payload ?? Buffer.alloc(0);
+	const original =
+		row.original_payload === null || row.original_payload === undefined
+			? null
+			: row.original_payload;
 	return {
 		id: row.id,
 		direction: row.direction,
@@ -70,9 +74,17 @@ export function serializeWsMessage(row) {
 			] ?? String(row.opcode),
 		size: row.size,
 		note: row.note,
+		disposition: row.disposition ?? "forwarded",
+		via: row.via ?? null,
 		ts_ms: row.ts_ms,
 		payload_b64: payload.toString("base64"),
 		text: row.opcode === 2 ? null : utf8OrNull(payload),
+		...(original === null
+			? { original_payload_b64: null, original_text: null }
+			: {
+					original_payload_b64: original.toString("base64"),
+					original_text: row.opcode === 2 ? null : utf8OrNull(original),
+				}),
 	};
 }
 
@@ -218,6 +230,10 @@ export function sendFailure(reply, err) {
  *   the OAST manager whose tokens/interactions these endpoints expose; when
  *   absent one is created with the default port (the listener itself is
  *   started by `bc serve`, not by the API)
+ * @property {import("../tools/ws_repeater/manager.js").WsRepeaterManager} [wsRepeater]
+ *   the WS Repeater manager (Stage 5.3); when absent one is created from
+ *   `db`/`blobStore` — `bc serve` injects the shared one so session frames
+ *   land in the proxy's batch writer
  * @property {number} [oastPort] - display port for generated payload URLs
  *   when no manager is injected
  * @property {string} [uiDir] - serve the built UI (`ui/dist`) from this

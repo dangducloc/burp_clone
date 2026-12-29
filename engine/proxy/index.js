@@ -4,4 +4,7 @@ export * from "./h2_wire.js";
 export * from "./listener.js";
 export * from "./tls/index.js";
 export * from "./upstream.js";
+export * from "./ws_codec.js";
+export * from "./ws_gate.js";
 export * from "./ws_passthrough.js";
+export * from "./ws_tunnel.js";

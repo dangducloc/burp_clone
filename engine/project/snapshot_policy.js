@@ -1,10 +1,13 @@
 // Snapshot transport versioning and merge policy. The manifest is metadata,
 // not authority: table names and transformations remain hardcoded in code.
 
+// v5 (Phase 5): ws_message gains disposition/via/original_payload. Older
+// snapshots stay compatible — v0-v4 ws_message rows import with the new
+// columns defaulted (untouched = forwarded, no via, no original payload).
 // v4 (Stage 2): verdict history and POC v1 templates join the policy. Imports
 // of v0–v3 snapshots stay compatible — an older snapshot legitimately lacks
 // these tables and imports as zero rows.
-export const SNAPSHOT_FORMAT_VERSION = 4;
+export const SNAPSHOT_FORMAT_VERSION = 5;
 
 /** @type {Record<string, { policy: string, reason: string }>} */
 export const SNAPSHOT_TABLE_POLICY = {

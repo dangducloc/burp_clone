@@ -53,8 +53,29 @@ const FLOW_TABLES = [
 	},
 	{
 		table: "ws_message",
-		columns: ["direction", "opcode", "payload", "ts_ms", "size", "note"],
-		legacyDefaults: { size: 0, note: null },
+		columns: [
+			"direction",
+			"opcode",
+			"payload",
+			"ts_ms",
+			"size",
+			"note",
+			"disposition",
+			"via",
+			"original_payload",
+		],
+		legacyDefaults: {
+			size: 0,
+			note: null,
+			disposition: "forwarded",
+			via: null,
+			original_payload: null,
+		},
+		legacyColumnThrough: {
+			disposition: 4,
+			via: 4,
+			original_payload: 4,
+		},
 	},
 	{
 		table: "flow_trailer",

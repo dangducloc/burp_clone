@@ -29,6 +29,7 @@ export const LIST_QUERY = z.object({
 			"agent",
 			"browser",
 			"import",
+			"ws_repeater",
 		])
 		.optional(),
 	host: z.string().min(1).max(253).optional(),
@@ -79,7 +80,14 @@ export const BROWSER_OPEN = z.object({
 });
 
 export const RULE_INPUT = z.object({
-	target: z.enum(["request", "response", "header", "body"]),
+	target: z.enum([
+		"request",
+		"response",
+		"header",
+		"body",
+		"ws_client_to_server",
+		"ws_server_to_client",
+	]),
 	regex: z.string().min(1).max(512).refine(isValidRuleRegex, {
 		message: "regex is not a valid RE2 pattern",
 	}),
@@ -92,6 +100,10 @@ export const INTERCEPT_TOGGLE = z.object({ enabled: z.boolean() }).strict();
 
 export const INTERCEPT_FORWARD = z.object({
 	raw_b64: z
+		.string()
+		.max(4 * 1024 * 1024)
+		.optional(),
+	payload_b64: z
 		.string()
 		.max(4 * 1024 * 1024)
 		.optional(),

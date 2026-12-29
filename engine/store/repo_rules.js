@@ -29,7 +29,7 @@ export function setScopeRuleEnabled(db, id, enabled) {
 /**
  * @typedef {Object} RuleRow
  * @property {number} id
- * @property {"request" | "response" | "header" | "body"} target
+ * @property {"request" | "response" | "header" | "body" | "ws_client_to_server" | "ws_server_to_client"} target
  * @property {string} regex
  * @property {string} replacement
  * @property {number} order_index
@@ -49,7 +49,7 @@ export function listRules(db) {
 
 /**
  * @typedef {Object} RuleInput
- * @property {"request" | "response" | "header" | "body"} target
+ * @property {"request" | "response" | "header" | "body" | "ws_client_to_server" | "ws_server_to_client"} target
  * @property {string} regex
  * @property {string} [replacement]
  * @property {number} [orderIndex] - defaults to max+1

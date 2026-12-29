@@ -91,7 +91,8 @@ export function seedGoldenProject(blobDir) {
 	connInsert.run(childId, 6, "golden.local", 443, "ws_upgrade", "linked");
 	connInsert.run(null, 7, "tls.local", 443, "tls_handshake_fail", "standalone");
 	const wsInsert = db.prepare(
-		"INSERT INTO ws_message (flow_id, direction, opcode, payload, ts_ms, size, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		`INSERT INTO ws_message (flow_id, direction, opcode, payload, ts_ms, size, note,
+		 disposition, via, original_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	);
 	wsInsert.run(
 		childId,
@@ -100,6 +101,9 @@ export function seedGoldenProject(blobDir) {
 		Buffer.from("hello"),
 		8,
 		5,
+		null,
+		"forwarded",
+		null,
 		null,
 	);
 	wsInsert.run(
@@ -110,6 +114,9 @@ export function seedGoldenProject(blobDir) {
 		9,
 		20,
 		"truncated",
+		"edited",
+		"intercept",
+		Buffer.from("original"),
 	);
 	const trailerInsert = db.prepare(
 		"INSERT INTO flow_trailer (flow_id, direction, name, value, ts_ms) VALUES (?, ?, ?, ?, ?)",

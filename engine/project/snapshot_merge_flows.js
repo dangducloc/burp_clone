@@ -43,7 +43,23 @@ const FLOW_COLUMNS = [
  * @param {number} formatVersion
  * @param {unknown} legacyValue
  */
-export function requiredValue(row, column, formatVersion, legacyValue) {
+export function requiredValue(
+	row,
+	column,
+	formatVersion,
+	legacyValue,
+	missingThrough = 0,
+) {
+	if (
+		!Object.hasOwn(row, column) &&
+		formatVersion > 0 &&
+		formatVersion <= missingThrough
+	) {
+		if (legacyValue === undefined) {
+			throw new Error(`unsupported legacy snapshot: missing ${column}`);
+		}
+		return legacyValue;
+	}
 	const value = snapshotValue(row, column, formatVersion, legacyValue);
 	if (value === undefined) {
 		throw new Error(`unsupported legacy snapshot: missing ${column}`);
@@ -117,6 +133,8 @@ export function mapFlowId(idMap, oldId) {
  * @property {string} table
  * @property {string[]} columns
  * @property {Record<string, unknown>} [legacyDefaults]
+ * @property {Record<string, number>} [legacyColumnThrough] - highest snapshot
+ *   format version in which a missing column falls back to its legacy default
  * @property {"id" | "flow_id"} [orderBy]
  * @property {boolean} [nullableFlow]
  */
@@ -155,6 +173,7 @@ export function copyFlowTable(db, snap, formatVersion, idMap, spec) {
 				column,
 				formatVersion,
 				spec.legacyDefaults?.[column],
+				spec.legacyColumnThrough?.[column] ?? 0,
 			);
 		}
 		const info = insert.run(params);

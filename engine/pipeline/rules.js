@@ -11,6 +11,8 @@ import { findHeadEnd } from "../http/parser.js";
  *   "response" — the whole incoming response (head + body)
  *   "header"   — head bytes only, both directions
  *   "body"     — body bytes only, both directions
+ *   "ws_client_to_server" — WebSocket message payload, client → server
+ *   "ws_server_to_client" — WebSocket message payload, server → client
  *
  * When a replacement changes the body length, the Content-Length header is
  * recalculated so framing stays valid for the receiver.
@@ -25,7 +27,7 @@ export const RULE_MAX_BYTES = 1_000_000;
 
 /**
  * @typedef {Object} MrrRule
- * @property {"request" | "response" | "header" | "body"} target
+ * @property {"request" | "response" | "header" | "body" | "ws_client_to_server" | "ws_server_to_client"} target
  * @property {string} regex
  * @property {string} replacement
  * @property {number} order_index
@@ -203,4 +205,54 @@ export function hasResponseRules(rules) {
 			r.enabled === 1 &&
 			(r.target === "response" || r.target === "header" || r.target === "body"),
 	);
+}
+
+/** The rule.target values that target WebSocket message payloads. */
+export const WS_RULE_TARGETS = ["ws_client_to_server", "ws_server_to_client"];
+
+/**
+ * @param {"client_to_server" | "server_to_client"} direction
+ * @returns {"ws_client_to_server" | "ws_server_to_client"}
+ */
+export function wsRuleTarget(direction) {
+	return direction === "client_to_server"
+		? "ws_client_to_server"
+		: "ws_server_to_client";
+}
+
+/**
+ * True when at least one enabled rule targets WebSocket payloads in either
+ * direction (or in the given direction).
+ * @param {MrrRule[]} rules
+ * @param {"client_to_server" | "server_to_client"} [direction]
+ * @returns {boolean}
+ */
+export function hasWsRules(rules, direction) {
+	return rules.some(
+		(r) =>
+			r.enabled === 1 &&
+			(direction === undefined
+				? WS_RULE_TARGETS.includes(r.target)
+				: r.target === wsRuleTarget(direction)),
+	);
+}
+
+/**
+ * Runs the enabled WebSocket rules for one direction against a message
+ * payload. Same RE2 engine and cap as HTTP rules; message-level only (no
+ * head framing, no Content-Length fixup).
+ * @param {MrrRule[]} rules
+ * @param {"client_to_server" | "server_to_client"} direction
+ * @param {Buffer} payload
+ * @returns {Buffer}
+ */
+export function applyWsRules(rules, direction, payload) {
+	const target = wsRuleTarget(direction);
+	const ordered = [...rules].sort((a, b) => a.order_index - b.order_index);
+	let out = payload;
+	for (const rule of ordered) {
+		if (rule.enabled === 0 || rule.target !== target) continue;
+		out = applyRuleToSlice(rule, out);
+	}
+	return out;
 }

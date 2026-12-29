@@ -197,6 +197,9 @@ export function listBrowserEvents(db, opts = {}) {
  * @property {Buffer | null} payload
  * @property {number} size
  * @property {string | null} note
+ * @property {"forwarded" | "edited" | "dropped"} disposition
+ * @property {"intercept" | "rule" | null} via
+ * @property {Buffer | null} original_payload
  * @property {number} ts_ms
  */
 
@@ -208,6 +211,9 @@ export function listBrowserEvents(db, opts = {}) {
  * @property {Buffer | null} [payload]
  * @property {number} [size]
  * @property {string | null} [note]
+ * @property {"forwarded" | "edited" | "dropped"} [disposition]
+ * @property {"intercept" | "rule" | null} [via]
+ * @property {Buffer | null} [originalPayload]
  * @property {number} [tsMs]
  */
 
@@ -224,8 +230,9 @@ export function addWsMessage(db, message) {
 	try {
 		const info = db
 			.prepare(
-				`INSERT INTO ws_message (flow_id, direction, opcode, payload, size, note, ts_ms)
-				 VALUES (@flowId, @direction, @opcode, @payload, @size, @note, @tsMs)`,
+				`INSERT INTO ws_message
+				 (flow_id, direction, opcode, payload, size, note, disposition, via, original_payload, ts_ms)
+				 VALUES (@flowId, @direction, @opcode, @payload, @size, @note, @disposition, @via, @originalPayload, @tsMs)`,
 			)
 			.run({
 				flowId: message.flowId,
@@ -234,6 +241,9 @@ export function addWsMessage(db, message) {
 				payload: message.payload ?? null,
 				size: message.size ?? message.payload?.length ?? 0,
 				note: message.note ?? null,
+				disposition: message.disposition ?? "forwarded",
+				via: message.via ?? null,
+				originalPayload: message.originalPayload ?? null,
 				tsMs: message.tsMs ?? Date.now(),
 			});
 		return Number(info.lastInsertRowid);

@@ -56,10 +56,11 @@ export function emitConnEvent(payload) {
  * @typedef {Object} InterceptEvent
  * @property {"hold" | "forward" | "drop" | "mode"} event
  * @property {number} [id]
- * @property {"request" | "response"} [kind]
+ * @property {"request" | "response" | "ws_message"} [kind]
  * @property {Record<string, unknown>} [meta]
  * @property {number} [length]
  * @property {boolean} [enabled]
+ * @property {boolean} [ws_enabled]
  */
 
 /**
@@ -96,6 +97,8 @@ export function emitIntruderEvent(payload) {
  * @property {"client_to_server" | "server_to_client"} direction
  * @property {number} opcode
  * @property {number} size
+ * @property {"forwarded" | "edited" | "dropped"} [disposition]
+ * @property {"intercept" | "rule" | null} [via]
  */
 
 /**
@@ -103,6 +106,28 @@ export function emitIntruderEvent(payload) {
  */
 export function emitWsMessage(payload) {
 	bus.emit("ws_message", payload);
+}
+
+/**
+ * A WS Repeater session changed (Stage 5.3): opened, a frame arrived, or it
+ * ended. Metadata only, like `ws_message` — payloads are read through
+ * GET /v1/flows/:id/ws, never streamed through the event connection.
+ * @typedef {Object} WsRepeaterEvent
+ * @property {"open" | "frame" | "closed"} event
+ * @property {number} id - session id
+ * @property {number} flow_id
+ * @property {"client_to_server" | "server_to_client"} [direction]
+ * @property {number} [opcode]
+ * @property {number} [size]
+ * @property {"complete" | "aborted"} [state] - on "closed"
+ * @property {string} [detail] - idle-timeout, frame parse failed, frozen…
+ */
+
+/**
+ * @param {WsRepeaterEvent} payload
+ */
+export function emitWsRepeaterEvent(payload) {
+	bus.emit("ws_repeater", payload);
 }
 
 /**

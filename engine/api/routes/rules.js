@@ -62,6 +62,7 @@ export function registerRulesRoutes(app, deps) {
 		const queue = opts.intercept;
 		app.get("/v1/intercept", async () => ({
 			enabled: queue.enabled,
+			ws_enabled: queue.wsEnabled ?? false,
 			items: queue.list(),
 		}));
 
@@ -72,6 +73,15 @@ export function registerRulesRoutes(app, deps) {
 			}
 			queue.setEnabled(parsed.data.enabled);
 			return { enabled: queue.enabled };
+		});
+
+		app.put("/v1/intercept/ws/enabled", async (request, reply) => {
+			const parsed = INTERCEPT_TOGGLE.safeParse(request.body);
+			if (!parsed.success) {
+				return reply.code(400).send({ error: "invalid-request" });
+			}
+			queue.setWsEnabled(parsed.data.enabled);
+			return { ws_enabled: queue.wsEnabled };
 		});
 
 		app.get("/v1/intercept/:id", async (request, reply) => {
@@ -85,6 +95,10 @@ export function registerRulesRoutes(app, deps) {
 					id: item.id,
 					kind: item.kind,
 					meta: item.meta,
+					opcode:
+						item.kind === "ws_message" && typeof item.meta.opcode === "number"
+							? item.meta.opcode
+							: null,
 					raw_b64: item.raw.toString("base64"),
 				},
 			};
@@ -96,10 +110,9 @@ export function registerRulesRoutes(app, deps) {
 			if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
 				return reply.code(400).send({ error: "invalid-request" });
 			}
+			const encoded = parsed.data.payload_b64 ?? parsed.data.raw_b64;
 			const newRaw =
-				parsed.data.raw_b64 !== undefined
-					? Buffer.from(parsed.data.raw_b64, "base64")
-					: null;
+				encoded !== undefined ? Buffer.from(encoded, "base64") : null;
 			const ok = queue.forward(id, newRaw);
 			if (!ok) return reply.code(404).send({ error: "not-found" });
 			return { forwarded: 1 };

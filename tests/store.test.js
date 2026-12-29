@@ -189,6 +189,77 @@ describe("migrations", () => {
 			after.close();
 		}
 	});
+
+	it("032 widens WS rule targets without losing rule or ws_message rows", () => {
+		const dir = mkdtempSync(join(tmpdir(), "bc-mig-"));
+		tempDirs.push(dir);
+		const src = fileURLToPath(
+			new URL("../engine/store/migrations/", import.meta.url),
+		);
+		for (const file of readdirSync(src)) {
+			if (Number(file.slice(0, 3)) <= 31) {
+				copyFileSync(join(src, file), join(dir, file));
+			}
+		}
+		const dbPath = join(dir, "v31.sqlite");
+		const before = openDb(dbPath, dir);
+		let flowId = 0;
+		try {
+			expect(before.pragma("user_version", { simple: true })).toBe(31);
+			before
+				.prepare(
+					"INSERT INTO rule (target, regex, replacement, order_index, enabled) VALUES ('request', 'a', 'b', 2, 1)",
+				)
+				.run();
+			flowId = createFlow(before, flowInput());
+			// v31 schema predates disposition/via/original_payload
+			before
+				.prepare(
+					"INSERT INTO ws_message (flow_id, direction, opcode, payload, ts_ms, size) VALUES (?, 'client_to_server', 1, ?, 7, 2)",
+				)
+				.run(flowId, Buffer.from("hi"));
+		} finally {
+			before.close();
+		}
+		const after = openDb(dbPath);
+		try {
+			expect(
+				after.pragma("user_version", { simple: true }),
+			).toBeGreaterThanOrEqual(32);
+			expect(
+				after
+					.prepare("SELECT target, regex, replacement, order_index FROM rule")
+					.all(),
+			).toEqual([
+				{ target: "request", regex: "a", replacement: "b", order_index: 2 },
+			]);
+			expect(
+				after
+					.prepare(
+						"SELECT disposition, via, original_payload FROM ws_message WHERE flow_id = ?",
+					)
+					.get(flowId),
+			).toEqual({
+				disposition: "forwarded",
+				via: null,
+				original_payload: null,
+			});
+			after
+				.prepare(
+					"INSERT INTO rule (target, regex, replacement) VALUES ('ws_server_to_client', 'x', 'y')",
+				)
+				.run();
+			expect(() =>
+				after
+					.prepare(
+						"INSERT INTO rule (target, regex, replacement) VALUES ('bogus', 'x', 'y')",
+					)
+					.run(),
+			).toThrow(/CHECK constraint/);
+		} finally {
+			after.close();
+		}
+	});
 });
 
 describe("flow lifecycle", () => {

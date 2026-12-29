@@ -18,7 +18,8 @@ export class InterceptQueue {
 	constructor(opts = {}) {
 		this.timeoutMs = opts.timeoutMs ?? 30_000;
 		this.enabled = false;
-		/** @type {Map<number, { id: number, kind: "request" | "response", meta: Record<string, unknown>, raw: Buffer, settled: Promise<{ action: "forward" | "drop", raw: Buffer }>, resolve: (v: { action: "forward" | "drop", raw: Buffer }) => void, timer: NodeJS.Timeout }>} */
+		this.wsEnabled = false;
+		/** @type {Map<number, { id: number, kind: "request" | "response" | "ws_message", meta: Record<string, unknown>, raw: Buffer, settled: Promise<{ action: "forward" | "drop", raw: Buffer }>, resolve: (v: { action: "forward" | "drop", raw: Buffer }) => void, timer: NodeJS.Timeout }>} */
 		this.items = new Map();
 		this.nextId = 1;
 	}
@@ -31,15 +32,35 @@ export class InterceptQueue {
 	setEnabled(on) {
 		this.enabled = on;
 		if (!on) {
-			for (const id of [...this.items.keys()]) {
-				this.forward(id);
+			for (const item of [...this.items.values()]) {
+				if (item.kind !== "ws_message") this.forward(item.id);
 			}
 		}
 		emitInterceptEvent({ event: "mode", enabled: this.enabled });
 	}
 
 	/**
-	 * @returns {Array<{ id: number, kind: "request" | "response", meta: Record<string, unknown>, length: number, ts: number }>}
+	 * WebSocket interception is an independent operator toggle (Phase 5):
+	 * HTTP interception must not start holding socket frames by accident.
+	 * Disabling releases every held WS message with its original payload.
+	 * @param {boolean} on
+	 */
+	setWsEnabled(on) {
+		this.wsEnabled = on;
+		if (!on) {
+			for (const item of [...this.items.values()]) {
+				if (item.kind === "ws_message") this.forward(item.id);
+			}
+		}
+		emitInterceptEvent({
+			event: "mode",
+			enabled: this.enabled,
+			ws_enabled: this.wsEnabled,
+		});
+	}
+
+	/**
+	 * @returns {Array<{ id: number, kind: "request" | "response" | "ws_message", meta: Record<string, unknown>, length: number, ts: number }>}
 	 */
 	list() {
 		return [...this.items.values()].map((item) => ({
@@ -53,7 +74,7 @@ export class InterceptQueue {
 
 	/**
 	 * @param {number} id
-	 * @returns {{ id: number, kind: "request" | "response", meta: Record<string, unknown>, raw: Buffer } | undefined}
+	 * @returns {{ id: number, kind: "request" | "response" | "ws_message", meta: Record<string, unknown>, raw: Buffer } | undefined}
 	 */
 	get(id) {
 		const item = this.items.get(id);
@@ -63,7 +84,9 @@ export class InterceptQueue {
 
 	/**
 	 * Holds a message until the user acts (or the timeout auto-forwards).
-	 * @param {"request" | "response"} kind
+	 * For `ws_message`, `raw` is the decoded message payload (text/binary);
+	 * the gate re-frames an edited payload with RFC 6455 framing.
+	 * @param {"request" | "response" | "ws_message"} kind
 	 * @param {Record<string, unknown>} meta - host, port, method, target…
 	 * @param {Buffer} raw - exact bytes about to be sent
 	 * @returns {{ id: number, settled: Promise<{ action: "forward" | "drop", raw: Buffer }> }}
@@ -115,10 +138,14 @@ export class InterceptQueue {
 		if (item === undefined) return false;
 		this.items.delete(id);
 		clearTimeout(item.timer);
+		// WS payloads are not HTTP messages: no head/Content-Length fixup
+		const resolved =
+			newRaw === null || item.kind === "ws_message"
+				? (newRaw ?? item.raw)
+				: normalizeEditedMessage(newRaw, item.raw);
 		item.resolve({
 			action: "forward",
-			raw:
-				newRaw === null ? item.raw : normalizeEditedMessage(newRaw, item.raw),
+			raw: resolved,
 		});
 		emitInterceptEvent({ event: "forward", id });
 		return true;

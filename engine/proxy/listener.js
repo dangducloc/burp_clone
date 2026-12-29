@@ -19,10 +19,9 @@ import { hasResponseRules } from "../pipeline/rules.js";
 import { matchScope } from "../pipeline/scope.js";
 import { BatchWriter } from "../store/batch_writer.js";
 import { decodeText, storeBody } from "../store/blobs.js";
-import { emitConnEvent, emitFlowEvent, emitWsMessage } from "../store/bus.js";
+import { emitConnEvent, emitFlowEvent } from "../store/bus.js";
 import {
 	addConnEvent,
-	addWsMessage,
 	createFlow,
 	finishFlow,
 	listRules,
@@ -41,8 +40,8 @@ import {
 } from "./exchange_synthetic.js";
 import { createH2Bridge } from "./h2_bridge.js";
 import { LeafCertCache } from "./tls/certs.js";
-import { WsHistory } from "./ws_history.js";
 import { isWebSocketUpgrade, negotiatedDeflate } from "./ws_passthrough.js";
+import { createWsTunnel, stripUpgradeExtensions } from "./ws_tunnel.js";
 
 /**
  * @typedef {Object} ProxyOptions
@@ -62,6 +61,8 @@ import { isWebSocketUpgrade, negotiatedDeflate } from "./ws_passthrough.js";
  *   queue; when enabled, requests/responses are held for user action (M5)
  * @property {import("../pipeline/hooks.js").HookRegistry} [hooks] - observe-only
  *   on_request/on_response hooks (M12); fire-and-forget, never mutates traffic
+ * @property {boolean} [wsNoDeflate] - strip Sec-WebSocket-Extensions from
+ *   WebSocket upgrades so plain (mutable) frames are negotiated (Phase 5)
  */
 
 /**
@@ -95,6 +96,7 @@ export async function startProxyListener(opts) {
 	const noMitmHosts = opts.noMitmHosts ?? [];
 	const intercept = opts.intercept ?? null;
 	const hooks = opts.hooks ?? null;
+	const wsNoDeflate = opts.wsNoDeflate ?? false;
 	const leafCache = ca !== null ? new LeafCertCache(ca) : null;
 	/** @type {Set<net.Socket>} */
 	const sockets = new Set();
@@ -262,6 +264,7 @@ export async function startProxyListener(opts) {
 				isSelfTarget,
 				intercept,
 				hooks: hooks ?? undefined,
+				wsNoDeflate,
 				idleTimeoutMs: timeoutMs,
 				onSettled: (keepAlive) => {
 					exchange = null;
@@ -494,7 +497,7 @@ class Exchange {
 	 * @param {net.Socket} client
 	 * @param {import("../http/model.js").HttpHead} req
 	 * @param {Buffer} rawRequest - exact client bytes for this message
-	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, idleTimeoutMs: number, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null, cause?: import("../pipeline/failure_cause.js").FailureCause | null) => void, hooks?: import("../pipeline/hooks.js").HookRegistry }} ctx
+	 * @param {{ db: ProxyOptions["db"], writer: BatchWriter, blobStore: import("../store/blobs.js").BlobStore | null, scheme: "http" | "https", tlsInfo: TlsInfo | null, connectTarget: { host: string, port: number } | null, isSelfTarget: ((host: string, port: number) => boolean) | null, intercept: import("../pipeline/intercept.js").InterceptQueue | null, idleTimeoutMs: number, onSettled: (keepAlive: boolean) => void, maxHeadBytes: number, maxBodyBytes: number, registerUpstream?: (up: net.Socket) => void, connEvent?: (kind: string, detail: string | null, host: string | null, port: number | null, flowId?: number | null, cause?: import("../pipeline/failure_cause.js").FailureCause | null) => void, hooks?: import("../pipeline/hooks.js").HookRegistry, wsNoDeflate?: boolean }} ctx
 	 */
 	constructor(client, req, rawRequest, ctx) {
 		this.client = client;
@@ -533,8 +536,9 @@ class Exchange {
 		this.tunnelResHead = null;
 		this.tunnelMode = false;
 		this.tunnelStarted = false;
-		/** @type {WsHistory | null} */
-		this.wsHistory = null;
+		/** @type {ReturnType<typeof createWsTunnel> | null} */
+		this.wsTunnel = null;
+		this.wsNoDeflate = ctx.wsNoDeflate ?? false;
 		/** @type {Buffer[]} */
 		this.resChunks = [];
 		this.resBytes = 0;
@@ -692,7 +696,14 @@ class Exchange {
 				markFlowFidelity(this.db, this.holder.id, "reconstructed");
 			});
 		}
-		const outBytes = ruled.bytes;
+		let outBytes = ruled.bytes;
+		if (this.tunnelMode && this.wsNoDeflate) {
+			outBytes = stripUpgradeExtensions(outBytes, () => {
+				this.writer.enqueue(() => {
+					markFlowFidelity(this.db, this.holder.id, "reconstructed");
+				});
+			});
+		}
 		// M12 hooks: observe-only and dispatched *here* — after M&R (the bytes
 		// the origin will really see) and before the request leaves the proxy.
 		// The flow row is still queued in the batch writer, so flow_id may be
@@ -758,17 +769,15 @@ class Exchange {
 		});
 		upstream.on("data", (chunk) => {
 			if (this.tunnelStarted) {
-				// WebSocket passthrough: the bytes are forwarded untouched; the
-				// reader sees a copy for History
-				this.wsHistory?.add("server_to_client", /** @type {Buffer} */ (chunk));
-				if (!this.client.destroyed) {
-					this.client.write(/** @type {Buffer} */ (chunk));
-				}
+				this.wsTunnel?.add("server_to_client", /** @type {Buffer} */ (chunk));
 				return;
 			}
 			this.resChunks.push(/** @type {Buffer} */ (chunk));
 			this.resBytes += chunk.length;
-			if (!this.bufferResponse && !this.client.destroyed)
+			// A pending WS 101 holds the head in the buffer until the tunnel
+			// driver owns delivery; ordinary responses keep streaming.
+			const headPending = this.tunnelMode && this.resHead === null;
+			if (!this.bufferResponse && !this.client.destroyed && !headPending)
 				this.client.write(chunk);
 			this.tryFinish(false);
 		});
@@ -864,6 +873,13 @@ class Exchange {
 		if (this.tunnelMode && res.statusCode === 101) {
 			this.startWssTunnel(res, buf);
 			return;
+		}
+		if (this.tunnelMode) {
+			// upgrade declined: ordinary HTTP response, flush buffered bytes
+			this.tunnelMode = false;
+			if (!this.bufferResponse && !this.client.destroyed) {
+				this.client.write(buf);
+			}
 		}
 		const total = this.resBytes;
 		// Chunked bodies can span several upstream packets; the cached head
@@ -1022,10 +1038,22 @@ class Exchange {
 		this.tunnelResHead = buf.subarray(0, res.headEnd);
 		this.client.setTimeout(0);
 		this.upstream?.setTimeout(0);
-		// read the frames for History; the bytes on the wire are untouched
-		this.wsHistory = new WsHistory({
+		// Phase 5 configuration snapshot at the 101: off + no WS rules = reader.
+		this.wsTunnel = createWsTunnel({
+			db: this.db,
+			writer: this.writer,
+			client: this.client,
+			upstream: this.upstream,
 			deflate: negotiatedDeflate(this.tunnelResHead),
-			onMessage: (message) => this.recordWsMessage(message),
+			inScope: this.inScope,
+			intercept: this.intercept,
+			meta: {
+				host: this.targetHost,
+				port: this.targetPort,
+				target: this.targetPath,
+				scheme: this.scheme,
+			},
+			flowId: () => this.holder.id,
 		});
 		this.writer.enqueue(() => {
 			const id = this.holder.id;
@@ -1041,6 +1069,11 @@ class Exchange {
 				flowId: id,
 			});
 		});
+		if (!this.client.destroyed) this.client.write(this.tunnelResHead);
+		const rest = buf.subarray(res.headEnd);
+		if (rest.length > 0) {
+			this.wsTunnel.add("server_to_client", Buffer.from(rest));
+		}
 	}
 
 	/**
@@ -1051,14 +1084,7 @@ class Exchange {
 	endTunnel(error) {
 		if (this.finished) return;
 		this.finished = true;
-		// inflating a deflate payload is asynchronous: let the queued messages
-		// land before the reader's streams are released
-		const history = this.wsHistory;
-		if (history !== null) {
-			void history.settled().then(() => {
-				history.close();
-			});
-		}
+		this.wsTunnel?.close();
 		this.writer.enqueue(() => {
 			finishFlow(this.db, this.holder.id, {
 				state: error === null ? "complete" : "error",
@@ -1101,40 +1127,7 @@ class Exchange {
 	 * @param {Buffer} chunk
 	 */
 	tunnelFromClient(chunk) {
-		this.wsHistory?.add("client_to_server", chunk);
-		if (this.upstream !== null && !this.upstream.destroyed) {
-			this.upstream.write(chunk);
-		}
-	}
-
-	/**
-	 * Persists one WebSocket message of the upgraded flow. The message ids
-	 * matter (they are the wire order), so the insert rides the batch writer
-	 * like every other write; a message whose flow is gone is dropped there.
-	 * @param {import("./ws_history.js").WsMessage} message
-	 */
-	recordWsMessage(message) {
-		// the id is read inside the queued write: createFlow runs on the same
-		// queue, and a frame can arrive before that callback has run
-		this.writer.enqueue(() => {
-			const id = this.holder.id;
-			if (id <= 0) return;
-			addWsMessage(this.db, {
-				flowId: id,
-				direction: message.direction,
-				opcode: message.opcode,
-				payload: message.payload,
-				size: message.size,
-				note: message.note,
-				tsMs: message.ts_ms,
-			});
-			emitWsMessage({
-				flow_id: id,
-				direction: message.direction,
-				opcode: message.opcode,
-				size: message.size,
-			});
-		});
+		this.wsTunnel?.add("client_to_server", chunk);
 	}
 
 	/**

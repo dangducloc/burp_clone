@@ -1,4 +1,5 @@
 import { connectionWants, findHeader } from "../http/model.js";
+import { findHeadEnd } from "../http/parser.js";
 
 /**
  * Whether the 101 response negotiated permessage-deflate. The proxy does not
@@ -33,4 +34,38 @@ export function isWebSocketUpgrade(req) {
 		.split(",")
 		.map((t) => t.trim())
 		.includes("websocket");
+}
+
+/**
+ * Removes the `Sec-WebSocket-Extensions` header from an upgrade request so the
+ * origin negotiates plain frames (`--ws-no-deflate` opt-in, Phase 5). The
+ * stored request head stays original; the caller marks the flow
+ * `reconstructed` when `stripped` is true.
+ * @param {Buffer} message - request bytes (head + body)
+ * @returns {{ bytes: Buffer, stripped: boolean }}
+ */
+export function stripWebSocketExtensions(message) {
+	const headEnd = findHeadEnd(message);
+	if (headEnd === -1) return { bytes: message, stripped: false };
+	const rawHead = message.toString("latin1", 0, headEnd);
+	// findHeadEnd includes the blank-line terminator; strip it before split
+	const eol = rawHead.endsWith("\r\n\r\n")
+		? "\r\n"
+		: rawHead.endsWith("\n\n")
+			? "\n"
+			: null;
+	if (eol === null) return { bytes: message, stripped: false };
+	const lines = rawHead.slice(0, -eol.length * 2).split(eol);
+	const kept = lines.filter(
+		(line) => !/^sec-websocket-extensions:/i.test(line),
+	);
+	if (kept.length === lines.length) return { bytes: message, stripped: false };
+	const body = message.subarray(headEnd);
+	return {
+		bytes: Buffer.concat([
+			Buffer.from(`${kept.join(eol)}${eol}${eol}`, "latin1"),
+			body,
+		]),
+		stripped: true,
+	};
 }

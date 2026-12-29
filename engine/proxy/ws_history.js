@@ -136,7 +136,7 @@ export function parseFrames(buf) {
  * default) the server's deflate window spans messages, so a fresh inflater
  * per message could only decode the first one.
  */
-class DeflateDecoder {
+export class DeflateDecoder {
 	/** @param {number} maxBytes */
 	constructor(maxBytes) {
 		// no flush options: the sync-flush marker appended per message is what

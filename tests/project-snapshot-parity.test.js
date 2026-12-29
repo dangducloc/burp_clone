@@ -54,9 +54,9 @@ describe("versioned snapshot semantic parity", () => {
 		const { stats } = exportedSnapshot(f);
 		expect(stats).toMatchObject({ flows: 2, blobs: 1, missing_blobs: 0 });
 		const snap = openSnapshot(f.path);
-		// v4 (Stage 2): verdict history and POC templates joined the policy;
-		// v0–v3 imports stay compatible (an older snapshot lacks the tables)
-		expect(readSnapshotManifest(snap).formatVersion).toBe(4);
+		// v5 (Phase 5): ws_message gains disposition/via/original_payload;
+		// v0–v4 imports stay compatible (older rows default the new columns)
+		expect(readSnapshotManifest(snap).formatVersion).toBe(5);
 		snap.close();
 
 		const live = openDb(":memory:");
@@ -108,8 +108,23 @@ describe("versioned snapshot semantic parity", () => {
 			rows(live, "SELECT * FROM conn_event WHERE flow_id IS NULL"),
 		).toHaveLength(1);
 		const ws = rows(live, "SELECT * FROM ws_message ORDER BY id");
-		expect(ws[0]).toMatchObject({ flow_id: child.id, size: 5, note: null });
-		expect(ws[1]).toMatchObject({ size: 20, note: "truncated" });
+		expect(ws[0]).toMatchObject({
+			flow_id: child.id,
+			size: 5,
+			note: null,
+			disposition: "forwarded",
+			via: null,
+			original_payload: null,
+		});
+		expect(ws[1]).toMatchObject({
+			size: 20,
+			note: "truncated",
+			disposition: "edited",
+			via: "intercept",
+		});
+		expect(
+			Buffer.from(/** @type {Buffer} */ (ws[1].original_payload)).toString(),
+		).toBe("original");
 		expect(
 			rows(live, "SELECT name, value FROM flow_trailer ORDER BY id"),
 		).toEqual([
@@ -260,6 +275,9 @@ describe("versioned snapshot semantic parity", () => {
 			ALTER TABLE browser_event DROP COLUMN ts_ms;
 			ALTER TABLE ws_message DROP COLUMN size;
 			ALTER TABLE ws_message DROP COLUMN note;
+			ALTER TABLE ws_message DROP COLUMN disposition;
+			ALTER TABLE ws_message DROP COLUMN via;
+			ALTER TABLE ws_message DROP COLUMN original_payload;
 			DROP TABLE oast_interaction;
 			DROP TABLE oast_token;
 			DROP TABLE repeater_poc;
@@ -286,9 +304,41 @@ describe("versioned snapshot semantic parity", () => {
 		).toEqual({ kind: "correlation", url: null, ts_ms: 0 });
 		expect(
 			live
-				.prepare("SELECT size, note FROM ws_message ORDER BY id LIMIT 1")
+				.prepare(
+					"SELECT size, note, disposition, via, original_payload FROM ws_message ORDER BY id LIMIT 1",
+				)
 				.get(),
-		).toEqual({ size: 0, note: null });
+		).toEqual({
+			size: 0,
+			note: null,
+			disposition: "forwarded",
+			via: null,
+			original_payload: null,
+		});
+		live.close();
+	});
+
+	it("imports a v4 snapshot whose ws_message lacks the v5 columns", () => {
+		const f = fixture();
+		exportedSnapshot(f);
+		const snap = openDb(f.path);
+		snap.exec(`UPDATE _export_manifest SET format_version = 4;
+			ALTER TABLE ws_message DROP COLUMN disposition;
+			ALTER TABLE ws_message DROP COLUMN via;
+			ALTER TABLE ws_message DROP COLUMN original_payload;`);
+		snap.close();
+		const live = openDb(":memory:");
+		mergeProjectSnapshot(live, f.liveBlobs, f.path);
+		expect(
+			live
+				.prepare(
+					"SELECT disposition, via, original_payload FROM ws_message ORDER BY id",
+				)
+				.all(),
+		).toEqual([
+			{ disposition: "forwarded", via: null, original_payload: null },
+			{ disposition: "forwarded", via: null, original_payload: null },
+		]);
 		live.close();
 	});
 
