@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Case dossier &mdash; ER model</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f1f2ef;   /* bench paper (.th-light --bg) */
+      --color-ink:     #24292b;   /* .th-light --text */
+      --color-muted:   #5c6663;   /* .th-light --text2 */
+      --color-soft:    #606a66;   /* derived from --ph, AA-fixed */
+      --color-accent:  #0c6e5a;   /* deep teal (.th-light --accent) */
+      --color-link:    #2470ad;   /* .th-light --blue */
+      --font-sans:     'IBM Plex Sans', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      font-size: 0.95rem;
+      line-height: 1.55;
+      color: var(--color-muted);
+      max-width: 74ch;
+      margin-bottom: 1.5rem;
+    }
+    .subtitle code { font-family: var(--font-mono); font-size: 0.85em; }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">ER model &middot; burpclone</p>
+    <h1>One investigation, one evidence graph</h1>
+    <p class="subtitle">The case-file entities behind burpclone&rsquo;s SQLite store. Relationship lines run between entity boxes; cardinality sits at each end, and EvidenceLink cites a polymorphic evidence target (Flow shown). The capture-side physical tables are expanded in <code>database-schema.html</code>.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="database-er-title database-er-desc">
+        <title id="database-er-title">Case dossier and evidence graph &mdash; ER model</title>
+        <desc id="database-er-desc">Entity-relationship diagram of burpclone's case-file model: Investigation is the aggregate root owning CaseVerdict, EvidenceLink, FlowRelation and PocTemplate; FlowRelation links Flow records; Flow produces PassiveFinding and RepeaterPoc; EvidenceLink cites a Flow.</desc>
+
+        <rect width="100%" height="100%" fill="#f1f2ef"/>
+
+        <!-- ===== Relationship connectors (drawn first) ===== -->
+
+        <!-- 1. Investigation 1 - N CaseVerdict -->
+        <line x1="154" y1="196" x2="154" y2="232" stroke="#5c6663" stroke-width="1"/>
+        <rect x="149" y="202" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="154" y="210" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <rect x="149" y="216" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="154" y="224" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">N</text>
+        <rect x="164" y="208" width="28" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="178" y="217" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HAS</text>
+        <!-- 2. Investigation 1 - N EvidenceLink -->
+        <line x1="154" y1="404" x2="154" y2="440" stroke="#5c6663" stroke-width="1"/>
+        <rect x="149" y="410" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="154" y="418" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <rect x="149" y="424" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="154" y="432" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">N</text>
+        <rect x="164" y="416" width="39" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="183.5" y="425" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HOLDS</text>
+        <!-- 3. Investigation 1 - 0..N FlowRelation -->
+        <line x1="256" y1="318" x2="372" y2="318" stroke="#5c6663" stroke-width="1"/>
+        <rect x="262" y="313" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="267" y="321" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <rect x="340" y="313" width="26" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="353" y="321" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">0..N</text>
+        <rect x="284" y="298" width="44" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="306" y="307" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SCOPES</text>
+        <!-- 4. Investigation 1 - 0..N PocTemplate -->
+        <path d="M 256,288 H 304 Q 312,288 312,280 V 138 Q 312,130 320,130 H 372" fill="none" stroke="#5c6663" stroke-width="1"/>
+        <rect x="262" y="283" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="267" y="291" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <rect x="340" y="125" width="26" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="353" y="133" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">0..N</text>
+        <rect x="322" y="202" width="44" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="344" y="211" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">STORES</text>
+        <!-- 5a. FlowRelation.from_flow_id N - 1 Flow -->
+        <path d="M 576,336 H 606 Q 614,336 614,328 V 286 Q 614,278 622,278 H 692" fill="none" stroke="#5c6663" stroke-width="1"/>
+        <rect x="582" y="331" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="587" y="339" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">N</text>
+        <rect x="676" y="273" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="681" y="281" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <!-- 5b. FlowRelation.to_flow_id N - 1 Flow -->
+        <path d="M 576,356 H 630 Q 638,356 638,348 V 302 Q 638,294 646,294 H 692" fill="none" stroke="#5c6663" stroke-width="1"/>
+        <rect x="582" y="351" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="587" y="359" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">N</text>
+        <rect x="676" y="289" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="681" y="297" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <!-- 6. EvidenceLink N - 0..1 Flow (polymorphic cite) -->
+        <path d="M 256,516 H 772 Q 780,516 780,508 V 404" fill="none" stroke="#5c6663" stroke-width="1"/>
+        <rect x="263" y="511" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="268" y="519" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">N</text>
+        <rect x="451" y="496" width="39" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="470" y="505" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CITES</text>
+        <rect x="767" y="412" width="26" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="780" y="420" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">0..1</text>
+        <!-- 7. Flow 1 - N PassiveFinding -->
+        <line x1="896" y1="280" x2="1012" y2="280" stroke="#5c6663" stroke-width="1"/>
+        <rect x="902" y="275" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="907" y="283" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <rect x="995" y="275" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="1000" y="283" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">N</text>
+        <rect x="934" y="260" width="39" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="953" y="269" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">FLAGS</text>
+        <!-- 8. Flow 1 - N RepeaterPoc -->
+        <line x1="896" y1="392" x2="1012" y2="392" stroke="#5c6663" stroke-width="1"/>
+        <rect x="902" y="387" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="907" y="395" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <rect x="995" y="387" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="1000" y="395" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">N</text>
+        <rect x="929" y="372" width="49" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="953" y="381" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REPLAYS</text>
+
+        <!-- ===== Entity boxes (drawn after connectors and labels) ===== -->
+        <!-- Entity: Investigation -->
+        <rect x="52" y="232" width="204" height="172" rx="6" fill="rgba(12,110,90,0.04)" stroke="#0c6e5a" stroke-width="1"/>
+        <rect x="52" y="232" width="204" height="44" rx="6" fill="rgba(12,110,90,0.10)"/>
+        <rect x="52" y="260" width="204" height="16" fill="rgba(12,110,90,0.10)"/>
+        <line x1="52" y1="276" x2="256" y2="276" stroke="rgba(12,110,90,0.40)" stroke-width="1"/>
+        <text x="64" y="247" fill="#0c6e5a" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">ENTITY &middot; AGGREGATE ROOT</text>
+        <text x="64" y="266" fill="#24292b" font-size="14" font-weight="600" font-family="'IBM Plex Sans', sans-serif">Investigation</text>
+        <text x="64" y="290" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace"># id</text>
+        <text x="244" y="290" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="64" y="310" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">title</text>
+        <text x="244" y="310" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="64" y="330" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">severity</text>
+        <text x="244" y="330" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="64" y="350" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">status</text>
+        <text x="244" y="350" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="64" y="370" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">verdict</text>
+        <text x="244" y="370" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="64" y="390" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ current_verdict_id</text>
+        <text x="244" y="390" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <!-- Entity: CaseVerdict -->
+        <rect x="52" y="64" width="204" height="132" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="52" y="64" width="204" height="44" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="52" y="92" width="204" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="52" y1="108" x2="256" y2="108" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="64" y="79" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="64" y="98" fill="#24292b" font-size="14" font-weight="600" font-family="'IBM Plex Sans', sans-serif">CaseVerdict</text>
+        <text x="64" y="122" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace"># id</text>
+        <text x="244" y="122" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="64" y="142" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ investigation_id</text>
+        <text x="244" y="142" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="64" y="162" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">verdict</text>
+        <text x="244" y="162" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="64" y="182" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">invalidated_ms</text>
+        <text x="244" y="182" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <!-- Entity: EvidenceLink -->
+        <rect x="52" y="440" width="204" height="152" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="52" y="440" width="204" height="44" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="52" y="468" width="204" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="52" y1="484" x2="256" y2="484" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="64" y="455" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="64" y="474" fill="#24292b" font-size="14" font-weight="600" font-family="'IBM Plex Sans', sans-serif">EvidenceLink</text>
+        <text x="64" y="498" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace"># id</text>
+        <text x="244" y="498" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="64" y="518" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ investigation_id</text>
+        <text x="244" y="518" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="64" y="538" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">kind</text>
+        <text x="244" y="538" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="64" y="558" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">evidence_id</text>
+        <text x="244" y="558" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="64" y="578" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">role</text>
+        <text x="244" y="578" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <!-- Entity: PocTemplate -->
+        <rect x="372" y="64" width="204" height="132" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="372" y="64" width="204" height="44" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="372" y="92" width="204" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="372" y1="108" x2="576" y2="108" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="384" y="79" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="384" y="98" fill="#24292b" font-size="14" font-weight="600" font-family="'IBM Plex Sans', sans-serif">PocTemplate</text>
+        <text x="384" y="122" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace"># id</text>
+        <text x="564" y="122" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="384" y="142" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ investigation_id</text>
+        <text x="564" y="142" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <text x="384" y="162" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">name</text>
+        <text x="564" y="162" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="384" y="182" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">expires_ms</text>
+        <text x="564" y="182" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <!-- Entity: FlowRelation -->
+        <rect x="372" y="242" width="204" height="152" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="372" y="242" width="204" height="44" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="372" y="270" width="204" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="372" y1="286" x2="576" y2="286" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="384" y="257" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="384" y="276" fill="#24292b" font-size="14" font-weight="600" font-family="'IBM Plex Sans', sans-serif">FlowRelation</text>
+        <text x="384" y="300" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace"># id</text>
+        <text x="564" y="300" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="384" y="320" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ investigation_id</text>
+        <text x="564" y="320" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <text x="384" y="340" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ from_flow_id</text>
+        <text x="564" y="340" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="384" y="360" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ to_flow_id</text>
+        <text x="564" y="360" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="384" y="380" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">kind</text>
+        <text x="564" y="380" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <!-- Entity: Flow -->
+        <rect x="692" y="232" width="204" height="172" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="692" y="232" width="204" height="44" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="692" y="260" width="204" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="692" y1="276" x2="896" y2="276" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="704" y="247" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="704" y="266" fill="#24292b" font-size="14" font-weight="600" font-family="'IBM Plex Sans', sans-serif">Flow</text>
+        <text x="704" y="290" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace"># id</text>
+        <text x="884" y="290" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="704" y="310" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">method</text>
+        <text x="884" y="310" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="704" y="330" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">host</text>
+        <text x="884" y="330" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="704" y="350" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">target</text>
+        <text x="884" y="350" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="704" y="370" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">status</text>
+        <text x="884" y="370" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <text x="704" y="390" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ parent_flow_id</text>
+        <text x="884" y="390" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <!-- Entity: PassiveFinding -->
+        <rect x="1012" y="184" width="204" height="152" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="1012" y="184" width="204" height="44" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="1012" y="212" width="204" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="1012" y1="228" x2="1216" y2="228" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="1024" y="199" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="1024" y="218" fill="#24292b" font-size="14" font-weight="600" font-family="'IBM Plex Sans', sans-serif">PassiveFinding</text>
+        <text x="1024" y="242" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace"># id</text>
+        <text x="1204" y="242" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="1024" y="262" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ flow_id</text>
+        <text x="1204" y="262" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="1024" y="282" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">check_id</text>
+        <text x="1204" y="282" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="1024" y="302" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">severity</text>
+        <text x="1204" y="302" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="1024" y="322" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">title</text>
+        <text x="1204" y="322" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <!-- Entity: RepeaterPoc -->
+        <rect x="1012" y="372" width="204" height="152" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="1012" y="372" width="204" height="44" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="1012" y="400" width="204" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="1012" y1="416" x2="1216" y2="416" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="1024" y="387" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="1024" y="406" fill="#24292b" font-size="14" font-weight="600" font-family="'IBM Plex Sans', sans-serif">RepeaterPoc</text>
+        <text x="1024" y="430" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace"># id</text>
+        <text x="1204" y="430" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int</text>
+        <text x="1024" y="450" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">→ flow_id</text>
+        <text x="1204" y="450" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <text x="1024" y="470" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">name</text>
+        <text x="1204" y="470" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="1024" y="490" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">method</text>
+        <text x="1204" y="490" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">text</text>
+        <text x="1024" y="510" fill="#24292b" font-size="10" font-family="'IBM Plex Mono', monospace">claimed_at</text>
+        <text x="1204" y="510" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">int?</text>
+        <!-- ===== Legend strip ===== -->
+        <line x1="40" y1="632" x2="1240" y2="632" stroke="rgba(36,44,41,0.10)" stroke-width="0.8"/>
+        <text x="40" y="648" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="40" y="660" width="14" height="10" rx="2" fill="rgba(12,110,90,0.04)" stroke="#0c6e5a" stroke-width="1"/>
+        <text x="60" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Aggregate root</text>
+
+        <rect x="164" y="660" width="14" height="10" rx="2" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="184" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Entity</text>
+
+        <line x1="250" y1="665" x2="304" y2="665" stroke="#5c6663" stroke-width="1"/>
+        <rect x="254" y="660" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="259" y="668" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">1</text>
+        <rect x="288" y="660" width="10" height="10" rx="2" fill="#f1f2ef"/>
+        <text x="293" y="668" fill="#5c6663" font-size="8" font-weight="600" font-family="'IBM Plex Mono', monospace" text-anchor="middle">N</text>
+        <text x="314" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Cardinality (each end)</text>
+
+        <text x="478" y="668" fill="#24292b" font-size="10" font-weight="600" font-family="'IBM Plex Mono', monospace">#</text>
+        <text x="492" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Primary key</text>
+
+        <text x="574" y="668" fill="#24292b" font-size="10" font-weight="600" font-family="'IBM Plex Mono', monospace">&#8594;</text>
+        <text x="592" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Foreign key</text>
+
+        <text x="1240" y="668" fill="#606a66" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end">source: engine/store/migrations 001&ndash;031 &middot; 8 of 30 tables</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

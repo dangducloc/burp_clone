@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Capture star &mdash; Database schema</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f1f2ef;   /* bench paper (.th-light --bg) */
+      --color-ink:     #24292b;   /* .th-light --text */
+      --color-muted:   #5c6663;   /* .th-light --text2 */
+      --color-soft:    #606a66;   /* derived from --ph, AA-fixed */
+      --color-accent:  #0c6e5a;   /* deep teal (.th-light --accent) */
+      --color-link:    #2470ad;   /* .th-light --blue */
+      --font-sans:     'IBM Plex Sans', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1360px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      font-size: 0.95rem;
+      line-height: 1.55;
+      color: var(--color-muted);
+      max-width: 74ch;
+      margin-bottom: 1.5rem;
+    }
+    .subtitle code { font-family: var(--font-mono); font-size: 0.85em; }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Database schema &middot; burpclone</p>
+    <h1>Capture star &mdash; one flow row, four satellites</h1>
+    <p class="subtitle">The physical SQLite schema around <code>flow</code>: five STRICT tables, real column types, constraint chips, and column-to-column foreign keys labelled with their <code>ON DELETE</code> action. Selected columns are shown; overflow rows report the rest.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="database-schema-title database-schema-desc">
+        <title id="database-schema-title">Capture star around flow &mdash; database schema</title>
+        <desc id="database-schema-desc">Physical schema diagram of five SQLite STRICT tables arranged around flow. flow_text, passive_finding and ws_message reference flow.id with ON DELETE CASCADE; oast_token references flow.id with ON DELETE SET NULL. The passive_finding cascade is the focal accent, and flow lists two indexes.</desc>
+        <defs>
+          <marker id="database-schema-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#5c6663"/></marker>
+          <marker id="database-schema-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0c6e5a"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f1f2ef"/>
+
+        <!-- ===== FK connectors (drawn before labels and tables) ===== -->
+        <!-- 1. flow_text.flow_id -> flow.id  ON DELETE CASCADE -->
+        <path d="M 304,104 H 412 Q 420,104 420,112 V 248 Q 420,256 428,256 H 508" fill="none" stroke="#5c6663" stroke-width="1" marker-end="url(#database-schema-arrow)"/>
+        <!-- 2. passive_finding.flow_id -> flow.id  ON DELETE CASCADE (focal accent edge) -->
+        <path d="M 304,456 H 436 Q 444,456 444,448 V 280 Q 444,272 452,272 H 508" fill="none" stroke="#0c6e5a" stroke-width="1.2" marker-end="url(#database-schema-arrow-accent)"/>
+        <!-- 3. ws_message.flow_id -> flow.id  ON DELETE CASCADE -->
+        <path d="M 976,128 H 852 Q 844,128 844,136 V 248 Q 844,256 836,256 H 772" fill="none" stroke="#5c6663" stroke-width="1" marker-end="url(#database-schema-arrow)"/>
+        <!-- 4. oast_token.flow_id -> flow.id  ON DELETE SET NULL -->
+        <path d="M 976,528 H 828 Q 820,528 820,520 V 280 Q 820,272 812,272 H 772" fill="none" stroke="#5c6663" stroke-width="1" marker-end="url(#database-schema-arrow)"/>
+
+        <!-- ===== FK labels (masked, 8px gap beside vertical runs) ===== -->
+
+        <rect x="308" y="170" width="104" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="360" y="179" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ON DELETE CASCADE</text>
+        <rect x="332" y="368" width="104" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="384" y="377" fill="#0c6e5a" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ON DELETE CASCADE</text>
+        <rect x="852" y="194" width="104" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="904" y="203" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ON DELETE CASCADE</text>
+        <rect x="828" y="414" width="104" height="12" rx="2" fill="#f1f2ef"/>
+        <text x="880" y="423" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ON DELETE SET NULL</text>
+
+        <!-- ===== Tables (drawn after connectors and labels) ===== -->
+        <!-- Table: flow -->
+        <rect x="508" y="216" width="264" height="284" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="508" y="216" width="264" height="36" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="508" y="236" width="264" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="508" y1="252" x2="772" y2="252" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="520" y="239" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif">flow</text>
+        <rect x="718" y="228" width="42" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.40)" stroke-width="0.8"/>
+        <text x="739" y="237" fill="#24292b" opacity="0.80" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <rect x="508" y="252" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="520" y="268" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">id</text>
+        <rect x="688" y="258" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="698" y="267" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">PK</text>
+        <text x="760" y="268" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="520" y="292" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">ts_ms</text>
+        <rect x="688" y="282" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="698" y="291" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="760" y="292" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <rect x="508" y="300" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="520" y="316" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">source</text>
+        <rect x="688" y="306" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="698" y="315" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="760" y="316" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <text x="520" y="340" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">state</text>
+        <rect x="688" y="330" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="698" y="339" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="760" y="340" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <rect x="508" y="348" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="520" y="364" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">host</text>
+        <rect x="688" y="354" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="698" y="363" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="760" y="364" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <text x="520" y="388" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">method</text>
+        <rect x="688" y="378" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="698" y="387" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="760" y="388" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <rect x="508" y="396" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="520" y="412" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">status</text>
+        <text x="760" y="412" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="520" y="436" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace">+ 28 more columns</text>
+        <line x1="508" y1="444" x2="772" y2="444" stroke="rgba(36,41,43,0.12)" stroke-width="0.8"/>
+        <text x="520" y="459" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.14em">INDEXES</text>
+        <text x="520" y="475" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace">idx_flow_exchange_id</text>
+        <text x="520" y="491" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace">idx_flow_pending</text>
+        <!-- Table: flow_text -->
+        <rect x="40" y="56" width="264" height="204" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="40" y="56" width="264" height="36" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="40" y="76" width="264" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="40" y1="92" x2="304" y2="92" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="52" y="79" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif">flow_text</text>
+        <rect x="250" y="68" width="42" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.40)" stroke-width="0.8"/>
+        <text x="271" y="77" fill="#24292b" opacity="0.80" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <rect x="40" y="92" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="52" y="108" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">flow_id</text>
+        <rect x="196" y="98" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="206" y="107" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">PK</text>
+        <rect x="220" y="98" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="230" y="107" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">FK</text>
+        <text x="292" y="108" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="52" y="132" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">host</text>
+        <text x="292" y="132" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <rect x="40" y="140" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="52" y="156" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">target</text>
+        <text x="292" y="156" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <text x="52" y="180" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">req_headers</text>
+        <text x="292" y="180" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <rect x="40" y="188" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="52" y="204" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">res_headers</text>
+        <text x="292" y="204" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <text x="52" y="228" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">req_body</text>
+        <text x="292" y="228" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <rect x="40" y="236" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="52" y="252" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">res_body</text>
+        <text x="292" y="252" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <!-- Table: passive_finding (focal cascade target - accent header tint) -->
+        <rect x="40" y="384" width="264" height="228" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="40" y="384" width="264" height="36" rx="6" fill="rgba(12,110,90,0.10)"/>
+        <rect x="40" y="404" width="264" height="16" fill="rgba(12,110,90,0.10)"/>
+        <line x1="40" y1="420" x2="304" y2="420" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="52" y="407" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif">passive_finding</text>
+        <rect x="250" y="396" width="42" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.40)" stroke-width="0.8"/>
+        <text x="271" y="405" fill="#24292b" opacity="0.80" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <rect x="40" y="420" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="52" y="436" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">id</text>
+        <rect x="220" y="426" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="230" y="435" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">PK</text>
+        <text x="292" y="436" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="52" y="460" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">flow_id</text>
+        <rect x="196" y="450" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="206" y="459" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">FK</text>
+        <rect x="220" y="450" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="230" y="459" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="292" y="460" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <rect x="40" y="468" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="52" y="484" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">ts_ms</text>
+        <rect x="220" y="474" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="230" y="483" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="292" y="484" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="52" y="508" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">check_id</text>
+        <rect x="220" y="498" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="230" y="507" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="292" y="508" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <rect x="40" y="516" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="52" y="532" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">severity</text>
+        <rect x="220" y="522" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="230" y="531" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="292" y="532" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <text x="52" y="556" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">title</text>
+        <rect x="220" y="546" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="230" y="555" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="292" y="556" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <rect x="40" y="564" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="52" y="580" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">detail</text>
+        <rect x="220" y="570" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="230" y="579" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="292" y="580" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <text x="52" y="604" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace">+ 2 more columns</text>
+        <!-- Table: ws_message -->
+        <rect x="976" y="56" width="264" height="228" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="976" y="56" width="264" height="36" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="976" y="76" width="264" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="976" y1="92" x2="1240" y2="92" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="988" y="79" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif">ws_message</text>
+        <rect x="1186" y="68" width="42" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.40)" stroke-width="0.8"/>
+        <text x="1207" y="77" fill="#24292b" opacity="0.80" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <rect x="976" y="92" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="988" y="108" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">id</text>
+        <rect x="1156" y="98" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="107" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">PK</text>
+        <text x="1228" y="108" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="988" y="132" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">flow_id</text>
+        <rect x="1132" y="122" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1142" y="131" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">FK</text>
+        <rect x="1156" y="122" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="131" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="132" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <rect x="976" y="140" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="988" y="156" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">direction</text>
+        <rect x="1156" y="146" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="155" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="156" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <text x="988" y="180" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">opcode</text>
+        <rect x="1156" y="170" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="179" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="180" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <rect x="976" y="188" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="988" y="204" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">payload</text>
+        <text x="1228" y="204" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">BLOB</text>
+        <text x="988" y="228" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">ts_ms</text>
+        <rect x="1156" y="218" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="227" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="228" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <rect x="976" y="236" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="988" y="252" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">size</text>
+        <rect x="1156" y="242" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="251" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="252" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="988" y="276" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">note</text>
+        <text x="1228" y="276" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <!-- Table: oast_token -->
+        <rect x="976" y="408" width="264" height="180" rx="6" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <rect x="976" y="408" width="264" height="36" rx="6" fill="rgba(36,41,43,0.04)"/>
+        <rect x="976" y="428" width="264" height="16" fill="rgba(36,41,43,0.04)"/>
+        <line x1="976" y1="444" x2="1240" y2="444" stroke="rgba(36,41,43,0.22)" stroke-width="1"/>
+        <text x="988" y="431" fill="#24292b" font-size="12" font-weight="600" font-family="'IBM Plex Sans', sans-serif">oast_token</text>
+        <rect x="1186" y="420" width="42" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.40)" stroke-width="0.8"/>
+        <text x="1207" y="429" fill="#24292b" opacity="0.80" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <rect x="976" y="444" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="988" y="460" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">id</text>
+        <rect x="1156" y="450" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="459" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">PK</text>
+        <text x="1228" y="460" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="988" y="484" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">token</text>
+        <rect x="1132" y="474" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1142" y="483" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">UQ</text>
+        <rect x="1156" y="474" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="483" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="484" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <rect x="976" y="492" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="988" y="508" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">ts_ms</text>
+        <rect x="1156" y="498" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="507" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="508" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <text x="988" y="532" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">flow_id</text>
+        <rect x="1156" y="522" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="531" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">FK</text>
+        <text x="1228" y="532" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">INTEGER</text>
+        <rect x="976" y="540" width="264" height="24" fill="rgba(36,41,43,0.02)"/>
+        <text x="988" y="556" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">note</text>
+        <rect x="1156" y="546" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="555" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="556" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <text x="988" y="580" fill="#24292b" font-size="12" font-family="'IBM Plex Sans', sans-serif">label</text>
+        <rect x="1156" y="570" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="1166" y="579" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1228" y="580" fill="#5c6663" font-size="9" font-family="'IBM Plex Mono', monospace" text-anchor="end">TEXT</text>
+        <!-- ===== Legend strip ===== -->
+        <line x1="40" y1="632" x2="1240" y2="632" stroke="rgba(36,44,41,0.10)" stroke-width="0.8"/>
+        <text x="40" y="648" fill="#5c6663" font-size="8" font-family="'IBM Plex Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="40" y="660" width="14" height="10" rx="2" fill="#ffffff" stroke="#24292b" stroke-width="1"/>
+        <text x="60" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Table (STRICT)</text>
+
+        <rect x="170" y="660" width="14" height="10" rx="2" fill="rgba(12,110,90,0.10)" stroke="#24292b" stroke-width="1"/>
+        <text x="190" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Cascade-target header</text>
+
+        <rect x="330" y="658" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="340" y="667" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">PK</text>
+        <rect x="354" y="658" width="20" height="12" rx="2" fill="none" stroke="rgba(36,41,43,0.35)" stroke-width="0.8"/>
+        <text x="364" y="667" fill="#24292b" opacity="0.75" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="middle">FK</text>
+        <text x="384" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Constraint chip (PK / FK / UQ / NN)</text>
+
+        <line x1="608" y1="665" x2="640" y2="665" stroke="#5c6663" stroke-width="1" marker-end="url(#database-schema-arrow)"/>
+        <text x="650" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">FK column &rarr; PK column (ON DELETE action)</text>
+
+        <line x1="920" y1="665" x2="952" y2="665" stroke="#0c6e5a" stroke-width="1.2" marker-end="url(#database-schema-arrow-accent)"/>
+        <text x="962" y="668" fill="#5c6663" font-size="8.5" font-family="'IBM Plex Sans', sans-serif">Focal cascade</text>
+
+        <text x="1240" y="668" fill="#606a66" font-size="8" font-family="'IBM Plex Mono', monospace" text-anchor="end">migrations 001&ndash;031 &middot; 5/30 tables</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
